@@ -53,7 +53,7 @@ sudo ./upgrade.sh --bundle-dir /path/to/verified-bundle --dry-run
 sudo ./upgrade.sh --bundle-dir /path/to/verified-bundle
 ```
 
-Подробности: [Установка](docs/INSTALLATION.md), [Обновление и откат](docs/UPGRADE_AND_ROLLBACK.md), [Аварийное восстановление](docs/RECOVERY.md).
+Подробности: [Установка](docs/INSTALLATION.md), [Установка из GitHub](docs/INSTALLATION.md#установка-из-github), [Обновление и откат](docs/UPGRADE_AND_ROLLBACK.md), [Аварийное восстановление](docs/RECOVERY.md).
 
 ## Веб-сайты-заглушки
 
