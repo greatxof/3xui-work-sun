@@ -115,12 +115,12 @@
       "users"
     ]
   },
-  "generatedAtUtc": "2026-11-25T03:27:39Z",
+  "generatedAtUtc": "2026-11-25T03:46:49Z",
   "git": {
     "branch": "main",
-    "buildCommit": "62775bfe36e8e3148e7414bb12ce9c377ae9eb30",
+    "buildCommit": "c5ffd6f9f988c0e413c3d2b4ff2192d6799dad7a",
     "repository": "https://github.com/greatxof/3xui-work-sun",
-    "sourceCommit": "62775bfe36e8e3148e7414bb12ce9c377ae9eb30"
+    "sourceCommit": "c5ffd6f9f988c0e413c3d2b4ff2192d6799dad7a"
   },
   "project": "3xui-work-sun",
   "releaseFiles": {
