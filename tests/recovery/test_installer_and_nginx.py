@@ -1,11 +1,13 @@
 """Integration contracts for universal_installer, Nginx web root, and uninstall guards."""
 import argparse
+import hashlib
 import io
 import json
 import os
 from pathlib import Path
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -289,7 +291,115 @@ class InstallerAndNginxContractTests(unittest.TestCase):
         self.assertIn('--sub-domain', help_res.stdout)
         self.assertIn('--web-placeholder', help_res.stdout)
 
+    def test_parse_credentials_collect_and_format_install_summary(self):
+        old_line = 'Nov 25 08:00:00 h x-ui[1]: 2026/11/25 No panel user existed, so one was generated. Username: OldUser1 Password: OldPass123'
+        new_line = 'Nov 25 08:41:25 h x-ui[2]: 2026/11/25 No panel user existed, so one was generated. Username: FreshUser9 Password: FreshPass987 (shown once)'
+        self.assertEqual(
+            ui.parse_generated_panel_credentials(f'{old_line}\n{new_line}\n'),
+            ('FreshUser9', 'FreshPass987'),
+        )
+        self.assertEqual(ui.parse_generated_panel_credentials('nothing here'), (None, None))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp)
+            (data_dir / 'preview-panel.json').write_text(json.dumps({
+                'phase': 'READY',
+                'domain': 'example.com',
+                'api_token': 'tok-test-token-123',
+                'layout': {
+                    'subscription_domain': 'sub.example.com',
+                    'p0_port': 8443,
+                    'p3_port': 9443,
+                    'subscription_port': 2096,
+                    'panel_path': '/console-0123456789abcdef/',
+                },
+            }), encoding='utf-8')
+            (data_dir / 'preview-vpn-inbounds.json').write_text(json.dumps({
+                'wg_port': 51820,
+                'wg_subnet': '10.89.8.0/24',
+                'awg_port': 29177,
+                'awg_subnet': '10.88.32.0/24',
+                'hy2_port': 24443,
+            }), encoding='utf-8')
+            db_path = data_dir / 'x-ui.db'
+            with sqlite3.connect(db_path) as db:
+                db.execute('CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT)')
+                db.execute('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)')
+                db.execute("INSERT INTO users (id, username) VALUES (1, 'SqliteFallbackUser')")
+                db.execute("INSERT INTO settings (key, value) VALUES ('subURI', 'https://sub.example.com/customsub/')")
+                db.commit()
+
+            summary = ui.collect_install_summary(
+                data_dir=data_dir,
+                active_site='screenlab-v2',
+                panel_version='3.11.0-work-sun',
+                binary_source='gh-release',
+                consistency_result={'status': 'CONSISTENT', 'signature_verified': True},
+                journal_fn=lambda: f'{old_line}\n{new_line}\n',
+            )
+            self.assertEqual(summary['panel_url'], 'https://example.com/console-0123456789abcdef/')
+            self.assertEqual(summary['username'], 'FreshUser9')
+            self.assertEqual(summary['password'], 'FreshPass987')
+            self.assertEqual(summary['api_token'], 'tok-test-token-123')
+            self.assertEqual(summary['subscription_urls']['sub'], 'https://sub.example.com/customsub/')
+            self.assertEqual(len(summary['inbounds']), 6)
+
+            rendered = ui.format_install_summary(summary)
+            self.assertIn('https://example.com/console-0123456789abcdef/', rendered)
+            self.assertIn('FreshUser9', rendered)
+            self.assertIn('FreshPass987', rendered)
+            self.assertIn('tok-test-token-123', rendered)
+            self.assertIn('CONSISTENT (Ed25519 OK)', rendered)
+            self.assertIn('screenlab-v2', rendered)
+            self.assertIn('AMNEZIAWG-3.1', rendered)
+
+            # Fallback to SQLite username when journal does not contain fresh password
+            fallback = ui.collect_install_summary(
+                data_dir=data_dir,
+                active_site='screenlab-v2',
+                journal_fn=lambda: '',
+            )
+            self.assertEqual(fallback['username'], 'SqliteFallbackUser')
+            self.assertIsNone(fallback['password'])
+
+    def test_obtain_work_sun_panel_binary_verification(self):
+        fake_elf = b'\x7fELF\x02\x01' + (b'\x00' * 12) + b'\x3e\x00' + (b'\x00' * 100)
+        expected_sha = hashlib.sha256(fake_elf).hexdigest()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dist_bin = root / 'dist' / 'x-ui-linux-amd64'
+            dist_bin.parent.mkdir(parents=True)
+            dist_bin.write_bytes(fake_elf)
+            out_bin = root / 'staged-x-ui'
+
+            src = ui.obtain_work_sun_panel_binary(root, expected_sha, out_bin)
+            self.assertEqual(src, 'local-dist')
+            self.assertEqual(hashlib.sha256(out_bin.read_bytes()).hexdigest(), expected_sha)
+
+            explicit_bin = root / 'custom-x-ui'
+            explicit_bin.write_bytes(fake_elf)
+            out_bin2 = root / 'staged-x-ui-2'
+            self.assertEqual(
+                ui.obtain_work_sun_panel_binary(root, expected_sha, out_bin2, panel_binary=explicit_bin),
+                'explicit',
+            )
+
+            # Bad SHA256 on explicit --panel-binary must fail closed
+            with self.assertRaisesRegex(RuntimeError, 'SHA256 mismatch'):
+                ui.obtain_work_sun_panel_binary(
+                    root,
+                    '0' * 64,
+                    root / 'staged-fail',
+                    panel_binary=explicit_bin,
+                )
+
     def test_uninstall_script_requires_explicit_confirmations(self):
+        uninstall_text = (REPO_ROOT / 'uninstall.sh').read_text(encoding='utf-8')
+        self.assertIn('/opt/3xui-pro-fork', uninstall_text)
+        self.assertIn('/var/www/3xui-pro-fork', uninstall_text)
+        self.assertIn('--purge-acme', uninstall_text)
+
         sh = shutil.which('sh')
         if not sh:
             self.skipTest('requires POSIX sh')
@@ -304,6 +414,13 @@ class InstallerAndNginxContractTests(unittest.TestCase):
             )
             self.assertNotEqual(res2.returncode, 0)
             self.assertIn('--confirm-purge-data', res2.stderr)
+            res3 = subprocess.run(
+                [sh, str(REPO_ROOT / 'uninstall.sh'), '--confirm-uninstall', '--purge-acme'],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(res3.returncode, 0)
+            self.assertIn('--purge-acme requires', res3.stderr)
 
 
 if __name__ == '__main__':

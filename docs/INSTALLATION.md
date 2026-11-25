@@ -241,23 +241,30 @@ sudo ./install.sh \
 | `--wg-port` / `--wg-subnet` | `51820` / `10.89.8.0/24` | Порт и подсеть чистого WireGuard |
 | `--awg-port` / `--awg-subnet` | `29177` / `10.88.32.0/24` | Порт и подсеть embedded AmneziaWG 3.1 |
 | `--hy2-port` | `24443` | UDP-порт Hysteria2 v2 |
+| `--panel-binary` | *авто (`dist/` или GitHub Release `v1.0.0`)* | Путь к локальному бинарнику `x-ui-linux-amd64` (`H01`) |
+| `--release-tag` | `v1.0.0` | Тег GitHub Release для автозагрузки бинарника `H01` |
+| `--no-print-credentials` | выкл | Не выводить итоговый блок с учётными данными панели |
 | `--dry-run` | выкл | Проверка параметров и окружения без мутации системы |
 | `--vless-only` | выкл | Legacy opt-out режим (3 VLESS + standalone `awg.service` на `/30`) |
 
 ## 3. Что выполняет установщик
 
 1. Проверяет Debian 13 `x86_64`, systemd и pinned-пакеты Nginx Security (`release/preview_nginx_packages.py`).
-2. Разворачивает бинарники `/opt/3xui-pro-fork` и каталог управления `/opt/3xui-work-sun` + CLI `/usr/local/bin/3xui-work-sun`.
-3. Создаёт 25-табличную SQLite БД, строгий двухдоменный Nginx-конфиг (`two-domain-strict.conf.template`), SAN-сертификат ACME и 6 управляемых inbounds.
-4. Инициализирует `/var/www/3xui-work-sun/` с правами `0755` на каталоги (независимо от `umask 077`), активирует выбранную заглушку и включает `/favicon.ico → 204`.
-5. Записывает `/var/lib/3xui-work-sun/installed-release.json` и верифицирует установку.
+2. Автоматически подготавливает стек закреплённых компонентов и пропатченный бинарник `panel/x-ui` (`3.11.0-work-sun`, `H01`) с проверкой SHA256 (из `--panel-binary`, `./dist/x-ui-linux-amd64`, `gh release` или GitHub API через токен/учётные данные `git`).
+3. Разворачивает бинарники `/opt/3xui-pro-fork`, каталог управления `/opt/3xui-work-sun` и CLI `/usr/local/bin/3xui-work-sun`.
+4. Создаёт 25-табличную SQLite БД, строгий двухдоменный Nginx-конфиг (`two-domain-strict.conf.template`), SAN-сертификат ACME и 6 управляемых inbounds.
+5. Инициализирует `/var/www/3xui-work-sun/` с правами `0755` на каталоги (независимо от `umask 077`), активирует выбранную заглушку и включает `/favicon.ico → 204`.
+6. Записывает `/var/lib/3xui-work-sun/installed-release.json`, запускает проверку `verify_release_consistency.py --installed --require-signature` и выводит полную сводку доступа (URL панели, логин, пароль, API-токен, URL подписок, веб-заглушка и порты 6 протоколов).
 
 ## 4. Деинсталляция (`uninstall.sh`)
 
 ```bash
-# Базовое удаление сервисов и системных файлов с сохранением бэкапов данных
-sudo ./uninstall.sh
+# Базовое удаление сервисов, бинарников (/opt/3xui-*) и Nginx-конфигов с сохранением данных
+sudo ./uninstall.sh --confirm-uninstall
 
-# Полное удаление (требует явного подтверждения)
-sudo ./uninstall.sh --purge --confirm-purge
+# Полное удаление с финальным бэкапом SQLite перед переустановкой (сертификат Let's Encrypt сохраняется для повторного использования)
+sudo ./uninstall.sh --confirm-uninstall --purge-data --confirm-purge-data
+
+# Полное удаление включая ACME-каталог (/var/lib/3xui-preview-acme)
+sudo ./uninstall.sh --confirm-uninstall --purge-data --confirm-purge-data --purge-acme
 ```

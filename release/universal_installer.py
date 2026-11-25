@@ -6,11 +6,17 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
+import urllib.error
+import urllib.parse
+import urllib.request
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RELEASE_DIR = REPO_ROOT / 'release'
@@ -31,6 +37,9 @@ SYSTEMD_DIR = Path('/etc/systemd/system')
 MIN_DISK_BYTES = 512 * 1024 * 1024
 MIN_RAM_BYTES = 128 * 1024 * 1024
 DEFAULT_AWG_SUBNET = '10.88.32.0/24'
+DEFAULT_RELEASE_TAG = 'v1.0.0'
+DEFAULT_GITHUB_REPO = 'greatxof/3xui-work-sun'
+MAX_PANEL_BINARY_BYTES = 160 * 1024 * 1024
 
 
 def resolve_placeholder_site(repo_root, requested_site=None):
@@ -172,6 +181,411 @@ def build_preview_install_cmd(repo_root, args, passthrough, *, resolve_ip_fn=res
     cmd.extend(['--web-site', active_site])
     cmd.extend(passthrough_list)
     return active_site, cmd
+
+
+class _HttpsAssetRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Enforce HTTPS redirects and strip GitHub Authorization on cross-host asset redirects."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urllib.parse.urlparse(newurl).scheme != 'https':
+            raise RuntimeError('refused non-HTTPS redirect during binary download')
+        new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new_req is not None:
+            old_host = urllib.parse.urlparse(req.full_url).netloc.lower()
+            new_host = urllib.parse.urlparse(newurl).netloc.lower()
+            if old_host != new_host:
+                new_req.remove_header('Authorization')
+        return new_req
+
+
+def _expected_work_sun_panel_sha(manifest_path):
+    mpath = Path(manifest_path) if manifest_path else None
+    if not mpath or not mpath.is_file():
+        return None
+    data = json.loads(mpath.read_text(encoding='utf-8'))
+    return data.get('artifactFiles', {}).get('panel/x-ui')
+
+
+def _resolve_github_token(repo_root):
+    for env_key in ('GH_TOKEN', 'GITHUB_TOKEN'):
+        token = os.environ.get(env_key, '').strip()
+        if token:
+            return token
+    if shutil.which('gh'):
+        try:
+            out = subprocess.check_output(
+                ['gh', 'auth', 'token'],
+                text=True,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+            ).strip()
+            if out:
+                return out
+        except (OSError, subprocess.SubprocessError):
+            pass
+    if shutil.which('git'):
+        try:
+            env = os.environ.copy()
+            env['GIT_TERMINAL_PROMPT'] = '0'
+            res = subprocess.run(
+                ['git', '-C', str(repo_root), 'credential', 'fill'],
+                input='protocol=https\nhost=github.com\n\n',
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=5,
+                check=False,
+            )
+            if res.returncode == 0:
+                for line in res.stdout.splitlines():
+                    if line.startswith('password='):
+                        pwd = line.split('=', 1)[1].strip()
+                        if pwd:
+                            return pwd
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return None
+
+
+def _download_github_release_binary(github_repo, release_tag, dest_path, token):
+    opener = urllib.request.build_opener(_HttpsAssetRedirectHandler())
+    meta_req = urllib.request.Request(
+        f'https://api.github.com/repos/{github_repo}/releases/tags/{release_tag}',
+        headers={
+            'Authorization': f'Bearer {token}',
+            'Accept': 'application/vnd.github+json',
+            'User-Agent': '3xui-work-sun-installer',
+        },
+    )
+    with opener.open(meta_req, timeout=20) as resp:
+        release_data = json.loads(resp.read().decode('utf-8'))
+    asset_url = next(
+        (asset['url'] for asset in release_data.get('assets', []) if asset.get('name') == 'x-ui-linux-amd64'),
+        None,
+    )
+    if not asset_url:
+        raise RuntimeError(f'x-ui-linux-amd64 asset not found in {github_repo}@{release_tag}')
+
+    dl_req = urllib.request.Request(
+        asset_url,
+        headers={
+            'Authorization': f'Bearer {token}',
+            'Accept': 'application/octet-stream',
+            'User-Agent': '3xui-work-sun-installer',
+        },
+    )
+    received = 0
+    with opener.open(dl_req, timeout=60) as resp, Path(dest_path).open('wb') as handle:
+        for chunk in iter(lambda: resp.read(1024 * 1024), b''):
+            received += len(chunk)
+            if received > MAX_PANEL_BINARY_BYTES:
+                raise RuntimeError('downloaded panel binary exceeds size limit')
+            handle.write(chunk)
+
+
+def _verify_staged_panel_binary(path, expected_sha, label):
+    fpath = Path(path)
+    if fpath.is_symlink() or not fpath.is_file():
+        raise RuntimeError(f'missing or symlink panel binary ({label}): {fpath}')
+    contract.check_elf64_amd64(fpath)
+    actual_sha = contract.sha256_file(fpath)
+    if expected_sha and actual_sha != expected_sha:
+        raise RuntimeError(
+            f'panel binary SHA256 mismatch ({label}): expected {expected_sha}, got {actual_sha}'
+        )
+    return actual_sha
+
+
+def obtain_work_sun_panel_binary(
+    repo_root,
+    expected_sha,
+    dest_path,
+    *,
+    panel_binary=None,
+    release_tag=DEFAULT_RELEASE_TAG,
+    github_repo=DEFAULT_GITHUB_REPO,
+):
+    """Acquire and SHA256-verify the H01 3.11.0-work-sun x-ui binary if available."""
+    repo_root = Path(repo_root)
+    dest_path = Path(dest_path)
+
+    if panel_binary is not None:
+        src = Path(panel_binary).resolve()
+        _verify_staged_panel_binary(src, expected_sha, 'explicit --panel-binary')
+        shutil.copyfile(src, dest_path)
+        dest_path.chmod(0o755)
+        return 'explicit'
+
+    local_dist = repo_root / 'dist' / 'x-ui-linux-amd64'
+    if local_dist.is_file() and not local_dist.is_symlink():
+        try:
+            _verify_staged_panel_binary(local_dist, expected_sha, 'local dist')
+            shutil.copyfile(local_dist, dest_path)
+            dest_path.chmod(0o755)
+            return 'local-dist'
+        except Exception:
+            pass
+
+    if shutil.which('gh'):
+        try:
+            subprocess.run(
+                [
+                    'gh', 'release', 'download', release_tag,
+                    '--repo', github_repo,
+                    '-p', 'x-ui-linux-amd64',
+                    '-O', str(dest_path),
+                ],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=90,
+            )
+            _verify_staged_panel_binary(dest_path, expected_sha, 'gh release')
+            dest_path.chmod(0o755)
+            return 'gh-release'
+        except Exception:
+            if dest_path.exists():
+                dest_path.unlink()
+
+    token = _resolve_github_token(repo_root)
+    if token:
+        try:
+            _download_github_release_binary(github_repo, release_tag, dest_path, token)
+            _verify_staged_panel_binary(dest_path, expected_sha, 'github-api')
+            dest_path.chmod(0o755)
+            return 'github-api'
+        except Exception:
+            if dest_path.exists():
+                dest_path.unlink()
+
+    return None
+
+
+def stage_work_sun_components(
+    repo_root,
+    scratch_dir,
+    *,
+    manifest_path=None,
+    panel_binary=None,
+    release_tag=DEFAULT_RELEASE_TAG,
+    github_repo=DEFAULT_GITHUB_REPO,
+):
+    """Fetch pinned upstream bundle and upgrade staged panel/x-ui to H01 3.11.0-work-sun."""
+    repo_root = Path(repo_root)
+    scratch_dir = Path(scratch_dir)
+    tools_dir = str(repo_root / 'tools')
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import fetch_preview_components
+
+    staged = fetch_preview_components.prepare(scratch_dir)
+    expected_sha = _expected_work_sun_panel_sha(manifest_path or (repo_root / 'release-manifest.json'))
+    if not expected_sha and panel_binary is None:
+        return staged, '3.11.0', 'upstream-baseline'
+
+    tmp_panel = scratch_dir / 'x-ui-work-sun'
+    source_label = obtain_work_sun_panel_binary(
+        repo_root,
+        expected_sha,
+        tmp_panel,
+        panel_binary=panel_binary,
+        release_tag=release_tag,
+        github_repo=github_repo,
+    )
+    if not source_label:
+        return staged, '3.11.0', 'upstream-baseline'
+
+    actual_sha = expected_sha or contract.sha256_file(tmp_panel)
+    target_panel = staged / 'panel' / 'x-ui'
+    os.replace(tmp_panel, target_panel)
+    target_panel.chmod(0o755)
+
+    comp_manifest_path = staged / 'components-manifest.json'
+    comp_manifest = json.loads(comp_manifest_path.read_text(encoding='utf-8'))
+    comp_manifest['panel'] = '3.11.0-work-sun'
+    comp_manifest['files']['panel/x-ui'] = actual_sha
+    comp_manifest_path.write_text(json.dumps(comp_manifest, indent=2) + '\n', encoding='utf-8')
+    return staged, '3.11.0-work-sun', source_label
+
+
+def parse_generated_panel_credentials(journal_text):
+    """Return the latest (username, password) generated by x-ui in systemd journal output."""
+    matches = re.findall(r'Username:\s*(\S+)\s+Password:\s*(\S+)', journal_text or '')
+    if not matches:
+        return None, None
+    return matches[-1]
+
+
+def _read_db_readonly(db_path):
+    info = {'username': None, 'settings': {}}
+    if not db_path.is_file():
+        return info
+    with sqlite3.connect(db_path.as_uri() + '?mode=ro', uri=True) as db:
+        info['settings'] = dict(db.execute('SELECT key, value FROM settings'))
+        row = db.execute('SELECT username FROM users ORDER BY id ASC LIMIT 1').fetchone()
+        if row:
+            info['username'] = row[0]
+    return info
+
+
+def collect_install_summary(
+    *,
+    data_dir=LEGACY_DATA,
+    active_site='xonix',
+    panel_version='3.11.0-work-sun',
+    binary_source=None,
+    consistency_result=None,
+    install_started_epoch=None,
+    journal_fn=None,
+):
+    """Gather panel URL, credentials, subscription routes, web decoy, and 6-inbound summary."""
+    data_dir = Path(data_dir)
+    panel_state = {}
+    panel_state_path = data_dir / 'preview-panel.json'
+    if panel_state_path.is_file():
+        panel_state = json.loads(panel_state_path.read_text(encoding='utf-8'))
+
+    vpn_state = {}
+    vpn_state_path = data_dir / 'preview-vpn-inbounds.json'
+    if vpn_state_path.is_file():
+        vpn_state = json.loads(vpn_state_path.read_text(encoding='utf-8'))
+
+    db_info = _read_db_readonly(data_dir / 'x-ui.db')
+    settings = db_info['settings']
+
+    if journal_fn is not None:
+        journal_text = journal_fn()
+    elif shutil.which('journalctl'):
+        cmd = ['journalctl', '-u', '3xui-pro-fork.service', '--no-pager', '-o', 'cat']
+        if install_started_epoch is not None:
+            cmd.extend(['--since', f'@{max(0, int(install_started_epoch) - 2)}'])
+        else:
+            cmd.extend(['-n', '200'])
+        try:
+            journal_text = subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL, timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            journal_text = ''
+    else:
+        journal_text = ''
+
+    username, password = parse_generated_panel_credentials(journal_text)
+    if not username:
+        username = db_info['username']
+
+    layout = panel_state.get('layout') or {}
+    domain = panel_state.get('domain') or settings.get('webDomain')
+    panel_path = layout.get('panel_path') or settings.get('webBasePath') or '/'
+    sub_domain = layout.get('subscription_domain')
+
+    panel_url = f'https://{domain}{panel_path}' if domain else None
+    web_url = f'https://{domain}/' if domain else None
+
+    subscription_urls = {}
+    for label, uri_key, path_key, default_path in (
+        ('sub', 'subURI', 'subPath', '/sub/'),
+        ('json', 'subJsonURI', 'subJsonPath', '/json/'),
+        ('clash', 'subClashURI', 'subClashPath', '/clash/'),
+    ):
+        configured_uri = settings.get(uri_key)
+        if configured_uri:
+            subscription_urls[label] = configured_uri
+        elif sub_domain:
+            path_part = settings.get(path_key) or default_path
+            subscription_urls[label] = f'https://{sub_domain}{path_part}'
+
+    inbounds = [
+        {
+            'tag': 'VLESS-REALITY-XHTTP-H2',
+            'proto': f"TCP {layout.get('p0_port', 8443)}",
+            'owner': 'Xray',
+        },
+        {
+            'tag': 'VLESS-TLS-XHTTP-H2',
+            'proto': 'TCP 443 (Nginx TLS -> 127.0.0.1:19441)',
+            'owner': 'Nginx + Xray',
+        },
+        {
+            'tag': 'VLESS-REALITY-VISION',
+            'proto': f"TCP {layout.get('p3_port', 9443)}",
+            'owner': 'Xray',
+        },
+    ]
+    if vpn_state:
+        inbounds.extend([
+            {
+                'tag': 'WIREGUARD',
+                'proto': f"UDP {vpn_state.get('wg_port', 51820)} ({vpn_state.get('wg_subnet', '10.89.8.0/24')})",
+                'owner': 'Xray',
+            },
+            {
+                'tag': 'AMNEZIAWG-3.1',
+                'proto': f"UDP {vpn_state.get('awg_port', 29177)} ({vpn_state.get('awg_subnet', '10.88.32.0/24')})",
+                'owner': 'Embedded amneziawgnet',
+            },
+            {
+                'tag': 'HYSTERIA2',
+                'proto': f"UDP {vpn_state.get('hy2_port', 24443)} (QUIC/TLS h3)",
+                'owner': 'Xray',
+            },
+        ])
+
+    return {
+        'panel_url': panel_url,
+        'panel_path': panel_path,
+        'username': username,
+        'password': password,
+        'api_token': panel_state.get('api_token'),
+        'web_url': web_url,
+        'active_placeholder': active_site,
+        'subscription_urls': subscription_urls,
+        'panel_version': panel_version,
+        'binary_source': binary_source,
+        'consistency_status': (consistency_result or {}).get('status'),
+        'signature_verified': bool((consistency_result or {}).get('signature_verified')),
+        'inbounds': inbounds,
+    }
+
+
+def format_install_summary(summary):
+    """Render a clear human-readable Russian summary block with panel credentials."""
+    sep = '=' * 72
+    lines = [
+        '',
+        sep,
+        '  3XUI-WORK-SUN — УСТАНОВКА ЗАВЕРШЕНА',
+        sep,
+        f"  URL панели        : {summary.get('panel_url') or 'см. /var/lib/3xui-pro-fork/preview-panel.json'}",
+        f"  Логин             : {summary.get('username') or 'см. journalctl -u 3xui-pro-fork.service'}",
+        f"  Пароль            : {summary.get('password') or 'используется существующий / смените в панели'}",
+        f"  API Token         : {summary.get('api_token') or 'не задан'}",
+        '',
+        f"  Веб-заглушка      : {summary.get('active_placeholder')} ({summary.get('web_url') or '-'})",
+    ]
+    sub_urls = summary.get('subscription_urls') or {}
+    if sub_urls:
+        lines.append('  Подписки          :')
+        for key, url in sub_urls.items():
+            lines.append(f'    - {key:<6}: {url}')
+    lines.append('')
+    lines.append(f"  Версия x-ui       : {summary.get('panel_version') or '3.11.0-work-sun'}")
+    if summary.get('consistency_status'):
+        sig_note = 'Ed25519 OK' if summary.get('signature_verified') else 'без подписи'
+        lines.append(f"  Консистентность   : {summary['consistency_status']} ({sig_note})")
+    inbounds = summary.get('inbounds') or []
+    if inbounds:
+        lines.append('')
+        lines.append(f'  Управляемые Inbounds ({len(inbounds)}):')
+        for item in inbounds:
+            lines.append(f"    - {item['tag']:<24} {item['proto']} [{item['owner']}]")
+    lines.extend([
+        '',
+        '  Смена заглушки    : sudo 3xui-work-sun web set <site-id> --reload-nginx',
+        '  ВАЖНО: сохраните логин/пароль и смените стартовый пароль после входа в панель.',
+        sep,
+        '',
+    ])
+    return '\n'.join(lines)
 
 
 def _run_web_cli(repo_root, argv, *, check=True):
@@ -373,6 +787,7 @@ def write_installed_release_record(
     manifest_path=None,
     state_dir=WORK_SUN_DATA,
     active_site='xonix',
+    panel_version=None,
 ):
     state_dir = Path(state_dir)
     state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -382,19 +797,22 @@ def write_installed_release_record(
         raw = Path(manifest_path).read_bytes()
         manifest = json.loads(raw.decode('utf-8'))
         manifest_sha = contract.sha256_bytes(raw)
+    components = dict(manifest.get('components', {
+        'x-ui': {'version': contract.PINNED_VERSIONS['x-ui']},
+        'xray': {'version': contract.PINNED_VERSIONS['xray']},
+        'amneziawg-go': {'version': contract.PINNED_VERSIONS['amneziawg-go']},
+        'awg': {'version': contract.PINNED_VERSIONS['awg']},
+        'nginx': {'version': contract.PINNED_VERSIONS['nginx']},
+    }))
+    if panel_version and 'x-ui' in components:
+        components['x-ui'] = {**components['x-ui'], 'version': panel_version}
     record = {
         'schemaVersion': 1,
         'project': contract.PROJECT_NAME,
-        'version': manifest.get('version', '3.11.0-work-sun'),
+        'version': panel_version or manifest.get('version', '3.11.0-work-sun'),
         'releaseStatus': manifest.get('releaseStatus', 'CANDIDATE'),
         'manifestSha256': manifest_sha,
-        'components': manifest.get('components', {
-            'x-ui': {'version': contract.PINNED_VERSIONS['x-ui']},
-            'xray': {'version': contract.PINNED_VERSIONS['xray']},
-            'amneziawg-go': {'version': contract.PINNED_VERSIONS['amneziawg-go']},
-            'awg': {'version': contract.PINNED_VERSIONS['awg']},
-            'nginx': {'version': contract.PINNED_VERSIONS['nginx']},
-        }),
+        'components': components,
         'activePlaceholder': active_site,
         'installedAtUtc': recovery_journal.utc_now_iso(),
     }
@@ -429,6 +847,14 @@ def main():
     parser.add_argument('--repair-placeholders', action='store_true')
     parser.add_argument('--rollback-placeholder', action='store_true')
     parser.add_argument('--manifest', type=Path)
+    parser.add_argument('--panel-binary', type=Path,
+                        help='explicit local x-ui-linux-amd64 H01 binary path')
+    parser.add_argument('--release-tag', default=DEFAULT_RELEASE_TAG,
+                        help='GitHub Release tag for automatic H01 x-ui binary download')
+    parser.add_argument('--github-repo', default=DEFAULT_GITHUB_REPO,
+                        help='GitHub owner/repo for release binary download')
+    parser.add_argument('--no-print-credentials', action='store_true',
+                        help='suppress readable credentials summary at the end of installation')
     parser.add_argument('--skip-panel-install', action='store_true',
                         help='deploy web/CLI/systemd templates without invoking preview_install.py')
     args, passthrough = parser.parse_known_args()
@@ -458,6 +884,7 @@ def main():
         }, indent=2))
         return
 
+    manifest_path = args.manifest or (repo_root / 'release-manifest.json')
     active_site = deploy_work_sun_tree(
         repo_root,
         install_all_placeholders=args.install_all_placeholders,
@@ -465,8 +892,27 @@ def main():
     )
     install_systemd_templates(repo_root)
 
+    install_started_epoch = int(time.time())
+    panel_version = '3.11.0-work-sun'
+    binary_source = None
     if cmd is not None:
-        subprocess.run(cmd, check=True)
+        has_custom_components = any(
+            item == '--components' or item.startswith('--components=') for item in passthrough
+        )
+        if has_custom_components:
+            subprocess.run(cmd, check=True)
+            binary_source = 'custom-components'
+        else:
+            with tempfile.TemporaryDirectory(prefix='3xui-work-sun-components-') as scratch:
+                staged_dir, panel_version, binary_source = stage_work_sun_components(
+                    repo_root,
+                    Path(scratch),
+                    manifest_path=manifest_path,
+                    panel_binary=args.panel_binary,
+                    release_tag=args.release_tag,
+                    github_repo=args.github_repo,
+                )
+                subprocess.run([*cmd, '--components', str(staged_dir)], check=True)
         for subdir in ('panel', 'awg'):
             src_sub = Path('/opt/3xui-pro-fork') / subdir
             dst_sub = OPT_ROOT / subdir
@@ -475,18 +921,64 @@ def main():
                     shutil.rmtree(dst_sub)
                 shutil.copytree(src_sub, dst_sub, symlinks=False)
 
-    manifest_path = args.manifest or (repo_root / 'release-manifest.json')
-    write_installed_release_record(manifest_path=manifest_path, active_site=active_site)
+    write_installed_release_record(
+        manifest_path=manifest_path,
+        active_site=active_site,
+        panel_version=panel_version,
+    )
     _run_web_cli(repo_root, ['verify'])
     if (LEGACY_DATA / 'x-ui.db').is_file():
         recovery_journal.validate_sqlite_integrity(LEGACY_DATA / 'x-ui.db')
+
+    consistency_result = None
+    installed_manifest = OPT_ROOT / 'release-manifest.json'
+    installed_sig = OPT_ROOT / 'release-manifest.json.sig'
+    installed_pubkey = OPT_ROOT / contract.DEFAULT_SIGNING_PUBKEY_REL
+    if (
+        not args.skip_panel_install
+        and panel_version == '3.11.0-work-sun'
+        and installed_manifest.is_file()
+        and installed_sig.is_file()
+        and installed_pubkey.is_file()
+    ):
+        scripts_dir = str(repo_root / 'scripts')
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        import verify_release_consistency as vrc
+        consistency_result = vrc.verify_installed(
+            manifest_path=installed_manifest,
+            sig_path=installed_sig,
+            pubkey_path=installed_pubkey,
+            installed_json=WORK_SUN_DATA / 'installed-release.json',
+            prefix=Path('/opt/3xui-pro-fork'),
+            data_dir=LEGACY_DATA,
+            web_active=WEB_ROOT / 'active',
+            systemd_unit='3xui-pro-fork.service',
+            require_signature=True,
+        )
+
     print(json.dumps({
         'status': 'INSTALLED',
         'project': contract.PROJECT_NAME,
         'active_placeholder': active_site,
+        'panel_version': panel_version,
+        'binary_source': binary_source,
+        'consistency': (consistency_result or {}).get('status'),
+        'signature_verified': bool((consistency_result or {}).get('signature_verified')),
         'wrapper': str(WRAPPER_BIN),
         'installed_release': str(WORK_SUN_DATA / 'installed-release.json'),
     }, indent=2))
+
+    if not args.skip_panel_install and not args.no_print_credentials:
+        summary = collect_install_summary(
+            data_dir=LEGACY_DATA,
+            active_site=active_site,
+            panel_version=panel_version,
+            binary_source=binary_source,
+            consistency_result=consistency_result,
+            install_started_epoch=install_started_epoch,
+        )
+        print(format_install_summary(summary))
 
 
 if __name__ == '__main__':

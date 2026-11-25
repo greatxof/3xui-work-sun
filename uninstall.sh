@@ -4,6 +4,7 @@ set -eu
 CONFIRM_UNINSTALL=0
 PURGE_DATA=0
 CONFIRM_PURGE=0
+PURGE_ACME=0
 
 for arg in "$@"; do
     case "$arg" in
@@ -16,14 +17,19 @@ for arg in "$@"; do
         --confirm-purge-data)
             CONFIRM_PURGE=1
             ;;
+        --purge-acme)
+            PURGE_ACME=1
+            ;;
         -h|--help)
             cat <<'EOF'
-Usage: uninstall.sh --confirm-uninstall [--purge-data --confirm-purge-data]
+Usage: uninstall.sh --confirm-uninstall [--purge-data --confirm-purge-data [--purge-acme]]
 
 Safe uninstall of 3xui-work-sun components and managed routes.
-Data directories (/var/lib/3xui-pro-fork, /var/lib/3xui-work-sun, ACME lineage)
-are preserved unless BOTH --purge-data and --confirm-purge-data are supplied,
-and a final backup is written under /var/backups/3xui-pro-fork before purge.
+Data directories (/var/lib/3xui-pro-fork, /var/lib/3xui-work-sun) are preserved
+unless BOTH --purge-data and --confirm-purge-data are supplied, and a final backup
+is written under /var/backups/3xui-pro-fork before purge.
+ACME lineage (/var/lib/3xui-preview-acme) is preserved by default for clean reinstall
+on the same domain; pass --purge-acme together with --purge-data to remove it too.
 EOF
             exit 0
             ;;
@@ -46,6 +52,11 @@ fi
 
 if [ "$PURGE_DATA" -eq 1 ] && [ "$CONFIRM_PURGE" -ne 1 ]; then
     echo "UNINSTALL_REFUSED: --purge-data requires explicit --confirm-purge-data" >&2
+    exit 1
+fi
+
+if [ "$PURGE_ACME" -eq 1 ] && { [ "$PURGE_DATA" -ne 1 ] || [ "$CONFIRM_PURGE" -ne 1 ]; }; then
+    echo "UNINSTALL_REFUSED: --purge-acme requires --purge-data --confirm-purge-data" >&2
     exit 1
 fi
 
@@ -101,10 +112,15 @@ PY
         cp -rp /var/lib/3xui-work-sun "${FINAL_BACKUP}/3xui-work-sun" || true
     fi
     rm -rf /var/lib/3xui-pro-fork /var/lib/3xui-work-sun /var/log/3xui-work-sun /var/log/3xui-pro-fork
-    echo "UNINSTALL_PURGED: final backup saved at ${FINAL_BACKUP}"
+    if [ "$PURGE_ACME" -eq 1 ]; then
+        rm -rf /var/lib/3xui-preview-acme
+        echo "UNINSTALL_PURGED: final backup saved at ${FINAL_BACKUP} (ACME lineage removed)"
+    else
+        echo "UNINSTALL_PURGED: final backup saved at ${FINAL_BACKUP}"
+    fi
 fi
 
 rm -f /usr/local/bin/3xui-work-sun
-rm -rf /opt/3xui-work-sun /var/www/3xui-work-sun
+rm -rf /opt/3xui-work-sun /opt/3xui-pro-fork /var/www/3xui-work-sun /var/www/3xui-pro-fork
 
 echo "UNINSTALL_COMPLETE: owned 3xui-work-sun units and runtime paths removed cleanly"

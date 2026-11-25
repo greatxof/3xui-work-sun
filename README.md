@@ -37,18 +37,15 @@
 ## Быстрый старт (Debian 13 amd64)
 
 ```bash
-# Свежая установка 6 нативных Inbounds + веб-заглушки (по умолчанию: xonix)
+# Полная установка одной командой: 6 Inbounds, H01-бинарник, SAN-TLS, заглушка,
+# проверка Ed25519-консистентности и вывод готовых учётных данных панели
 sudo ./install.sh \
   --domain example.com \
   --sub-domain sub.example.com \
   --acme-email admin@example.com \
   --web-placeholder xonix
 
-# Проверка согласованности установленного релиза с подписанным манифестом
-sudo python3 /opt/3xui-work-sun/scripts/verify_release_consistency.py \
-  --installed --require-signature
-
-# Безопасное обновление с предварительным dry-run
+# Безопасное обновление с предварительным dry-run (при необходимости)
 sudo ./upgrade.sh --bundle-dir /path/to/verified-bundle --dry-run
 sudo ./upgrade.sh --bundle-dir /path/to/verified-bundle
 ```
