@@ -115,12 +115,12 @@
       "users"
     ]
   },
-  "generatedAtUtc": "2026-11-25T03:46:49Z",
+  "generatedAtUtc": "2026-11-25T08:35:26Z",
   "git": {
     "branch": "main",
-    "buildCommit": "c5ffd6f9f988c0e413c3d2b4ff2192d6799dad7a",
+    "buildCommit": "e8b8b5665c5294a4932009aad133c2541fa011b2",
     "repository": "https://github.com/greatxof/3xui-work-sun",
-    "sourceCommit": "c5ffd6f9f988c0e413c3d2b4ff2192d6799dad7a"
+    "sourceCommit": "e8b8b5665c5294a4932009aad133c2541fa011b2"
   },
   "project": "3xui-work-sun",
   "releaseFiles": {
@@ -139,7 +139,7 @@
     "release/preview_acme.py": "052a56b04652d11d0ad5076ed51f09d2606f471ba444178ce51c654ace459938",
     "release/preview_amneziawg31.py": "ee9ac07aa7361a7921ca6e6b05ed70eeb9688fabccb7262bd85cbee92688fc6a",
     "release/preview_hysteria2.py": "aed683f68ce4e1785184da0eb3c0df6ec073146b4220013f9ce8307927eeb51f",
-    "release/preview_install.py": "d2ef3486b4b01348b34027bde3be613ecacbeee7b49b4c39953d6c430ff5c4f2",
+    "release/preview_install.py": "cd45f16426a15e721d55bb0fdd104ce9465fb7ad4731ddb53d9cd53ee3014bc2",
     "release/preview_nginx_packages.py": "6e0f6f2de0930ef827db92ef6a147fa3b517ec2c54b0fa21d0b85fa58f2c8bb7",
     "release/preview_panel_api.py": "3216aa857d39aa31ea4ba4db44a272698ec6dc32481a14d85757211b2fe6cc4f",
     "release/preview_panel_inbounds.py": "67c313ea06c2664ae8abe6bd25c4c9361832cf3ea4c49fdd4d5f16bf05116d97",
@@ -151,7 +151,7 @@
     "release/recovery_journal.py": "2fe1cf665a29b1c960e03ae384004156f3d26104e63924d40b255e30bdc15a46",
     "release/release_contract.py": "fc8f2fc8db4b7b4f8289923de6a3da96bfc5846a34fd4157a63381a80bb22d91",
     "release/safe_updater.py": "0ee73c5fa7fca1e6abc1f7c5f7be6014d01106f20f41dd5dc4c471f2becb7bf0",
-    "release/universal_installer.py": "6d230aaa1962ec5a454bf6136d3e14fa10f8ff70bf577ffd5813f04d85ad14e6",
+    "release/universal_installer.py": "54823ad6eb4230706490ddb37ed9f59fb5d4e98fb69b8f706731a740bbb2fa07",
     "release/upgrade_candidate.py": "9bef3bf85e4299dfd7ad680c77f56fd8219a68e6b53cfb7b54cf4a9e7a4afc44",
     "release/veth_guard.py": "f3307432829b3aa1a35ee4cfeae715a1a35d4fe7fbe22b1ee7db6e14360e8bc3",
     "scripts/generate_release_manifest.py": "8cadeccb23b2144bdb08a4414030127ff595bf5fa7ab87a5a6e40565fd8739ac",
