@@ -1,12 +1,16 @@
 """Integration contracts for universal_installer, Nginx web root, and uninstall guards."""
+import argparse
+import io
 import json
 import os
 from pathlib import Path
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 RELEASE_DIR = REPO_ROOT / 'release'
@@ -73,16 +77,20 @@ class InstallerAndNginxContractTests(unittest.TestCase):
                 opt_root=opt_root,
                 wrapper_bin=wrapper,
                 install_all_placeholders=True,
-                selected_site='xonix',
+                selected_site='screenlab-v2',
                 web_root=web_root,
                 state_dir=state_dir,
             )
-            self.assertEqual(active_site, 'xonix')
+            self.assertEqual(active_site, 'screenlab-v2')
             self.assertTrue((opt_root / 'web' / 'manager' / 'cli.py').is_file())
             self.assertTrue((opt_root / 'web' / 'placeholders' / 'registry.json').is_file())
+            self.assertTrue((opt_root / 'scripts' / 'verify_release_consistency.py').is_file())
+            if (REPO_ROOT / 'release-manifest.json').is_file():
+                self.assertTrue((opt_root / 'release-manifest.json').is_file())
+                self.assertTrue((opt_root / 'release-manifest.json.sig').is_file())
             self.assertTrue((web_root / 'active').is_symlink())
             self.assertTrue((web_root / 'active' / 'index.html').is_file())
-            self.assertIn('releases', str((web_root / 'active').resolve()))
+            self.assertIn('screenlab-v2-', str((web_root / 'active').resolve()))
 
             # Check systemd templates copy cleanly
             sys_dir = root / 'systemd'
@@ -99,7 +107,187 @@ class InstallerAndNginxContractTests(unittest.TestCase):
                     text=True,
                 )
                 status = json.loads(out)
-                self.assertEqual(status['activeSite'], 'xonix')
+                self.assertEqual(status['activeSite'], 'screenlab-v2')
+
+    def test_build_preview_install_cmd_translates_documented_quickstart_flags(self):
+        args = argparse.Namespace(
+            domain='example.com',
+            subscription_domain='sub.example.com',
+            acme_email='admin@example.com',
+            public_bind=None,
+            awg_subnet=None,
+            panel_inbounds=False,
+            migrate_panel_inbounds=False,
+            vless_only=False,
+            web_site='screenlab-v2',
+        )
+        seen_calls = []
+
+        def fake_resolve(domain, sub_domain=None, *, allow_private=False):
+            seen_calls.append((domain, sub_domain, allow_private))
+            return '198.51.100.10'
+
+        active_site, cmd = ui.build_preview_install_cmd(
+            REPO_ROOT,
+            args,
+            ['--wg-port', '51821'],
+            resolve_ip_fn=fake_resolve,
+        )
+        self.assertEqual(active_site, 'screenlab-v2')
+        self.assertEqual(seen_calls, [('example.com', 'sub.example.com', False)])
+        self.assertEqual(
+            cmd,
+            [
+                sys.executable,
+                str(REPO_ROOT / 'release' / 'preview_install.py'),
+                '--domain', 'example.com',
+                '--subscription-domain', 'sub.example.com',
+                '--panel-inbounds',
+                '--awg-subnet', '10.88.32.0/24',
+                '--public-bind', '198.51.100.10',
+                '--acme-email', 'admin@example.com',
+                '--web-site', 'screenlab-v2',
+                '--wg-port', '51821',
+            ],
+        )
+
+    def test_build_preview_install_cmd_respects_explicit_overrides_and_guards(self):
+        args = argparse.Namespace(
+            domain='example.com',
+            subscription_domain='sub.example.com',
+            acme_email='admin@example.com',
+            public_bind='203.0.113.20',
+            awg_subnet='10.88.40.0/24',
+            panel_inbounds=True,
+            migrate_panel_inbounds=False,
+            vless_only=False,
+            web_site=None,
+        )
+
+        def fail_if_called(*_a, **_kw):
+            raise AssertionError('DNS resolver should not run when --public-bind is explicit')
+
+        active_site, cmd = ui.build_preview_install_cmd(
+            REPO_ROOT,
+            args,
+            ['--hy2-port', '24444'],
+            resolve_ip_fn=fail_if_called,
+        )
+        self.assertEqual(active_site, 'xonix')
+        self.assertIn('--public-bind', cmd)
+        self.assertIn('203.0.113.20', cmd)
+        self.assertIn('10.88.40.0/24', cmd)
+        self.assertEqual(cmd.count('--panel-inbounds'), 1)
+
+        # --vless-only requires an explicit /30 --awg-subnet
+        vless_missing = argparse.Namespace(
+            domain='example.com',
+            subscription_domain=None,
+            acme_email=None,
+            public_bind=None,
+            awg_subnet=None,
+            panel_inbounds=False,
+            migrate_panel_inbounds=False,
+            vless_only=True,
+            web_site='xonix',
+        )
+        with self.assertRaisesRegex(ValueError, '--vless-only requires an explicit /30 --awg-subnet'):
+            ui.build_preview_install_cmd(REPO_ROOT, vless_missing, [])
+
+        vless_valid = argparse.Namespace(**{**vars(vless_missing), 'awg_subnet': '10.88.31.0/30'})
+        _, vless_cmd = ui.build_preview_install_cmd(REPO_ROOT, vless_valid, [])
+        self.assertIn('--vless-only', vless_cmd)
+        self.assertIn('10.88.31.0/30', vless_cmd)
+
+        # Unknown web placeholder fails before any deploy mutation
+        bad_site = argparse.Namespace(**{**vars(args), 'web_site': 'nonexistent-site'})
+        with self.assertRaisesRegex(ValueError, 'unknown web placeholder'):
+            ui.build_preview_install_cmd(REPO_ROOT, bad_site, [], resolve_ip_fn=fail_if_called)
+
+    def test_resolve_public_bind_ipv4_fail_closed_cases(self):
+        def fake_addr(ip):
+            return [(socket.AF_INET, socket.SOCK_STREAM, 6, '', (ip, 80))]
+
+        # Happy path: single global IPv4 bound locally
+        bound = []
+        ip = ui.resolve_public_bind_ipv4(
+            'example.com',
+            'sub.example.com',
+            getaddrinfo_fn=lambda _h, _p, _f, _t: fake_addr('93.184.216.34'),
+            bind_check_fn=lambda addr: bound.append(addr),
+        )
+        self.assertEqual(ip, '93.184.216.34')
+        self.assertEqual(bound, ['93.184.216.34'])
+
+        # Multiple A records
+        with self.assertRaisesRegex(RuntimeError, 'multiple IPv4 addresses'):
+            ui.resolve_public_bind_ipv4(
+                'example.com',
+                getaddrinfo_fn=lambda _h, _p, _f, _t: fake_addr('93.184.216.1') + fake_addr('93.184.216.2'),
+                bind_check_fn=lambda _a: None,
+            )
+
+        # Domain vs sub-domain A-record mismatch
+        with self.assertRaisesRegex(RuntimeError, 'DNS mismatch'):
+            ui.resolve_public_bind_ipv4(
+                'example.com',
+                'sub.example.com',
+                getaddrinfo_fn=lambda h, _p, _f, _t: fake_addr('93.184.216.1' if h == 'example.com' else '93.184.216.2'),
+                bind_check_fn=lambda _a: None,
+            )
+
+        # Private IP rejected in public mode
+        with self.assertRaisesRegex(RuntimeError, 'non-global IPv4'):
+            ui.resolve_public_bind_ipv4(
+                'example.com',
+                getaddrinfo_fn=lambda _h, _p, _f, _t: fake_addr('10.0.0.5'),
+                bind_check_fn=lambda _a: None,
+            )
+
+        # IP not bound on local host
+        def fail_bind(_addr):
+            raise OSError('Cannot assign requested address')
+
+        with self.assertRaisesRegex(RuntimeError, 'not bound on this host'):
+            ui.resolve_public_bind_ipv4(
+                'example.com',
+                getaddrinfo_fn=lambda _h, _p, _f, _t: fake_addr('93.184.216.34'),
+                bind_check_fn=fail_bind,
+            )
+
+    def test_universal_installer_dry_run_and_preview_aliases(self):
+        argv = [
+            'universal_installer.py',
+            '--repo-root', str(REPO_ROOT),
+            '--domain', 'example.com',
+            '--sub-domain', 'sub.example.com',
+            '--acme-email', 'admin@example.com',
+            '--public-bind', '198.51.100.99',
+            '--web-placeholder', 'screenlab-v2',
+            '--dry-run',
+        ]
+        stdout = io.StringIO()
+        with mock.patch.object(sys, 'argv', argv), \
+                mock.patch.object(ui, 'preflight_system', return_value=None), \
+                mock.patch.object(ui, 'deploy_work_sun_tree', side_effect=AssertionError('must not deploy on dry-run')), \
+                mock.patch.object(ui, 'install_systemd_templates', side_effect=AssertionError('must not write systemd on dry-run')), \
+                mock.patch('sys.stdout', stdout):
+            ui.main()
+        payload = json.loads(stdout.getvalue())
+        self.assertEqual(payload['status'], 'DRY_RUN_OK')
+        self.assertEqual(payload['active_placeholder'], 'screenlab-v2')
+        self.assertIn('--subscription-domain', payload['command'])
+        self.assertIn('--web-site', payload['command'])
+        self.assertIn('screenlab-v2', payload['command'])
+
+        help_res = subprocess.run(
+            [sys.executable, str(REPO_ROOT / 'release' / 'preview_install.py'), '--help'],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertIn('--sub-domain', help_res.stdout)
+        self.assertIn('--web-placeholder', help_res.stdout)
 
     def test_uninstall_script_requires_explicit_confirmations(self):
         sh = shutil.which('sh')

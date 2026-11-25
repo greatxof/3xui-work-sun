@@ -523,7 +523,8 @@ def publish(domain, port, html, sandbox=None, subscriptions=None, transports=Fal
 def main():
     p = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     p.add_argument('--domain', required=True)
-    p.add_argument('--subscription-domain', help='strict two-domain mode; automatic isolated subscription backend')
+    p.add_argument('--subscription-domain', '--sub-domain', dest='subscription_domain',
+                   help='strict two-domain mode; automatic isolated subscription backend')
     p.add_argument('--panel-path', help='optional private base path: one safe segment, 16-80 characters')
     p.add_argument('--p0-port', type=int, default=8443, help='strict-mode REALITY XHTTP public TCP port')
     p.add_argument('--p3-port', type=int, default=9443, help='strict-mode REALITY Vision public TCP port')
@@ -550,7 +551,8 @@ def main():
     p.add_argument('--public-subscriptions', action='store_true', help='proxy explicit panel subscription settings over TCP 443')
     p.add_argument('--acme-test-directory', help='private HTTPS ACME directory, isolated test only')
     p.add_argument('--acme-test-ca', type=Path, help='explicit trust for private ACME and its issued TLS certificate')
-    p.add_argument('--web-site', help='optional placeholder site id from web/placeholders/registry.json')
+    p.add_argument('--web-site', '--web-placeholder', dest='web_site',
+                   help='optional placeholder site id from web/placeholders/registry.json')
     args = p.parse_args()
     if args.public_bind:
         if any((args.test_mode, args.sandbox_tls_cert, args.sandbox_tls_key,

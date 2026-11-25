@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Universal Debian 13 installer orchestrator for 3xui-work-sun (6-inbound + WEB-13)."""
 import argparse
+import ipaddress
 import json
 import os
 from pathlib import Path
 import platform
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -28,6 +30,148 @@ WEB_ROOT = Path('/var/www/3xui-work-sun')
 SYSTEMD_DIR = Path('/etc/systemd/system')
 MIN_DISK_BYTES = 512 * 1024 * 1024
 MIN_RAM_BYTES = 128 * 1024 * 1024
+DEFAULT_AWG_SUBNET = '10.88.32.0/24'
+
+
+def resolve_placeholder_site(repo_root, requested_site=None):
+    """Validate and resolve the target web placeholder site ID from registry.json."""
+    reg_path = Path(repo_root) / 'web' / 'placeholders' / 'registry.json'
+    reg = json.loads(reg_path.read_text(encoding='utf-8'))
+    default_site = reg.get('defaultSite', 'xonix')
+    valid_ids = [entry['id'] for entry in reg.get('sites', []) if 'id' in entry]
+    if not requested_site:
+        return default_site
+    if requested_site not in valid_ids:
+        raise ValueError(
+            f'unknown web placeholder {requested_site!r}; available: {", ".join(valid_ids)}'
+        )
+    return requested_site
+
+
+def resolve_public_bind_ipv4(
+    domain,
+    subscription_domain=None,
+    *,
+    allow_private=False,
+    getaddrinfo_fn=socket.getaddrinfo,
+    bind_check_fn=None,
+):
+    """Resolve and verify a single local bindable IPv4 from domain DNS A-records."""
+    hosts = [domain]
+    if subscription_domain and subscription_domain != domain:
+        hosts.append(subscription_domain)
+
+    resolved_by_host = {}
+    for host in hosts:
+        try:
+            records = getaddrinfo_fn(host, 80, socket.AF_INET, socket.SOCK_STREAM)
+        except OSError as exc:
+            raise RuntimeError(
+                f'failed to resolve IPv4 A-record for {host}: {exc}; '
+                'fix DNS or pass --public-bind <IPV4>'
+            ) from exc
+        ips = {item[4][0] for item in records if item and len(item) > 4 and item[4]}
+        if not ips:
+            raise RuntimeError(
+                f'DNS for {host} returned no IPv4 addresses; fix DNS or pass --public-bind <IPV4>'
+            )
+        if len(ips) > 1:
+            raise RuntimeError(
+                f'DNS for {host} resolved to multiple IPv4 addresses ({", ".join(sorted(ips))}); '
+                'pass --public-bind <IPV4> explicitly'
+            )
+        resolved_by_host[host] = next(iter(ips))
+
+    unique_ips = set(resolved_by_host.values())
+    if len(unique_ips) != 1:
+        details = ', '.join(f'{h}={addr}' for h, addr in resolved_by_host.items())
+        raise RuntimeError(
+            f'DNS mismatch between domain and subscription domain ({details}); '
+            'align DNS A-records or pass --public-bind <IPV4>'
+        )
+
+    ip_str = next(iter(unique_ips))
+    ip_obj = ipaddress.IPv4Address(ip_str)
+    if ip_obj.is_loopback or ip_obj.is_unspecified or ip_obj.is_multicast or ip_obj.is_link_local:
+        raise RuntimeError(
+            f'DNS for {domain} resolved to invalid bind address {ip_str}; pass --public-bind <IPV4>'
+        )
+    if not allow_private and not ip_obj.is_global:
+        raise RuntimeError(
+            f'DNS for {domain} resolved to non-global IPv4 {ip_str}; pass --public-bind <IPV4>'
+        )
+
+    try:
+        if bind_check_fn is not None:
+            bind_check_fn(ip_str)
+        else:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+                probe.bind((ip_str, 0))
+    except OSError as exc:
+        raise RuntimeError(
+            f'DNS for {domain} resolved to {ip_str}, which is not bound on this host; '
+            'verify the target server/domain or pass --public-bind <IPV4>'
+        ) from exc
+
+    return ip_str
+
+
+def build_preview_install_cmd(repo_root, args, passthrough, *, resolve_ip_fn=resolve_public_bind_ipv4):
+    """Validate installer arguments and build the normalized preview_install.py command."""
+    repo_root = Path(repo_root)
+    active_site = resolve_placeholder_site(repo_root, getattr(args, 'web_site', None))
+    domain = getattr(args, 'domain', None)
+    if not domain:
+        raise ValueError('--domain is required')
+
+    passthrough_list = list(passthrough)
+    sandbox_mode = ('--test-mode' in passthrough_list) or ('--sandbox-tls-cert' in passthrough_list)
+    allow_private = '--acme-test-directory' in passthrough_list
+
+    cmd = [
+        sys.executable,
+        str(repo_root / 'release' / 'preview_install.py'),
+        '--domain',
+        domain,
+    ]
+    sub_domain = getattr(args, 'subscription_domain', None)
+    if sub_domain:
+        cmd.extend(['--subscription-domain', sub_domain])
+
+    migrate_panel = bool(getattr(args, 'migrate_panel_inbounds', False))
+    panel_inbounds = bool(getattr(args, 'panel_inbounds', False))
+    if migrate_panel:
+        cmd.append('--migrate-panel-inbounds')
+    elif panel_inbounds or ('--migrate-panel-inbounds' not in passthrough_list and not sandbox_mode):
+        cmd.append('--panel-inbounds')
+
+    awg_subnet = getattr(args, 'awg_subnet', None)
+    vless_only = bool(getattr(args, 'vless_only', False))
+    if awg_subnet:
+        cmd.extend(['--awg-subnet', awg_subnet])
+    elif vless_only:
+        raise ValueError(
+            '--vless-only requires an explicit /30 --awg-subnet '
+            '(for example --awg-subnet 10.88.31.0/30)'
+        )
+    else:
+        cmd.extend(['--awg-subnet', DEFAULT_AWG_SUBNET])
+
+    if vless_only:
+        cmd.append('--vless-only')
+
+    public_bind = getattr(args, 'public_bind', None)
+    acme_email = getattr(args, 'acme_email', None)
+    if not public_bind and (acme_email or sub_domain) and not sandbox_mode:
+        public_bind = resolve_ip_fn(domain, sub_domain, allow_private=allow_private)
+    if public_bind:
+        cmd.extend(['--public-bind', public_bind])
+    if acme_email:
+        cmd.extend(['--acme-email', acme_email])
+
+    cmd.extend(['--web-site', active_site])
+    cmd.extend(passthrough_list)
+    return active_site, cmd
 
 
 def _run_web_cli(repo_root, argv, *, check=True):
@@ -111,13 +255,20 @@ def deploy_work_sun_tree(
         os.chmod(opt_root, 0o755)
         os.chmod(state_dir, 0o700)
 
-    for rel in ('release', 'configs', 'bin'):
+    for rel in ('release', 'configs', 'bin', 'scripts'):
         src = repo_root / rel
         dst = opt_root / rel
         if src.is_dir():
             if dst.exists():
                 shutil.rmtree(dst)
             shutil.copytree(src, dst, symlinks=False)
+
+    for manifest_file in ('release-manifest.json', 'release-manifest.json.sig'):
+        src_mf = repo_root / manifest_file
+        if src_mf.is_file() and not src_mf.is_symlink():
+            dst_mf = opt_root / manifest_file
+            shutil.copyfile(src_mf, dst_mf)
+            dst_mf.chmod(0o644)
 
     # Copy web manager and placeholders.
     web_dst = opt_root / 'web'
@@ -255,7 +406,23 @@ def write_installed_release_record(
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument('--repo-root', type=Path, default=REPO_ROOT)
-    parser.add_argument('--web-site', help='activate specific placeholder site ID')
+    parser.add_argument('--web-site', '--web-placeholder', dest='web_site',
+                        help='activate specific placeholder site ID')
+    parser.add_argument('--domain', help='primary domain for decoy, P1 TLS, and panel path')
+    parser.add_argument('--subscription-domain', '--sub-domain', dest='subscription_domain',
+                        help='dedicated subscription domain for strict two-domain mode')
+    parser.add_argument('--acme-email', help='contact email for Let\'s Encrypt SAN certificate')
+    parser.add_argument('--public-bind', metavar='IPV4',
+                        help='explicit public IPv4 listener (auto-detected from DNS when omitted)')
+    parser.add_argument('--awg-subnet', help=f'AmneziaWG subnet (default: {DEFAULT_AWG_SUBNET})')
+    parser.add_argument('--panel-inbounds', action='store_true',
+                        help='enable strict native panel ownership of 6 inbounds (default)')
+    parser.add_argument('--migrate-panel-inbounds', action='store_true',
+                        help='opt-in handoff of an existing standalone installation')
+    parser.add_argument('--vless-only', action='store_true',
+                        help='keep legacy 3-VLESS + standalone AWG layout (requires /30 --awg-subnet)')
+    parser.add_argument('--dry-run', action='store_true',
+                        help='validate environment and arguments without modifying the system')
     parser.add_argument('--install-all-placeholders', action='store_true', default=True)
     parser.add_argument('--list-placeholders', action='store_true')
     parser.add_argument('--set-placeholder', help='switch active placeholder on installed host')
@@ -277,17 +444,28 @@ def main():
         raise SystemExit(_run_web_cli(repo_root, ['rollback', '--reload-nginx'], check=False).returncode)
 
     preflight_system()
+    active_site = resolve_placeholder_site(repo_root, args.web_site)
+    cmd = None
+    if not args.skip_panel_install:
+        active_site, cmd = build_preview_install_cmd(repo_root, args, passthrough)
+
+    if args.dry_run:
+        print(json.dumps({
+            'status': 'DRY_RUN_OK',
+            'project': contract.PROJECT_NAME,
+            'active_placeholder': active_site,
+            'command': cmd,
+        }, indent=2))
+        return
+
     active_site = deploy_work_sun_tree(
         repo_root,
         install_all_placeholders=args.install_all_placeholders,
-        selected_site=args.web_site,
+        selected_site=active_site,
     )
     install_systemd_templates(repo_root)
 
-    if not args.skip_panel_install:
-        cmd = [sys.executable, str(repo_root / 'release' / 'preview_install.py'), *passthrough]
-        if args.web_site:
-            cmd.extend(['--web-site', args.web_site])
+    if cmd is not None:
         subprocess.run(cmd, check=True)
         for subdir in ('panel', 'awg'):
             src_sub = Path('/opt/3xui-pro-fork') / subdir

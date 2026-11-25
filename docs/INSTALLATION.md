@@ -235,6 +235,7 @@ sudo ./install.sh \
 | `--domain` | *(обязательно)* | Основной домен (decoy, P1 Nginx TLS, закрытый путь панели) |
 | `--sub-domain` | *(обязательно)* | Выделенный домен подписок (`/sub/`, `/json/`, `/clash/`) |
 | `--acme-email` | *(опционально)* | Email для выпуска SAN-сертификата Let's Encrypt |
+| `--public-bind` | *автоопределение по A-записи DNS* | Явное указание публичного IPv4 сервера при необходимости |
 | `--web-placeholder` | `xonix` | Начальная заглушка (`xonix`, `screenlab-v2`, `ekranlab-offline`, `lode-runner`, `lode-runner-mac1984`) |
 | `--p0-port` / `--p3-port` | `8443` / `9443` | Порты VLESS REALITY XHTTP / Vision |
 | `--wg-port` / `--wg-subnet` | `51820` / `10.89.8.0/24` | Порт и подсеть чистого WireGuard |
