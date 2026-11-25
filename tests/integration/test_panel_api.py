@@ -2,6 +2,7 @@
 import base64
 import contextlib
 import json
+import os
 from pathlib import Path
 import sqlite3
 import sys
@@ -101,6 +102,7 @@ class PanelApiProvisioningTests(unittest.TestCase):
                 path.write_bytes(data_bytes)
 
             with mock.patch.multiple(vpn, DATA=data, STATE=vpn_state), \
+                 mock.patch.object(os, 'geteuid', return_value=0, create=True), \
                  mock.patch.object(native, 'STATE', native_state), \
                  mock.patch.object(vpn.native, 'verify_ready'), \
                  mock.patch.object(vpn.ownership, 'root_dir'), \
@@ -173,6 +175,7 @@ class PanelApiProvisioningTests(unittest.TestCase):
                     raise AssertionError(f'unexpected route {route}')
 
             with mock.patch.multiple(vpn, DATA=data, STATE=vpn_state), \
+                 mock.patch.object(os, 'geteuid', return_value=0, create=True), \
                  mock.patch.object(native, 'STATE', native_state), \
                  mock.patch.object(vpn.native, 'verify_ready'), \
                  mock.patch.object(vpn.ownership, 'root_dir'), \
