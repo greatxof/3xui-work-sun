@@ -1,0 +1,243 @@
+{
+  "artifactFiles": {
+    "awg/amneziawg-go": "fdfee29667271d584be54459a100c53e91772ca55585d3f214d173d98ef13b59",
+    "awg/awg": "a604430b4b85e1cfb2e5a9fbd3ca0219e5cd1a0a0173243c0a4201332b522d28",
+    "panel/bin/geoip.dat": "a6271d3c96361d96156e6d3f7cf1550ef21b00d2f951deb772f464db91e89ac5",
+    "panel/bin/geosite.dat": "e16ee9af893247f9c8b15c5259e5c0a6ae491b85ee351c22f1954e696ebb8997",
+    "panel/bin/xray-linux-amd64": "e87bce586acdb9136aa5b1f1d9c8db9f1ea1d145b6d86368c7f6f662f9f6a66d",
+    "panel/x-ui": "528593fe3d117df91dd82fbd1ff5eb85676cad488e9f38f0b57b12f158b7ec6d"
+  },
+  "compiler": {
+    "go": "go1.27.3",
+    "node": "v26.13.1",
+    "python": "Python 3.13.2"
+  },
+  "components": {
+    "amneziawg-go": {
+      "archiveSha256": "1273dc4a82b2eff7624db91b77a18f0f603365606e938d052a3a0dc17323d50b",
+      "binaryPath": "awg/amneziawg-go",
+      "sha256": "fdfee29667271d584be54459a100c53e91772ca55585d3f214d173d98ef13b59",
+      "version": "3.1.20260828"
+    },
+    "awg": {
+      "archiveSha256": "1273dc4a82b2eff7624db91b77a18f0f603365606e938d052a3a0dc17323d50b",
+      "binaryPath": "awg/awg",
+      "sha256": "a604430b4b85e1cfb2e5a9fbd3ca0219e5cd1a0a0173243c0a4201332b522d28",
+      "version": "3.1.20260812"
+    },
+    "nginx": {
+      "packages": {
+        "libnginx-mod-stream": {
+          "arch": "amd64",
+          "sha256": "6c84287e59c708c2cde309bf8a4a38095a7fbd41e6d915780367c39c3ba66752"
+        },
+        "nginx": {
+          "arch": "amd64",
+          "sha256": "eb3fdf2605e8c3c0ed45fff6aa2f399a65b53aa077a1489452aa32aa924fa3c3"
+        },
+        "nginx-common": {
+          "arch": "all",
+          "sha256": "7df3591cba60afd80eb6950aa965ab0b9e34a46c6dff78c4862187a7c9af244b"
+        }
+      },
+      "version": "1.26.3-3+deb13u11"
+    },
+    "x-ui": {
+      "binaryPath": "panel/x-ui",
+      "sha256": "528593fe3d117df91dd82fbd1ff5eb85676cad488e9f38f0b57b12f158b7ec6d",
+      "version": "3.11.0-work-sun"
+    },
+    "xray": {
+      "binaryPath": "panel/bin/xray-linux-amd64",
+      "sha256": "e87bce586acdb9136aa5b1f1d9c8db9f1ea1d145b6d86368c7f6f662f9f6a66d",
+      "version": "26.11.9"
+    }
+  },
+  "databaseSchema": {
+    "appTables": [
+      "api_tokens",
+      "client_external_links",
+      "client_global_traffics",
+      "client_groups",
+      "client_hwids",
+      "client_inbounds",
+      "client_traffics",
+      "clients",
+      "history_of_seeders",
+      "host_tombstones",
+      "hosts",
+      "inbound_client_ips",
+      "inbound_fallbacks",
+      "inbounds",
+      "node_client_ips",
+      "node_client_traffics",
+      "node_pending_resets",
+      "nodes",
+      "outbound_subscriptions",
+      "outbound_traffics",
+      "settings",
+      "sub_balancers",
+      "tuic_traffic_receipts",
+      "users"
+    ],
+    "engine": "sqlite",
+    "schemaFingerprint": "1826d2d9fc33ef936b4d79c9752b397bd1c20b232d32bc1a4bd47f746ef76c97",
+    "schemaVersion": 1,
+    "systemTables": [
+      "sqlite_sequence"
+    ],
+    "tableCount": 25,
+    "tables": [
+      "api_tokens",
+      "client_external_links",
+      "client_global_traffics",
+      "client_groups",
+      "client_hwids",
+      "client_inbounds",
+      "client_traffics",
+      "clients",
+      "history_of_seeders",
+      "host_tombstones",
+      "hosts",
+      "inbound_client_ips",
+      "inbound_fallbacks",
+      "inbounds",
+      "node_client_ips",
+      "node_client_traffics",
+      "node_pending_resets",
+      "nodes",
+      "outbound_subscriptions",
+      "outbound_traffics",
+      "settings",
+      "sqlite_sequence",
+      "sub_balancers",
+      "tuic_traffic_receipts",
+      "users"
+    ]
+  },
+  "generatedAtUtc": "2026-11-25T03:27:39Z",
+  "git": {
+    "branch": "main",
+    "buildCommit": "62775bfe36e8e3148e7414bb12ce9c377ae9eb30",
+    "repository": "https://github.com/greatxof/3xui-work-sun",
+    "sourceCommit": "62775bfe36e8e3148e7414bb12ce9c377ae9eb30"
+  },
+  "project": "3xui-work-sun",
+  "releaseFiles": {
+    "configs/release/release-signing-pub.pem": "ebe32bb046f31bc36a48a4afd1d7424b1aaface828134fc1d93d6a0bb9c412ac",
+    "configs/systemd/3xui-work-sun-awg.service": "326e46917054d8351738d6c15937d012952959a691f9d7559fcfc2482ee65c8a",
+    "configs/systemd/3xui-work-sun.service": "1f5ac0e018f5d2c1462ab3ea31b39dde6a6a4d93db809e6295c411fbc360b9dc",
+    "install.sh": "b2c8d38b221fc1e03a0ac45063c91e114aaafc993faee768f61a8acbeb151729",
+    "release/3xui-pro-fork-awg.service": "42cd710c66589711a7464e251beb57dba3e495ba78b1aca50e8154638a8bdcd4",
+    "release/3xui-pro-fork.service": "4dab75591a00295e56b10f2a96a65e585bbe78216c332123e96aad1cd4f5bea1",
+    "release/awg_config_candidate.py": "db1c55707a0fcf1b3557a8a91ffab4dc9d4f900c1f6d4d63371320a733a06a7b",
+    "release/awg_service.py": "2e9e06dbbcb1958cc04c30e12d033a56abe29fedffc85f266cf4440f6cc1e404",
+    "release/backup_candidate.py": "e6d63bbf3221526ea2bddab1c43ebf26f2065bda6a4ec7c12b1bec6224e48ac9",
+    "release/install_candidate.py": "c826e33a2114ee27213f852b3ad53ce7b4182d9bf43ad294301444e302a2b75d",
+    "release/panel-inbounds-state.schema.json": "a21b081e6ae887b2741d621100c10680221d9697478dd70bef37011615d5d6ff",
+    "release/prepare_candidate.py": "bf90110fffeefcd400749f24456972dece3bb8d37e68bd81928c6abd5741c03e",
+    "release/preview_acme.py": "052a56b04652d11d0ad5076ed51f09d2606f471ba444178ce51c654ace459938",
+    "release/preview_amneziawg31.py": "ee9ac07aa7361a7921ca6e6b05ed70eeb9688fabccb7262bd85cbee92688fc6a",
+    "release/preview_hysteria2.py": "aed683f68ce4e1785184da0eb3c0df6ec073146b4220013f9ce8307927eeb51f",
+    "release/preview_install.py": "d2ef3486b4b01348b34027bde3be613ecacbeee7b49b4c39953d6c430ff5c4f2",
+    "release/preview_nginx_packages.py": "6e0f6f2de0930ef827db92ef6a147fa3b517ec2c54b0fa21d0b85fa58f2c8bb7",
+    "release/preview_panel_api.py": "3216aa857d39aa31ea4ba4db44a272698ec6dc32481a14d85757211b2fe6cc4f",
+    "release/preview_panel_inbounds.py": "67c313ea06c2664ae8abe6bd25c4c9361832cf3ea4c49fdd4d5f16bf05116d97",
+    "release/preview_profiles.py": "57fe6e33a3c62c540f51cd9471fe0d38b0fe3e46dec1bfd804413c977f71b881",
+    "release/preview_transport.py": "63f4c57062cf83334ba8b93d7e01608445ebfdb0a0dab543f547becc52cb59ff",
+    "release/preview_two_domain.py": "0fa242ae6bf002d4ca0a99a6c3645ae9250a117386d012e6b32503466964f791",
+    "release/preview_vpn_inbounds.py": "181676a3be77668a8de77541e325400b6c993f1f03025190c34550fa0753f077",
+    "release/preview_wireguard.py": "ab9482ea780dbdcd892abe45c506fd1f37bd5c0d512e6909825ace56c8c87b96",
+    "release/recovery_journal.py": "2fe1cf665a29b1c960e03ae384004156f3d26104e63924d40b255e30bdc15a46",
+    "release/release_contract.py": "fc8f2fc8db4b7b4f8289923de6a3da96bfc5846a34fd4157a63381a80bb22d91",
+    "release/safe_updater.py": "0ee73c5fa7fca1e6abc1f7c5f7be6014d01106f20f41dd5dc4c471f2becb7bf0",
+    "release/universal_installer.py": "6d230aaa1962ec5a454bf6136d3e14fa10f8ff70bf577ffd5813f04d85ad14e6",
+    "release/upgrade_candidate.py": "9bef3bf85e4299dfd7ad680c77f56fd8219a68e6b53cfb7b54cf4a9e7a4afc44",
+    "release/veth_guard.py": "f3307432829b3aa1a35ee4cfeae715a1a35d4fe7fbe22b1ee7db6e14360e8bc3",
+    "scripts/generate_release_manifest.py": "8cadeccb23b2144bdb08a4414030127ff595bf5fa7ab87a5a6e40565fd8739ac",
+    "scripts/mtu_pqtls_matrix.py": "fbcca9cc4df83dc7db2893c7c2cf70f3c0d50491e8e8335fbd516ef79cdc2122",
+    "scripts/secret_scan.py": "004c19a5dd706993a1456eed2cd2fd267caea4fbc6751d48ddcff4e42812e94c",
+    "scripts/verify_release_consistency.py": "041eccf5c627ce5d55c9faa49b732383b7fe2458af1d0129cc28398300c4ac77",
+    "uninstall.sh": "29182f559802d9443a595c5106afb64b470e879507997d2b803da00e2e28051d",
+    "upgrade.sh": "7d93e66b6345b079c51dd94fca9d933e4f1a0ca629be898c14213be8df84442b"
+  },
+  "releaseStatus": "RELEASED",
+  "schemaVersion": 1,
+  "signature": {
+    "algorithm": "Ed25519",
+    "publicKeyPath": "configs/release/release-signing-pub.pem",
+    "signatureFile": "release-manifest.json.sig"
+  },
+  "version": "3.11.0-work-sun",
+  "webPlaceholders": {
+    "defaultSite": "xonix",
+    "registrySha256": "21243be4ad2326da0ae53229d119499634cce48030287bb7e5ff8007f771b054",
+    "sites": {
+      "ekranlab-offline": {
+        "directory": "ekranlab-offline",
+        "entryBytes": 98268,
+        "entrySha256": "5385371cd34f2ab1b6238c65d3455babe650feedf37faaa8647d46d7b7a0c2ef",
+        "entrypoint": "index.html",
+        "files": {
+          "README.md": "9fcb3ff012e7a1444f9c24ba11cd10cd2aa180e8c6349ca4ab0c2b7d16ea3065",
+          "index.html": "5385371cd34f2ab1b6238c65d3455babe650feedf37faaa8647d46d7b7a0c2ef",
+          "site.json": "13f4a783776c647e89a009790c9feac59b468bda4d2276722ad77b5675ee0698"
+        },
+        "treeSha256": "0ecb9fdd6db38c03e4fecc2cd611bc5554d48a208ae07280417c876328b7c3e0",
+        "version": "1.0.0"
+      },
+      "lode-runner": {
+        "directory": "lode-runner",
+        "entryBytes": 28367,
+        "entrySha256": "909be78cd83041ce2450a53532c030a0ffffda8a4578dc07e533842ed7fa4b65",
+        "entrypoint": "index.html",
+        "files": {
+          "README.md": "34d41a929b9d52a9185b23d2ebc802b47916326618a0f4b0ff9f6bd36c0c2779",
+          "index.html": "909be78cd83041ce2450a53532c030a0ffffda8a4578dc07e533842ed7fa4b65",
+          "site.json": "8649e8c1006c6acd2914cd165320b6fcf8c9af7713d1d4b284b917133e15dae2"
+        },
+        "treeSha256": "0aad54ab41fc167c4c8defe955db737e6fc37a3da479095ec28dcf4786a509ee",
+        "version": "1.0.0"
+      },
+      "lode-runner-mac1984": {
+        "directory": "lode-runner-mac1984",
+        "entryBytes": 26413,
+        "entrySha256": "db4a79002b01c4b3caa1a11b4881bbca18dc303b80ea4c74916e95cc7f2a944d",
+        "entrypoint": "index.html",
+        "files": {
+          "README.md": "b47952f809163f2dbb35bb66dbc52d54ae8ac3d9cd25674a9bbf479e7d42b943",
+          "index.html": "db4a79002b01c4b3caa1a11b4881bbca18dc303b80ea4c74916e95cc7f2a944d",
+          "site.json": "2227ab75dc2ec8aaa51aad366b52983f2a168d1b4138b7acfa9435248bd3cd2d"
+        },
+        "treeSha256": "b2b0c9c4d322dc0f26adf913403b76358ec55a484b162d4bc18eeb0ee0a90a84",
+        "version": "1.0.0"
+      },
+      "screenlab-v2": {
+        "directory": "screenlab-v2",
+        "entryBytes": 97503,
+        "entrySha256": "49da6cbd2b679f461c95bea1a12292081ef0260bec66cad8802cb9ad1be58444",
+        "entrypoint": "index.html",
+        "files": {
+          "README.md": "4896daa8e331b9299ca4d78f67381b32b97d6193c7e6e084df5fbbf3370c31b0",
+          "index.html": "49da6cbd2b679f461c95bea1a12292081ef0260bec66cad8802cb9ad1be58444",
+          "site.json": "b15efdfe8455e25780281a95a9ea87031edffeba3805ef89601ac752aa826a19"
+        },
+        "treeSha256": "9e667049f3d91efda909cfd4a5efda608cf0358148cedf48d7064a9654ecc1f2",
+        "version": "2.0.0"
+      },
+      "xonix": {
+        "directory": "xonix",
+        "entryBytes": 25222,
+        "entrySha256": "cd8cbef1d1d80ad2eacb441467cef9d93aec216b378775b39409b84bffffa325",
+        "entrypoint": "index.html",
+        "files": {
+          "README.md": "2393392b1a123d8553e4ae3e167677209ba7b4907cf79387fafd53948074cd4e",
+          "index.html": "cd8cbef1d1d80ad2eacb441467cef9d93aec216b378775b39409b84bffffa325",
+          "site.json": "859c965bbd4682389c167f536b7024c05a590a5f3231a4d30f84d2707f86be46"
+        },
+        "treeSha256": "62eb7321007f0a61e65f429675b261669c93836b4b6e6a0bb4b8343b2bef99b1",
+        "version": "1.0.0"
+      }
+    }
+  }
+}
