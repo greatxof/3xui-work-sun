@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#FFFFFF">
+<title>Lode Runner — Macintosh 1984</title>
+<style>
+:root{color-scheme:light;--b:#000000;--w:#FFFFFF;--dots:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='2' height='2'%3E%3Cpath fill='white' d='M0 0h2v2H0z'/%3E%3Cpath fill='black' d='M0 0h1v1H0zM1 1h1v1H1z'/%3E%3C/svg%3E");--stripes:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='2' height='3'%3E%3Cpath fill='white' d='M0 0h2v3H0z'/%3E%3Cpath fill='black' d='M0 1h2v1H0z'/%3E%3C/svg%3E")}
+*{box-sizing:border-box;border-radius:0;box-shadow:none;text-shadow:none}
+body{margin:0;min-height:100vh;background:var(--dots) repeat;color:var(--b);font: bold 14px/1.4 Chicago,Geneva,Monaco,"Courier New",monospace;font-smooth:never;-webkit-font-smoothing:none;image-rendering:pixelated}
+button,summary,select{font:inherit;color:var(--b);background:var(--w);cursor:pointer}
+button,select{border:1px solid var(--b);padding:5px 10px}
+button:hover,summary:hover,details[open]>summary,button[aria-pressed=true]{background:var(--b);color:var(--w)}
+button:focus-visible,summary:focus-visible,select:focus-visible{outline:2px dotted var(--b);outline-offset:3px}
+button:disabled{cursor:default;text-decoration:line-through}
+[hidden]{display:none!important}.default{border:4px double var(--b);padding:5px 18px}
+#menu{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:0;flex-wrap:wrap;background:var(--w);border-bottom:2px solid var(--b);min-height:30px;padding:0 12px}
+#menu>button{border:0;padding:4px 9px}details{position:relative}summary{list-style:none;padding:5px 12px}summary::-webkit-details-marker{display:none}
+.dropdown{position:absolute;top:100%;left:0;min-width:190px;background:var(--w);border:2px solid var(--b);padding:3px;z-index:12}
+.dropdown button{display:block;width:100%;text-align:left;white-space:nowrap;border:0}.dropdown hr{border:0;border-top:1px solid var(--b);margin:3px 0}
+#menuStatus{margin-left:auto;white-space:nowrap;padding:4px 8px;font-size:13px}
+.desktop{max-width:820px;margin:auto;padding:clamp(12px,3vw,32px) 12px 24px}
+.window{background:var(--w);border:3px double var(--b);padding:3px}
+.titlebar{height:26px;border-bottom:1px solid var(--b);background:var(--stripes) repeat;display:flex;align-items:center;justify-content:center;position:relative;margin-bottom:5px}
+.titlebar strong{background:var(--w);padding:0 12px;line-height:23px;max-width:75%;white-space:nowrap}
+.close{position:absolute;left:7px;width:15px;height:15px;padding:0;border:2px solid var(--b);background:var(--w);outline:2px solid var(--w)}
+.close:hover{background:var(--b)}.content{padding:6px}
+.hud{display:flex;justify-content:space-between;gap:6px 14px;flex-wrap:wrap;padding:5px 0 10px}
+.hud span{white-space:nowrap}.board{position:relative;border:2px solid var(--b);background:var(--w)}
+canvas{display:block;width:100%;height:auto;image-rendering:pixelated;image-rendering:crisp-edges;touch-action:none}
+#gameCanvas{image-rendering:pixelated;aspect-ratio:3/2}
+#overlay{position:absolute;inset:0;display:grid;place-items:center;overflow:auto;padding:4px}
+.alert{width:min(360px,94%);background:var(--w);border:4px double var(--b);padding:clamp(8px,2vw,20px);text-align:center}
+.alert h2{font-size:clamp(16px,3vw,23px);margin:0 0 8px}.alert p{margin:0 0 12px}
+.status{border-bottom:1px solid var(--b);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:7px 0}
+.controls{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px;user-select:none;touch-action:none}
+.pad,.dig,.actions{display:flex;gap:5px;flex-wrap:wrap}.controls button{min-height:38px;touch-action:none}.pad button{min-width:40px;padding:4px}.actions{margin-top:10px;align-items:center}.actions label{margin-right:auto}
+.icon{display:block;background:var(--w);border:3px double var(--b);margin:24px auto;padding:15px;text-align:center}.icon svg{display:block;margin:0 auto 8px;shape-rendering:crispEdges}
+dialog{width:min(440px,calc(100% - 24px));max-height:90vh;overflow:auto;color:var(--b);background:var(--w);padding:3px;border:3px double var(--b)}
+dialog::backdrop{background:var(--dots) repeat}dialog .content{padding:16px}dialog h2{margin:0 0 8px;font-size:21px}dialog p{margin:10px 0}dialog dl{display:grid;grid-template-columns:110px 1fr;gap:6px;margin:15px 0}dialog dt,dialog dd{margin:0}dialog footer{text-align:right;border-top:1px solid var(--b);padding-top:12px}
+@media(min-width:760px) and (pointer:fine){.controls{display:none}}
+@media(max-width:550px){#menu{padding:0 3px}summary{padding:5px 7px}#menuStatus{width:100%;border-top:1px solid var(--b);margin:0}.desktop{padding:10px 4px}.content{padding:3px}.hud,.status{font-size:12px}.alert p{font-size:12px}.alert .default{padding:3px 10px}.controls{gap:5px}.controls button{font-size:12px;min-width:30px;padding:4px}.actions button,.actions select{font-size:12px;padding:4px}}
+</style>
+</head>
+<body>
+<nav id="menu" aria-label="System menu">
+<button id="aboutMenu" aria-label="About Lode Runner">&#9632;</button>
+<details><summary>File</summary><div class="dropdown"><button id="newGame">New Game</button><button id="openGame">Open Window</button><hr><button id="closeGame">Close Window</button></div></details>
+<details><summary>Game</summary><div class="dropdown"><button id="menuPause">Pause / Resume</button><button id="menuRestart">Restart Level</button><button id="full">Full Screen</button></div></details>
+<details><summary>Sound</summary><div class="dropdown"><button id="sound" aria-pressed="false">Sound: Off</button></div></details>
+<button id="help">About / Controls</button><span id="menuStatus">SCORE 00000 | READY</span>
+</nav>
+<main class="desktop">
+<button id="desktopIcon" class="icon" hidden><svg width="40" height="40" viewBox="0 0 20 20" aria-hidden="true"><path fill="#FFFFFF" stroke="#000000" d="M1 1h18v18H1z"/><path fill="#000000" d="M4 3h2v14H4zM14 3h2v14h-2zM6 5h8v2H6zM6 10h8v2H6zM6 15h8v2H6z"/></svg>Lode Runner</button>
+<section id="gameWindow" class="window" aria-label="Lode Runner game">
+<header class="titlebar"><button class="close" id="windowClose" aria-label="Close game window"></button><strong>Lode Runner</strong></header>
+<div class="content">
+<div class="hud"><span id="level">LEVEL 01/08</span><span id="gold">GOLD 00/00</span><span id="lives">MEN 03</span><span id="best">BEST 00000</span></div>
+<div class="board"><canvas id="gameCanvas" width="384" height="256" aria-label="Lode Runner playing field"></canvas><div id="overlay"><section class="alert" role="dialog" aria-labelledby="messageTitle"><h2 id="messageTitle">Lode Runner</h2><p id="messageText">Collect all gold. Escape to the top.</p><button id="action" class="default">Start Game</button></section></div></div>
+<div class="status"><span id="stage">01 / First Mine</span><span id="status" role="status">Ready</span><span id="time">00:00</span></div>
+<div class="controls" aria-label="Touch controls"><div class="pad"><button data-key="left" aria-label="Left">&#8592;</button><button data-key="up" aria-label="Up">&#8593;</button><button data-key="down" aria-label="Down">&#8595;</button><button data-key="right" aria-label="Right">&#8594;</button></div><div class="dig"><button data-key="digL">Z / Left</button><button data-key="digR">X / Right</button></div></div>
+<div class="actions"><label>Level: <select id="sector" aria-label="Select level"></select></label><button id="pause">Pause</button><button id="restart">Restart</button><button id="controls">Controls</button></div>
+</div></section>
+</main>
+<dialog id="about" aria-labelledby="aboutTitle"><header class="titlebar"><button class="close" id="aboutClose" aria-label="Close about window"></button><strong>About / Controls</strong></header><div class="content"><h2 id="aboutTitle">Lode Runner</h2><p>Macintosh 1984 Edition<br>1-bit arcade puzzle / 60 Hz</p><dl><dt>Arrows / WASD</dt><dd>Move and climb</dd><dt>Z / X</dt><dd>Dig left / right</dd><dt>P / Esc</dt><dd>Pause / resume</dd><dt>R</dt><dd>Restart level</dd></dl><p>Dig diagonally below your feet. Holes close after 6 seconds. Trapped guards can be used as platforms. Guards carry gold temporarily.</p><p>Collect every ingot to reveal the exit ladder, then climb to the top. Three lives per game. No jumping.</p><footer><button id="aboutOK" class="default">OK</button></footer></div></dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),canvas=$('gameCanvas'),ctx=canvas.getContext('2d',{alpha:false});
+const W=24,H=16,T=16,N=W*H,DT=1/60,HOLE_TIME=6;
+const AIR=0,BRICK=1,STONE=2,LADDER=3,ROPE=4,B='#000000',P='#FFFFFF';
+// Name, ladders by tier, gaps by tier, rope spans, gold by tier, guard homes, exit.
+const levels=[
+ ['First Mine',[[3,19],[7,17],[4,20]],[[],[],[]],[[4,19],[7,17],[4,20]],[[2,7,15,22],[2,13,21],[3,11,22],[8,19]],[[22,7]],22],
+ ['Broken Bridges',[[2,18],[6,21],[3,16]],[[9,10],[14,15],[7,8]],[[2,18],[6,21],[3,16]],[[1,6,16,22],[4,11,22],[1,10,21],[7,14,22]],[[21,7],[13,3]],23],
+ ['High Ropes',[[4,20],[2,15],[7,22]],[[10,11,12],[6,7],[13,14]],[[4,20],[2,15],[7,22]],[[1,8,17,23],[3,11,21],[2,10,19],[6,16,23]],[[21,7],[18,14]],23],
+ ['The Maze',[[1,13,22],[5,18],[3,15]],[[7,8],[11,12,13],[19,20]],[[1,22],[5,18],[3,15]],[[2,6,15,23],[2,8,22],[1,10,17],[7,13,22]],[[22,7],[12,3]],23],
+ ['Deep Valley',[[3,19],[9,22],[2,16]],[[11,12,13],[4,5,6],[10,11]],[[3,19],[9,22],[2,16]],[[1,7,17,23],[2,12,19],[3,8,21],[6,14,23]],[[21,7],[19,14]],23],
+ ['Coal Mine',[[2,21],[7,16],[4,20]],[[8,9,10],[12,13,14],[15,16,17]],[[2,21],[7,16],[4,20]],[[1,5,15,23],[3,10,22],[2,11,22],[7,13,18]],[[20,7],[18,14],[12,3]],23],
+ ['Guard Towers',[[1,14,22],[5,19],[7,21]],[[5,6,7],[9,10,11],[13,14,15]],[[1,22],[5,19],[7,21]],[[2,9,17,23],[2,8,16,22],[1,10,19,23],[5,12,17]],[[21,7],[18,14],[11,3]],23],
+ ['Last Gold',[[3,18],[6,22],[2,17]],[[8,9,10,11],[13,14,15,16],[7,8,9,10]],[[3,18],[6,22],[2,17]],[[1,5,14,23],[2,10,20,23],[1,13,19,23],[6,12,16,22]],[[21,7],[19,14],[12,3]],23]
+];
+const dirs=['left','right','up','down'],vec=[[-1,0],[1,0],[0,-1],[0,1]],idx=(x,y)=>y*W+x,inside=(x,y)=>x>=0&&x<W&&y>=0&&y<H,pad=(v,n=2)=>String(v).padStart(n,'0');
+function read(k,d){try{return JSON.parse(localStorage.getItem('lr.mac84.'+k))??d}catch{return d}}
+function save(k,v){try{localStorage.setItem('lr.mac84.'+k,JSON.stringify(v))}catch{}}
+let best=Math.max(0,Number(read('best',0))||0),unlocked=Math.max(0,Math.min(7,Math.floor(Number(read('unlocked',0))||0))),sound=read('sound',false)===true;
+let sector=0,grid,holes,gold,player,guards,t=0,score=0,checkpoint=0,lives=3,mode='ready',exitOpen=false,grace=0,digAt=0,acc=0,last=0,hudClock=0,noticeText='',noticeUntil=0;
+const held=new Map(),queue=[];
+function actor(x,y,i=-1){return{x,y,px:x,py:y,moveAt:-1,duration:.1,next:0,face:1,home:[x,y],i,trapUntil:0,respawnAt:0,carry:null,dropAt:0,pickAt:0}}
+function tile(x,y){if(!inside(x,y))return STONE;if(exitOpen&&x===levels[sector][6]&&y<=3)return LADDER;return grid[idx(x,y)]}
+function solid(x,y){const v=tile(x,y);return v===STONE||(v===BRICK&&!holes.has(idx(x,y)))}
+const ladder=(x,y)=>tile(x,y)===LADDER,rope=(x,y)=>tile(x,y)===ROPE;
+function trapped(x,y,a){return guards.some(g=>g!==a&&!g.respawnAt&&g.trapUntil&&g.x===x&&g.y===y)}
+function supported(x,y,a){return solid(x,y+1)||ladder(x,y)||ladder(x,y+1)||rope(x,y)||trapped(x,y+1,a)}
+function legal(x,y,d,a){const [dx,dy]=vec[d];if(!inside(x+dx,y+dy)||solid(x+dx,y+dy)||trapped(x+dx,y+dy,a))return false;if(!supported(x,y,a))return d===3;return d!==2||ladder(x,y)}
+function move(a,d,speed){if(d<0||!legal(a.x,a.y,d,a))return false;const [dx,dy]=vec[d];a.px=a.x;a.py=a.y;a.x+=dx;a.y+=dy;a.moveAt=t;a.duration=speed;if(dx)a.face=dx;return true}
+function clearInput(){held.clear();queue.length=0;document.querySelectorAll('[data-key]').forEach(b=>b.removeAttribute('aria-pressed'))}
+function build(n){const [,ls,gaps,rs,coins,homes]=levels[n];grid=new Uint8Array(N);holes=new Map();guards=[];
+ for(let x=0;x<W;x++)grid[idx(x,15)]=STONE;
+ for(let i=0;i<3;i++){const y=4+i*4;for(let x=0;x<W;x++)if(!gaps[i].includes(x))grid[idx(x,y)]=BRICK;
+ for(const x of ls[i])for(let j=y-1;j<=(i===2?14:y+3);j++)grid[idx(x,j)]=LADDER;
+ for(let x=rs[i][0];x<=rs[i][1];x++)if(grid[idx(x,y+1)]===AIR)grid[idx(x,y+1)]=ROPE;}
+ player=actor(2,14);guards=homes.map(([x,y],i)=>actor(x,y,i));gold=[];
+ coins.forEach((xs,i)=>{const y=[3,7,11,14][i];for(const x of xs)if(!solid(x,y)&&supported(x,y,player))gold.push({x,y,home:[x,y],owner:null,taken:false,lock:0})});
+}
+function load(n){sector=n;exitOpen=false;build(n);t=digAt=acc=hudClock=0;grace=1.5;noticeText='';noticeUntil=0;clearInput();levelSelect();hud()}
+function levelSelect(){const s=$('sector');s.replaceChildren();levels.forEach((l,i)=>{const o=document.createElement('option');o.value=i;o.textContent=pad(i+1)+' / '+l[0]+(i>unlocked?' (Locked)':'');o.disabled=i>unlocked;s.append(o)});s.value=sector}
+function hud(){const count=gold.filter(g=>g.taken).length;
+ $('level').textContent='LEVEL '+pad(sector+1)+'/08';$('gold').textContent='GOLD '+pad(count)+'/'+pad(gold.length);$('lives').textContent='MEN '+pad(lives);$('best').textContent='BEST '+pad(best,5);$('stage').textContent=pad(sector+1)+' / '+levels[sector][0];$('time').textContent=pad(Math.floor(t/60))+':'+pad(Math.floor(t)%60);
+ const state={ready:'Ready',paused:'Paused',dead:'Life lost',won:'Level complete',complete:'Game complete'};
+ $('status').textContent=noticeText&&t<noticeUntil&&mode==='playing'?noticeText:mode==='playing'?(exitOpen?'EXIT OPEN - CLIMB UP':'Collect all gold'):state[mode];
+ $('menuStatus').textContent='SCORE '+pad(score,5)+' | '+(mode==='playing'?(exitOpen?'EXIT':'RUN'):mode.toUpperCase());$('pause').textContent=mode==='paused'?'Resume':'Pause';$('pause').disabled=!['playing','paused'].includes(mode);}
+function notice(s,d=2){noticeText=s;noticeUntil=t+d;hud()}
+function points(n){score+=n;if(score>best){best=score;save('best',best)}hud()}
+function panel(m,title,text,button,fn){mode=m;clearInput();$('messageTitle').textContent=title;$('messageText').textContent=text;$('action').textContent=button;$('action').onclick=fn;$('overlay').hidden=false;hud()}
+function play(){if($('gameWindow').hidden||$('about').open)return;mode='playing';$('overlay').hidden=true;clearInput();acc=0;hud();if(sound)audioOn()}
+function newGame(n=0){score=checkpoint=0;lives=3;load(n);play()}
+function retry(){score=checkpoint;load(sector);play()}
+function pause(){if(mode==='playing')panel('paused','Paused','The mine is waiting.','Resume',play);else if(mode==='paused')play()}
+function die(reason){if(mode!=='playing')return;lives--;sfx('death');panel('dead',lives?'Life Lost':'Game Over',reason+(lives?' Men left: '+lives+'.':' Final score: '+score+'.'),lives?'Try Again':'New Game',lives?retry:()=>newGame(sector))}
+function win(){points(500+Math.max(0,300-Math.floor(t)*3));sfx('win');unlocked=Math.max(unlocked,Math.min(7,sector+1));save('unlocked',unlocked);levelSelect();if(sector===7)panel('complete','Congratulations!','All eight mines cleared. Score: '+score+'.','New Game',()=>newGame(0));else panel('won','Level Complete','Next: '+levels[sector+1][0]+'.','Continue',()=>{checkpoint=score;load(sector+1);play()})}
+// One square-wave oscillator, one mono gain stage, no samples or reverb.
+let audio,osc,gain;
+function audioOn(){try{if(!audio){const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;audio=new AC();osc=audio.createOscillator();gain=audio.createGain();osc.type='square';gain.gain.value=0;osc.connect(gain);gain.connect(audio.destination);osc.start()}if(audio.state==='suspended')audio.resume().catch(()=>{})}catch{}}
+const notes={gold:[[880,.075],[1175,.09]],dig:[[145,.065],[92,.045]],trap:[[220,.09]],close:[[82,.04]],death:[[330,.12],[220,.12],[110,.22]],win:[[392,.12],[523,.12],[659,.12],[784,.24]]};
+function sfx(name){if(!sound||!audio||audio.state!=='running')return;let at=audio.currentTime;gain.gain.cancelScheduledValues(at);osc.frequency.cancelScheduledValues(at);gain.gain.setValueAtTime(0,at);for(const [f,d] of notes[name]){osc.frequency.setValueAtTime(f,at);gain.gain.setValueAtTime(0,at);gain.gain.linearRampToValueAtTime(.055,at+.004);gain.gain.setValueAtTime(.055,at+d-.012);gain.gain.linearRampToValueAtTime(0,at+d);at+=d+.012}}
+function dig(side){if(t<digAt||!supported(player.x,player.y,player))return;digAt=t+.25;player.face=side;const x=player.x+side,y=player.y+1,k=idx(x,y);if(tile(x,y)!==BRICK||holes.has(k)||solid(x,y-1)||ladder(x,y-1)||rope(x,y-1)||trapped(x,y-1,player)){notice('Cannot dig here',.7);return}holes.set(k,t+HOLE_TIME);sfx('dig')}
+// BFS over legal movement, including gravity. Hole cells are terminal for guards.
+const seen=new Uint8Array(N),first=new Int8Array(N),q=new Int16Array(N);
+function search(a,tx,ty,avoidHoles){seen.fill(0);let head=0,tail=1,bestDir=-1,bestDist=Infinity;const start=idx(a.x,a.y),target=idx(tx,ty);q[0]=start;seen[start]=1;first[start]=-1;
+ while(head<tail){const k=q[head++],x=k%W,y=(k/W)|0,f=first[k],dist=Math.abs(x-tx)+Math.abs(y-ty);if(k===target)return{found:true,dir:f};if(f>=0&&dist<bestDist){bestDist=dist;bestDir=f}if(avoidHoles&&k!==start&&holes.has(k))continue;
+ for(let d=0;d<4;d++){if(!legal(x,y,d,a))continue;const [dx,dy]=vec[d],nk=idx(x+dx,y+dy);if(seen[nk])continue;seen[nk]=1;first[nk]=f<0?d:f;q[tail++]=nk}}
+ return{found:false,dir:bestDir}}
+function drop(g){const c=g.carry;if(!c)return;const spots=[[g.x,g.y-1],[g.x,g.y],[g.x-1,g.y],[g.x+1,g.y]];const pos=spots.find(([x,y])=>inside(x,y)&&!solid(x,y)&&!holes.has(idx(x,y))&&supported(x,y,player)&&search(player,x,y,false).found)||c.home;[c.x,c.y]=pos;c.owner=null;c.lock=t+1.5;g.carry=null;g.pickAt=t+1.5}
+function guardGold(g){if(g.carry||t<g.pickAt)return;const c=gold.find(c=>!c.taken&&c.owner===null&&c.lock<=t&&c.x===g.x&&c.y===g.y);if(c){c.owner=g.i;g.carry=c;g.dropAt=t+3.2}}
+function trap(g){if(holes.has(idx(g.x,g.y))&&!g.trapUntil){g.trapUntil=t+2.8;drop(g);points(75);sfx('trap')}}
+function respawn(g){drop(g);g.trapUntil=0;g.respawnAt=t+2;points(50)}
+function collide(){if(t>=grace&&guards.some(g=>!g.respawnAt&&!g.trapUntil&&g.x===player.x&&g.y===player.y)){die('Caught by a guard.');return true}return false}
+function collect(){for(const c of gold)if(!c.taken&&c.owner===null&&c.x===player.x&&c.y===player.y){c.taken=true;points(100);sfx('gold')}if(!exitOpen&&gold.every(c=>c.taken)){exitOpen=true;points(200);notice('EXIT OPEN!',4);sfx('win')}if(exitOpen&&player.x===levels[sector][6]&&player.y===0)win()}
+function command(){return queue.shift()||Array.from(held.values()).pop()||''}
+function update(dt){t+=dt;
+ for(const [k,end] of holes){if(t<end)continue;holes.delete(k);const x=k%W,y=(k/W)|0;for(const g of guards)if(!g.respawnAt&&g.x===x&&g.y===y)respawn(g);sfx('close');if(player.x===x&&player.y===y){die('Buried by a brick.');return}}
+ if(t>=player.next){const cmd=command();player.next=t+.105;if(!supported(player.x,player.y,player))move(player,3,.105);else if(cmd==='digL'||cmd==='digR')dig(cmd==='digL'?-1:1);else move(player,dirs.indexOf(cmd),.105);if(collide())return;collect();if(mode!=='playing')return}
+ for(const g of guards){if(g.respawnAt){if(t>=g.respawnAt){const [x,y]=g.home;if(solid(x,y)||Math.abs(x-player.x)+Math.abs(y-player.y)<4||guards.some(h=>h!==g&&!h.respawnAt&&h.x===x&&h.y===y)){g.respawnAt=t+.5;continue}Object.assign(g,actor(x,y,g.i));g.next=t+.35}continue}
+ if(g.trapUntil){if(t>=g.trapUntil&&!solid(g.x,g.y-1)&&!(player.x===g.x&&player.y===g.y-1)&&!trapped(g.x,g.y-1,g)){const y=g.y-1,options=[g.x-1,g.x+1].filter(x=>inside(x,y)&&!solid(x,y)&&!trapped(x,y,g)&&supported(x,y,g));options.sort((a,b)=>Math.abs(a-player.x)-Math.abs(b-player.x));if(options.length){g.px=g.x;g.py=g.y;g.x=options[0];g.y=y;g.face=Math.sign(g.x-g.px);g.moveAt=t;g.duration=.18;g.trapUntil=0;g.next=t+.3;if(collide())return}}continue}
+ if(g.carry&&t>=g.dropAt)drop(g);if(t<g.next)continue;const fall=!supported(g.x,g.y,g),speed=fall?.105:Math.max(.22,.34-sector*.016);g.next=t+speed;move(g,fall?3:search(g,player.x,player.y,true).dir,speed);trap(g);if(!g.trapUntil)guardGold(g);if(collide())return}
+ collect();
+}
+// 1-bit raster renderer: integer coordinates, rectangles only, no antialiasing.
+function box(x,y,w,h,c=B){ctx.fillStyle=c;ctx.fillRect(x|0,y|0,w|0,h|0)}
+function outline(x,y,w,h){box(x,y,w,1);box(x,y+h-1,w,1);box(x,y,1,h);box(x+w-1,y,1,h)}
+function block(x,y,stone){box(x,y,T,T,P);outline(x,y,T,T);if(stone){for(let j=1;j<15;j++)for(let i=1;i<15;i++)if((i+j)%2===0)box(x+i,y+j,1,1)}else{for(let j=0;j<3;j++){const yy=y+j*5;box(x,yy,16,1);box(x+(j%2?4:11),yy,1,5);for(let i=2;i<14;i+=4)box(x+i,yy+2,1,1)}}}
+function ladderDraw(x,y,isExit){box(x+3,y,1,16);box(x+12,y,1,16);for(let j=2;j<16;j+=4)box(x+3,y+j,10,isExit?2:1)}
+function ropeDraw(x,y){box(x,y+2,16,1);for(let i=0;i<16;i+=4)box(x+i,y+3,2,1)}
+function ingot(x,y){box(x+2,y+10,12,5);box(x+4,y+8,8,2);box(x+5,y+10,6,1,P);box(x+3,y+12,10,1,P)}
+function drawActor(a,enemy=false){if(a.respawnAt)return;const f=Math.min(1,Math.max(0,(t-a.moveAt)/a.duration));const x=Math.round((a.px+(a.x-a.px)*f)*T),y=Math.round((a.py+(a.y-a.py)*f)*T)-(a.trapUntil?3:0);if(!enemy&&mode==='playing'&&t<grace&&Math.floor(t*8)%2)return;
+ const step=f<1&&a.px!==a.x?Math.floor(t*20)%2:0,hang=rope(a.x,a.y)&&!a.trapUntil;
+ box(x+5,y+1,6,5);box(x+6,y+2,4,1,P);box(x+(a.face>0?9:6),y+3,1,1,P);box(x+4,y+6,8,6);if(!enemy){box(x+5,y+7,6,4,P);box(x+7,y+7,2,4)}else{box(x+6,y+8,4,1,P)}
+ box(x+2,y+(hang?2:7),2,5);box(x+12,y+(hang?2:7),2,5);box(x+5-step,y+12,2,4);box(x+9+step,y+12,2,4);box(x+4-step,y+15,3,1);box(x+9+step,y+15,3,1);if(a.carry){box(x+12,y+5,4,3);box(x+13,y+6,2,1,P)}}
+function render(){box(0,0,canvas.width,canvas.height,P);for(let y=0;y<H;y++)for(let x=0;x<W;x++){const X=x*T,Y=y*T,k=idx(x,y),v=tile(x,y);if(v===BRICK&&!holes.has(k))block(X,Y,false);else if(v===STONE)block(X,Y,true);else if(v===LADDER)ladderDraw(X,Y,exitOpen&&x===levels[sector][6]&&y<=3);else if(v===ROPE)ropeDraw(X,Y);if(holes.has(k)){const left=Math.max(0,holes.get(k)-t);box(X,Y+15,16,1);box(X,Y+14,Math.floor(16*(1-left/HOLE_TIME)),1);if(left<1.5){const h=Math.floor(15*(1-left/1.5));for(let j=15-h;j<15;j++)for(let i=0;i<16;i++)if((i+j)%2===0)box(X+i,Y+j,1,1)}}}
+ const ex=levels[sector][6]*T;box(ex+5,0,6,1);if(exitOpen){box(ex+7,0,2,4);box(ex+6,1,4,1);box(ex+5,2,6,1)}
+ for(const c of gold)if(!c.taken&&c.owner===null)ingot(c.x*T,c.y*T);for(const g of guards)drawActor(g,true);drawActor(player)}
+function frame(now){const dt=Math.min(.1,Math.max(0,(now-(last||now))/1000));last=now;if(mode==='playing'){acc+=dt;while(acc>=DT&&mode==='playing'){acc-=DT;update(DT)}hudClock+=dt;if(hudClock>=.1){hudClock=0;hud()}}if(!$('gameWindow').hidden)render();requestAnimationFrame(frame)}
+const keymap={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down',KeyA:'left',KeyD:'right',KeyW:'up',KeyS:'down',KeyZ:'digL',KeyX:'digR'};
+function press(source,k){if(mode!=='playing'||held.has(source))return;held.set(source,k);if(queue.length<3)queue.push(k)}
+function release(source){held.delete(source)}
+window.addEventListener('keydown',e=>{if($('about').open||$('gameWindow').hidden||e.target instanceof HTMLSelectElement||e.ctrlKey||e.metaKey||e.altKey)return;const k=keymap[e.code];if(k){e.preventDefault();if(!e.repeat)press(e.code,k)}else if(!e.repeat&&['KeyP','Escape','KeyR'].includes(e.code)){e.preventDefault();if(e.code==='KeyR')restart();else pause()}});
+window.addEventListener('keyup',e=>release(e.code));window.addEventListener('blur',()=>{clearInput();if(mode==='playing')pause()});document.addEventListener('visibilitychange',()=>{if(document.hidden&&mode==='playing')pause()});
+for(const b of document.querySelectorAll('[data-key]')){b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);press('p'+e.pointerId,b.dataset.key);b.setAttribute('aria-pressed','true')});for(const event of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(event,e=>{release('p'+e.pointerId);b.removeAttribute('aria-pressed')});b.addEventListener('click',e=>{if(e.detail===0&&mode==='playing'&&queue.length<3)queue.push(b.dataset.key)})}
+function restart(){if(mode==='playing'||mode==='paused'||(mode==='dead'&&lives))retry();else newGame(sector)}
+function closeWindow(){if(mode==='playing')pause();$('gameWindow').hidden=true;$('desktopIcon').hidden=false;clearInput()}
+function openWindow(){$('gameWindow').hidden=false;$('desktopIcon').hidden=true;render()}
+let resumeAfterAbout=false;
+function about(){if($('about').open)return;resumeAfterAbout=mode==='playing';if(resumeAfterAbout)pause();$('about').showModal()}
+$('about').addEventListener('close',()=>{if(resumeAfterAbout&&mode==='paused')play();resumeAfterAbout=false});$('aboutClose').onclick=$('aboutOK').onclick=()=>$('about').close();$('aboutMenu').onclick=$('help').onclick=$('controls').onclick=about;
+$('windowClose').onclick=$('closeGame').onclick=closeWindow;$('openGame').onclick=$('desktopIcon').onclick=openWindow;$('newGame').onclick=()=>{openWindow();newGame(0)};$('pause').onclick=$('menuPause').onclick=()=>{if(!$('gameWindow').hidden)pause()};$('restart').onclick=$('menuRestart').onclick=()=>{openWindow();restart()};$('sector').onchange=e=>newGame(Number(e.target.value));
+function soundLabel(){$('sound').textContent='Sound: '+(sound?'On':'Off');$('sound').setAttribute('aria-pressed',String(sound))}
+$('sound').onclick=()=>{sound=!sound;save('sound',sound);soundLabel();if(sound){audioOn();if(audio)audio.resume().then(()=>sfx('gold')).catch(()=>{})}else if(audio){gain.gain.cancelScheduledValues(audio.currentTime);gain.gain.setValueAtTime(0,audio.currentTime);audio.suspend().catch(()=>{})}};
+$('full').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}catch{notice('Full screen unavailable')}};
+const menus=[...document.querySelectorAll('details')];for(const m of menus)m.addEventListener('toggle',()=>{if(m.open)for(const other of menus)if(other!==m)other.open=false});document.addEventListener('click',e=>{if(!e.target.closest('summary'))for(const m of menus)m.open=false});
+load(0);soundLabel();panel('ready','Lode Runner','Collect all gold. Climb the hidden exit ladder.','Start Game',()=>newGame(0));requestAnimationFrame(frame);
+</script>
+</body>
+</html>

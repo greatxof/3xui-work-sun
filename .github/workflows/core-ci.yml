@@ -1,0 +1,73 @@
+name: Core CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  python-and-hygiene:
+    name: Python Suites, Shell Lint & Secret Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Shell syntax & executable bit checks
+        run: |
+          bash -n install.sh upgrade.sh uninstall.sh \
+            scripts/build_panel.sh scripts/web-list.sh scripts/web-set.sh \
+            scripts/web-verify.sh scripts/web-rollback.sh
+          for f in install.sh upgrade.sh uninstall.sh bin/3xui-work-sun; do
+            test -x "$f"
+          done
+
+      - name: Python bytecode compilation check
+        run: |
+          python3 - <<'PY'
+          import pathlib, py_compile
+          for root in ('release', 'scripts', 'web', 'tests'):
+              for p in sorted(pathlib.Path(root).rglob('*.py')):
+                  py_compile.compile(str(p), doraise=True)
+          PY
+
+      - name: Run secret, CRLF, DB & privacy scanner
+        run: python3 scripts/secret_scan.py --root .
+
+      - name: Run offline unittest suites
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          python3 -m unittest discover -s tests/protocols -p "test_*.py" -v
+          python3 -m unittest discover -s tests/integration -p "test_*.py" -v
+          python3 -m unittest discover -s tests/recovery -p "test_*.py" -v
+          python3 -m unittest discover -s tests/release -p "test_*.py" -v
+          python3 -m unittest discover -s tests/security -p "test_*.py" -v
+
+  go-h01-check:
+    name: Go H01 Zero-Downtime & AmneziaWG Checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: panel-src/go.mod
+          cache-dependency-path: panel-src/go.sum
+
+      - name: Build & test H01 packages
+        working-directory: panel-src
+        run: |
+          go vet ./internal/amneziawgnet/...
+          go test -race -count=1 ./internal/amneziawgnet/...
+          go test -count=1 -run 'Test.*Reconcile|Test.*AmneziaWG|Test.*Hot' ./internal/web/service/...

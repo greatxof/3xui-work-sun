@@ -1,0 +1,111 @@
+{
+  "schemaVersion": 1,
+  "defaultSite": "xonix",
+  "sites": [
+    {
+      "id": "xonix",
+      "name": "XONIX — Neon Frontier",
+      "type": "single-html",
+      "directory": "xonix",
+      "entrypoint": "index.html",
+      "enabled": true,
+      "buildRequired": false,
+      "version": "1.0.0",
+      "description": "Неоновая аркадная игра XONIX (захват 75% поля, бомбы, мины, локальный рекорд) — штатный сайт-заглушка по умолчанию.",
+      "source": "Существующий встроенный шаблон проекта (assets/decoy/xonix/index.html)",
+      "license": "Встроенный ресурс репозитория (standalone single-file HTML5)",
+      "sha256": "cd8cbef1d1d80ad2eacb441467cef9d93aec216b378775b39409b84bffffa325",
+      "entryBytes": 25222,
+      "viewportSupport": {
+        "desktop": true,
+        "mobile": true,
+        "touchControls": true,
+        "minRecommendedWidth": 320
+      }
+    },
+    {
+      "id": "screenlab-v2",
+      "name": "ScreenLab Offline v2",
+      "type": "single-html",
+      "directory": "screenlab-v2",
+      "entrypoint": "index.html",
+      "enabled": true,
+      "buildRequired": false,
+      "version": "2.0.0",
+      "description": "Автономный комплекс диагностики мониторов и дисплеев: профили HD/FHD/QHD/4K и 60–360 Гц, 12 эталонных заливок, кастомный RGB/HEX, тесты матрицы, гостинга, ШИМ и JS API экрана.",
+      "source": "Импортированный архив статических веб-заглушек (index-v2.html)",
+      "license": "Автономный однофайловый веб-ресурс проекта (standalone single-file HTML5)",
+      "sha256": "49da6cbd2b679f461c95bea1a12292081ef0260bec66cad8802cb9ad1be58444",
+      "entryBytes": 97503,
+      "viewportSupport": {
+        "desktop": true,
+        "mobile": true,
+        "touchControls": true,
+        "minRecommendedWidth": 320
+      }
+    },
+    {
+      "id": "ekranlab-offline",
+      "name": "ЭкранЛаб Offline",
+      "type": "single-html",
+      "directory": "ekranlab-offline",
+      "entrypoint": "index.html",
+      "enabled": true,
+      "buildRequired": false,
+      "version": "1.0.0",
+      "description": "Автономный портал проверки мониторов из 26 инструментов (битые пиксели, засветка, OLED burn-in, градации серого, Display-P3/sRGB, гостинг, HDR, мультитач, калькулятор PPI) с локальным отчётом TXT/JSON.",
+      "source": "Импортированный архив статических веб-заглушек (ScreenLab_Offline.html)",
+      "license": "Самостоятельная локальная реализация тестов монитора (standalone single-file HTML5)",
+      "sha256": "5385371cd34f2ab1b6238c65d3455babe650feedf37faaa8647d46d7b7a0c2ef",
+      "entryBytes": 98268,
+      "viewportSupport": {
+        "desktop": true,
+        "mobile": true,
+        "touchControls": true,
+        "minRecommendedWidth": 320
+      }
+    },
+    {
+      "id": "lode-runner",
+      "name": "Lode Runner • Золотые шахты",
+      "type": "single-html",
+      "directory": "lode-runner",
+      "entrypoint": "index.html",
+      "enabled": true,
+      "buildRequired": false,
+      "version": "1.0.0",
+      "description": "Аркадная головоломка из 8 уровней на HTML5 Canvas с разрушаемыми кирпичами, лестницами, канатами, Web Audio синтезом и сенсорным управлением.",
+      "source": "Импортированный архив статических веб-заглушек (lode-runner.html)",
+      "license": "Самостоятельная игра по мотивам классической механики (standalone single-file HTML5)",
+      "sha256": "909be78cd83041ce2450a53532c030a0ffffda8a4578dc07e533842ed7fa4b65",
+      "entryBytes": 28367,
+      "viewportSupport": {
+        "desktop": true,
+        "mobile": true,
+        "touchControls": true,
+        "minRecommendedWidth": 320
+      }
+    },
+    {
+      "id": "lode-runner-mac1984",
+      "name": "Lode Runner — Macintosh 1984",
+      "type": "single-html",
+      "directory": "lode-runner-mac1984",
+      "entrypoint": "index.html",
+      "enabled": true,
+      "buildRequired": false,
+      "version": "1.0.0",
+      "description": "Монохромная 1-bit стилизация под Macintosh 1984 (системное меню, перетаскиваемое окно/иконка рабочего стола, 8 шахт, Web Audio квадратный осциллятор и 60 Hz растровый рендерер).",
+      "source": "Импортированный архив статических веб-заглушек (lode-runner-macintosh-1984.html)",
+      "license": "Самостоятельная реализация в стиле классики 1984 года (standalone single-file HTML5)",
+      "sha256": "db4a79002b01c4b3caa1a11b4881bbca18dc303b80ea4c74916e95cc7f2a944d",
+      "entryBytes": 26413,
+      "viewportSupport": {
+        "desktop": true,
+        "mobile": true,
+        "touchControls": true,
+        "minRecommendedWidth": 320
+      }
+    }
+  ]
+}

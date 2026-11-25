@@ -1,0 +1,58 @@
+name: Web Placeholders CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  web-placeholders:
+    name: Multi-Site Web Placeholders, CLI & Nginx Validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Verify placeholder registry checksums & byte sizes
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, pathlib
+          reg = json.loads(pathlib.Path('web/placeholders/registry.json').read_text(encoding='utf-8'))
+          assert reg.get('defaultSite') == 'xonix'
+          sites = reg.get('sites', [])
+          assert len(sites) == 5, sites
+          for entry in sites:
+              fp = pathlib.Path('web/placeholders') / entry['directory'] / entry.get('entrypoint', 'index.html')
+              raw = fp.read_bytes()
+              assert hashlib.sha256(raw).hexdigest() == entry['sha256'], entry['id']
+              assert len(raw) == entry['entryBytes'], entry['id']
+          print('REGISTRY_OK:', [s['id'] for s in sites])
+          PY
+
+      - name: Run tests/web suite
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python3 -m unittest discover -s tests/web -p "test_*.py" -v
+
+      - name: Smoke test 3xui-work-sun web CLI lifecycle
+        env:
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: |
+          TMP=$(mktemp -d)
+          trap 'rm -rf "$TMP"' EXIT
+          ./bin/3xui-work-sun web list --json
+          for site in xonix screenlab-v2 ekranlab-offline lode-runner lode-runner-mac1984; do
+            ./bin/3xui-work-sun web set "$site" --web-root "$TMP/www" --state-file "$TMP/web-state.json" --json
+          done
+          ./bin/3xui-work-sun web verify --web-root "$TMP/www" --state-file "$TMP/web-state.json" --json
+          ./bin/3xui-work-sun web rollback --web-root "$TMP/www" --state-file "$TMP/web-state.json" --json
+          ./bin/3xui-work-sun web reset --web-root "$TMP/www" --state-file "$TMP/web-state.json" --json
+          ./bin/3xui-work-sun web status --web-root "$TMP/www" --state-file "$TMP/web-state.json" --json

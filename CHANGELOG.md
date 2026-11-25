@@ -1,0 +1,30 @@
+# Changelog
+
+Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
+
+## [v1.0.0] (`3.11.0-work-sun`) — 2026-11-25
+
+### Added
+- **Независимый репозиторий `greatxof/3xui-work-sun`** с полной анонимизацией и проверкой `scripts/secret_scan.py`.
+- **H01 (`AMNEZIAWG-3.1` Zero-Downtime Peer CRUD)**:
+  - Реализован hot gRPC reconcile для `AMNEZIAWG-3.1` (`relay_gate.go`, `xray.go`, `amneziawg_relay_apply.go`, `tuic_relay_apply.go`, `web.go`) с немедленным пробуждением (`SetReconcileWakeup` / `ApplyPendingReconcile`) и защитой от spin-loop при отложенном повторе (`markNeedReconcileDeferred`).
+  - Собрана production-совместимая ELF64 amd64 сборка `x-ui` (`3.11.0-work-sun`, SHA256 `528593fe3d117df91dd82fbd1ff5eb85676cad488e9f38f0b57b12f158b7ec6d`), подтверждённая в lab VM (140+ запросов/канал, `0` потерь) и в production (407 запросов по 6 каналам, `0` потерь, `xray_pid` без изменений).
+- **H02 (Crash-Safe Journals, Recovery & VETH Guard)**:
+  - Атомарная запись журналов (`recovery_journal.py`) с `O_CREAT|O_EXCL|O_NOFOLLOW`, `fsync`, directory `fsync` и sidecar SHA256; fail-closed перевод в `RECOVERY_REQUIRED`; `SQLite PRAGMA integrity_check`; `veth_guard.py` с защитой от TOCTOU/ABA (`CAP_NET_ADMIN`).
+  - Пройден реальный тест жёсткого отключения питания Debian 13 QEMU VM.
+- **H03 (PMTUD, Encapsulation & PQ TLSv1.3 Matrix)**:
+  - Добавлен независимый инструмент `scripts/mtu_pqtls_matrix.py` (`--wg-only` / `--awg-only`) для 6-ступенчатой матрицы MTU (`1420..1280`) и PQ TLSv1.3 (`X25519MLKEM768`) при сохранении серверного инварианта MTU `1420`.
+  - Подтверждено прохождение матрицы в lab VM и в реальном production WAN (`Path MTU 1443 B`, `X25519MLKEM768`, UDP DNS `53`, 256 KiB payload).
+- **H04 (9-Stage Safe Updater)**:
+  - Реализован `release/safe_updater.py` + `upgrade.sh` (`CHECK → VERIFY → BACKUP → DRY_RUN → STAGING → TEST → DEPLOY → VERIFY_POST → COMPLETE`) с проверкой Ed25519-подписи, автоматическим откатом (`SAFE_ROLLBACK_SUCCEEDED`) и безопасным исключением исторических каталогов миграционных бэкапов в `release/backup_candidate.py`.
+- **H05 (Signed Release Manifest & Consistency Verification)**:
+  - Реализованы `scripts/generate_release_manifest.py`, `scripts/verify_release_consistency.py` и `release/release_contract.py` с публичным ключом `configs/release/release-signing-pub.pem`.
+- **Система многосайтовых веб-заглушек (`WEB-01..WEB-13`)**:
+  - Импортированы 5 побайтово идентичных однофайловых HTML5-сайтов (`xonix`, `screenlab-v2`, `ekranlab-offline`, `lode-runner`, `lode-runner-mac1984`).
+  - Реализованы CLI `bin/3xui-work-sun` (`web list|status|preview|select|set|verify|rollback|reset|repair|map-domain|unmap-domain`), шаблоны Nginx Mode 1 / Mode 2 с `/favicon.ico → 204`, исправление прав обхода `/var/www` при `umask 077`, Playwright Browser QA и live-переключение без перезапуска Xray.
+- **Универсальный установщик Debian 13**: `install.sh`, `upgrade.sh`, `uninstall.sh`, `release/universal_installer.py`.
+- **CI Workflows**: `.github/workflows/core-ci.yml`, `web-placeholders-ci.yml`, `release-verify.yml`.
+
+### Known Limitations
+- `ekranlab-offline` имеет горизонтальный overflow `28px` (`scrollWidth=348` при `innerWidth=320`) на ультра-узком мобильном экране `320×568` (desktop `1024..1920` и все 8 интерактивных проверок проходят; исходный HTML сохранён побайтово без изменений).
+- Удаление временных non-relay клиентов (`WIREGUARD` / `HYSTERIA2`) продолжает использовать штатный `RestartXrayOnClientDisable=true` на ~30-секундном тике reconcile (zero-downtime hot reconcile реализован для `AMNEZIAWG-3.1`).

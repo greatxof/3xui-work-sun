@@ -1,0 +1,110 @@
+#!/bin/sh
+set -eu
+
+CONFIRM_UNINSTALL=0
+PURGE_DATA=0
+CONFIRM_PURGE=0
+
+for arg in "$@"; do
+    case "$arg" in
+        --confirm-uninstall)
+            CONFIRM_UNINSTALL=1
+            ;;
+        --purge-data)
+            PURGE_DATA=1
+            ;;
+        --confirm-purge-data)
+            CONFIRM_PURGE=1
+            ;;
+        -h|--help)
+            cat <<'EOF'
+Usage: uninstall.sh --confirm-uninstall [--purge-data --confirm-purge-data]
+
+Safe uninstall of 3xui-work-sun components and managed routes.
+Data directories (/var/lib/3xui-pro-fork, /var/lib/3xui-work-sun, ACME lineage)
+are preserved unless BOTH --purge-data and --confirm-purge-data are supplied,
+and a final backup is written under /var/backups/3xui-pro-fork before purge.
+EOF
+            exit 0
+            ;;
+        *)
+            echo "UNINSTALL_REFUSED: unknown argument: $arg" >&2
+            exit 1
+            ;;
+    esac
+done
+
+if [ "$(id -u)" -ne 0 ]; then
+    echo "UNINSTALL_REFUSED: root privileges required" >&2
+    exit 1
+fi
+
+if [ "$CONFIRM_UNINSTALL" -ne 1 ]; then
+    echo "UNINSTALL_REFUSED: pass --confirm-uninstall to proceed safely" >&2
+    exit 1
+fi
+
+if [ "$PURGE_DATA" -eq 1 ] && [ "$CONFIRM_PURGE" -ne 1 ]; then
+    echo "UNINSTALL_REFUSED: --purge-data requires explicit --confirm-purge-data" >&2
+    exit 1
+fi
+
+for unit in \
+    3xui-work-sun.service \
+    3xui-work-sun-awg.service \
+    3xui-pro-fork.service \
+    3xui-pro-fork-awg.service \
+    3xui-preview-xray.service \
+    3xui-preview-renew.timer \
+    3xui-preview-renew.service; do
+    if command -v systemctl >/dev/null 2>&1; then
+        systemctl disable --now "$unit" >/dev/null 2>&1 || true
+    fi
+    rm -f "/etc/systemd/system/${unit}"
+done
+
+if command -v systemctl >/dev/null 2>&1; then
+    systemctl daemon-reload || true
+fi
+
+# Remove only our owned Nginx drop-in files without touching unrelated sites or stopping nginx.
+rm -f /etc/nginx/conf.d/3xui-pro-fork-preview.conf
+rm -f /etc/nginx/modules-enabled/99-3xui-preview-stream.conf
+if command -v nginx >/dev/null 2>&1 && command -v systemctl >/dev/null 2>&1; then
+    if systemctl is-active --quiet nginx && nginx -t >/dev/null 2>&1; then
+        systemctl reload nginx || true
+    fi
+fi
+
+# Create final backup snapshot if purging data.
+if [ "$PURGE_DATA" -eq 1 ]; then
+    STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
+    FINAL_BACKUP="/var/backups/3xui-pro-fork/uninstall-final-${STAMP}"
+    mkdir -p -m 0700 "$FINAL_BACKUP"
+    if [ -f /var/lib/3xui-pro-fork/x-ui.db ]; then
+        if command -v python3 >/dev/null 2>&1; then
+            python3 - <<'PY' /var/lib/3xui-pro-fork/x-ui.db "${FINAL_BACKUP}/x-ui.db"
+import sqlite3, sys
+from contextlib import closing
+src_p, dst_p = sys.argv[1], sys.argv[2]
+with closing(sqlite3.connect(f'file:{src_p}?mode=ro', uri=True)) as src, closing(sqlite3.connect(dst_p)) as dst:
+    src.backup(dst)
+    if dst.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
+        raise SystemExit('final backup SQLite integrity check failed')
+PY
+        else
+            cp -p /var/lib/3xui-pro-fork/x-ui.db "${FINAL_BACKUP}/x-ui.db"
+        fi
+        chmod 0600 "${FINAL_BACKUP}/x-ui.db"
+    fi
+    if [ -d /var/lib/3xui-work-sun ]; then
+        cp -rp /var/lib/3xui-work-sun "${FINAL_BACKUP}/3xui-work-sun" || true
+    fi
+    rm -rf /var/lib/3xui-pro-fork /var/lib/3xui-work-sun /var/log/3xui-work-sun /var/log/3xui-pro-fork
+    echo "UNINSTALL_PURGED: final backup saved at ${FINAL_BACKUP}"
+fi
+
+rm -f /usr/local/bin/3xui-work-sun
+rm -rf /opt/3xui-work-sun /var/www/3xui-work-sun
+
+echo "UNINSTALL_COMPLETE: owned 3xui-work-sun units and runtime paths removed cleanly"

@@ -1,0 +1,33 @@
+{
+  "id": "screenlab-v2",
+  "name": "ScreenLab Offline v2",
+  "type": "single-html",
+  "directory": "screenlab-v2",
+  "entrypoint": "index.html",
+  "enabled": true,
+  "buildRequired": false,
+  "version": "2.0.0",
+  "description": "Автономный комплекс диагностики мониторов и дисплеев: профили HD/FHD/QHD/4K и 60–360 Гц, 12 эталонных заливок, кастомный RGB/HEX, тесты матрицы, гостинга, ШИМ и JS API экрана.",
+  "source": "Импортированный архив статических веб-заглушек (index-v2.html)",
+  "license": "Автономный однофайловый веб-ресурс проекта (standalone single-file HTML5)",
+  "viewportSupport": {
+    "desktop": true,
+    "mobile": true,
+    "touchControls": true,
+    "minRecommendedWidth": 320,
+    "breakpoints": [
+      "max-width: 860px",
+      "max-width: 600px"
+    ]
+  },
+  "features": [
+    "12 full-screen color swatches + custom RGB/HEX picker",
+    "4K UHD / 2K QHD / Full HD / HD 1px sharpness calibration grid",
+    "Gradients, checkerboard (1px/2px/4px), dead-pixel timer, backlight bleed, ghosting, FPS/Hz comparison, PWM strobe with safety prompt, gray uniformity",
+    "Multi-monitor live screen diagnostics via JS Screen/DPR APIs",
+    "Keyboard hotkeys (0-9, Arrows, Space, F, Esc) and swipe navigation",
+    "Zero external requests (inline SVG icons, CSS, JS, localStorage prefs)"
+  ],
+  "sha256": "49da6cbd2b679f461c95bea1a12292081ef0260bec66cad8802cb9ad1be58444",
+  "entryBytes": 97503
+}

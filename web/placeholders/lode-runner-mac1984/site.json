@@ -1,0 +1,33 @@
+{
+  "id": "lode-runner-mac1984",
+  "name": "Lode Runner — Macintosh 1984",
+  "type": "single-html",
+  "directory": "lode-runner-mac1984",
+  "entrypoint": "index.html",
+  "enabled": true,
+  "buildRequired": false,
+  "version": "1.0.0",
+  "description": "Монохромная 1-bit стилизация под Macintosh 1984 (системное меню, перетаскиваемое окно/иконка рабочего стола, 8 шахт, Web Audio квадратный осциллятор и 60 Hz растровый рендерер).",
+  "source": "Импортированный архив статических веб-заглушек (lode-runner-macintosh-1984.html)",
+  "license": "Самостоятельная реализация в стиле классики 1984 года (standalone single-file HTML5)",
+  "viewportSupport": {
+    "desktop": true,
+    "mobile": true,
+    "touchControls": true,
+    "minRecommendedWidth": 320,
+    "breakpoints": [
+      "min-width: 760px and pointer: fine",
+      "max-width: 550px"
+    ]
+  },
+  "features": [
+    "Authentic 1-bit monochrome classic desktop window UI with menu bar and About dialog",
+    "384x256 pixelated integer-coordinate 1-bit Canvas renderer (24x16 grid)",
+    "8 levels with BFS guard pathfinding and gold-carrying guard mechanics",
+    "Square-wave Web Audio API sound synthesizer (off by default)",
+    "Automatic touch controls shown on coarse-pointer or narrow screens",
+    "Zero external requests (inline SVG XML namespace & data-URI patterns only)"
+  ],
+  "sha256": "db4a79002b01c4b3caa1a11b4881bbca18dc303b80ea4c74916e95cc7f2a944d",
+  "entryBytes": 26413
+}

@@ -1,0 +1,10 @@
+# Managed by 3xui-work-sun; Mode 2 explicit multi-domain placeholder virtual hosts.
+# Contains zero panel/subscription/xhttp routes; only mapped validated hosts serve root decoy.
+server {{
+    listen 127.0.0.1:{HTTPS_PORT} ssl default_server;
+    ssl_reject_handshake on;
+    access_log off;
+    error_log /dev/null crit;
+}}
+
+{SERVER_BLOCKS}

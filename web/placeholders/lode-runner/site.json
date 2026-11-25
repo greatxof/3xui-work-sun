@@ -1,0 +1,33 @@
+{
+  "id": "lode-runner",
+  "name": "Lode Runner • Золотые шахты",
+  "type": "single-html",
+  "directory": "lode-runner",
+  "entrypoint": "index.html",
+  "enabled": true,
+  "buildRequired": false,
+  "version": "1.0.0",
+  "description": "Аркадная головоломка из 8 уровней на HTML5 Canvas с разрушаемыми кирпичами, лестницами, канатами, Web Audio синтезом и сенсорным управлением.",
+  "source": "Импортированный архив статических веб-заглушек (lode-runner.html)",
+  "license": "Самостоятельная игра по мотивам классической механики (standalone single-file HTML5)",
+  "viewportSupport": {
+    "desktop": true,
+    "mobile": true,
+    "touchControls": true,
+    "minRecommendedWidth": 320,
+    "breakpoints": [
+      "max-width: 650px",
+      "pointer: coarse"
+    ]
+  },
+  "features": [
+    "8 progressive mine levels with brick digging, ladders, ropes, and guard AI",
+    "960x640 HTML5 Canvas (24x16 grid) with particle effects",
+    "Optional Web Audio API synthesized sound effects (off by default)",
+    "Keyboard controls (Arrows/WASD, Z/X dig, P pause, R restart) and on-screen touch pad",
+    "Fullscreen toggle and localStorage high score / unlocked level persistence",
+    "Zero external requests"
+  ],
+  "sha256": "909be78cd83041ce2450a53532c030a0ffffda8a4578dc07e533842ed7fa4b65",
+  "entryBytes": 28367
+}

@@ -1,0 +1,36 @@
+name: Release Verify
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  release-consistency:
+    name: Signed Release Manifest & Artifact Integrity Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Verify Ed25519 public key, AWG archive, executable permissions & secret scan
+        run: |
+          test -f configs/release/release-signing-pub.pem
+          openssl pkey -pubin -in configs/release/release-signing-pub.pem -noout
+          for f in install.sh upgrade.sh uninstall.sh bin/3xui-work-sun; do
+            test -x "$f"
+          done
+          python3 scripts/secret_scan.py --root .
+
+      - name: Verify signed release-manifest consistency (--local --require-signature)
+        run: python3 scripts/verify_release_consistency.py --local --require-signature

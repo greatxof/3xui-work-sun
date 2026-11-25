@@ -1,0 +1,32 @@
+{
+  "id": "xonix",
+  "name": "XONIX — Neon Frontier",
+  "type": "single-html",
+  "directory": "xonix",
+  "entrypoint": "index.html",
+  "enabled": true,
+  "buildRequired": false,
+  "version": "1.0.0",
+  "description": "Неоновая аркадная игра XONIX (захват 75% поля, бомбы, мины, локальный рекорд) — штатный сайт-заглушка по умолчанию.",
+  "source": "Существующий встроенный шаблон проекта (assets/decoy/xonix/index.html)",
+  "license": "Встроенный ресурс репозитория (standalone single-file HTML5)",
+  "viewportSupport": {
+    "desktop": true,
+    "mobile": true,
+    "touchControls": true,
+    "minRecommendedWidth": 320,
+    "breakpoints": [
+      "min-width: 1500px",
+      "max-width: 800px"
+    ]
+  },
+  "features": [
+    "HTML5 Canvas 60x40 grid (900x600 DPR-scaled)",
+    "Keyboard (WASD/Arrows, Space, M, P) and mobile touch buttons",
+    "Flood-fill territory capture with 75% sector target",
+    "Bombs, proximity mines, particles, and localStorage high score",
+    "Zero external requests (inline SVG data-URI favicon, inline CSS/JS)"
+  ],
+  "sha256": "cd8cbef1d1d80ad2eacb441467cef9d93aec216b378775b39409b84bffffa325",
+  "entryBytes": 25222
+}
