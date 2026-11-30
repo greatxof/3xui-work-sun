@@ -12,11 +12,13 @@ import urllib.parse
 import uuid
 
 try:
+    import path_safety
     import preview_panel_api as panel_api_mod
     import preview_two_domain as two_domain
     import xray_core_manager as core_mgr
     import xray_preflight as preflight
 except ImportError:  # pragma: no cover
+    from release import path_safety
     from release import preview_panel_api as panel_api_mod
     from release import preview_two_domain as two_domain
     from release import xray_core_manager as core_mgr
@@ -72,12 +74,13 @@ class CoreCompatibilityError(InboundH2FlowError):
     """Raised when the active Xray core lacks h2Flow/h2mux support in strict mode."""
 
 
-def _default_run_cmd(args, *, timeout=30):
+def _default_run_cmd(args, *, timeout=30, env=None):
     return subprocess.run(
         list(args),
         capture_output=True,
         text=True,
         timeout=timeout,
+        env=env,
         check=True,
     )
 
@@ -640,8 +643,12 @@ def apply_inbound_via_panel_api(
     run_cmd_fn=None,
 ) -> dict:
     """Safely pre-test, apply via 3x-ui Panel API, and verify h2Flow survival in live config.json."""
+    pstate = path_safety.safe_confined_path(panel_state_file)
+    cpath = path_safety.safe_confined_path(config_path)
+    xbin = path_safety.safe_xray_binary_path(xray_bin)
+
     if api_client is None:
-        state = json.loads(Path(panel_state_file).read_text(encoding='utf-8'))
+        state = json.loads(pstate.read_text(encoding='utf-8'))
         api_client = panel_api_mod.PanelAPI(state)
 
     payload = bundle['panelPayload']
@@ -656,7 +663,6 @@ def apply_inbound_via_panel_api(
         if row.get('port') == port:
             raise InboundH2FlowError(f'panel inbound already uses port {port} (tag={row.get("tag")!r})')
 
-    cpath = Path(config_path)
     if cpath.is_file():
         live_cfg = json.loads(cpath.read_text(encoding='utf-8'))
         candidate = copy.deepcopy(live_cfg)
@@ -670,9 +676,9 @@ def apply_inbound_via_panel_api(
             try:
                 if runner is _default_run_cmd and (cpath.parent / 'geoip.dat').exists():
                     env = {**os.environ, 'XRAY_LOCATION_ASSET': str(cpath.parent)}
-                    subprocess.run([str(xray_bin), 'run', '-test', '-c', str(tmp_cfg)], capture_output=True, text=True, timeout=30, env=env, check=True)
+                    _default_run_cmd([str(xbin), 'run', '-test', '-c', str(tmp_cfg)], env=env)
                 else:
-                    runner([str(xray_bin), 'run', '-test', '-c', str(tmp_cfg)])
+                    runner([str(xbin), 'run', '-test', '-c', str(tmp_cfg)])
             except (OSError, subprocess.SubprocessError) as exc:
                 stderr = getattr(exc, 'stderr', '') or getattr(exc, 'stdout', '') or str(exc)
                 raise InboundH2FlowError(f'`xray run -test` failed with new inbound: {stderr}') from exc
@@ -824,9 +830,10 @@ def _inspect_inbound_h2flow_state(
 def _load_db_inbound_row(db_path: Path, *, tag: str | None, inbound_id: int | None) -> dict | None:
     import sqlite3
     from contextlib import closing
-    if not db_path.is_file():
+    dpath = path_safety.safe_confined_path(db_path)
+    if not dpath.is_file():
         return None
-    with closing(sqlite3.connect(f'{db_path.as_uri()}?mode=ro', uri=True)) as conn:
+    with closing(sqlite3.connect(f'{dpath.as_uri()}?mode=ro', uri=True)) as conn:
         if inbound_id is not None:
             row = conn.execute(
                 'SELECT id, tag, protocol, port, enable, settings, stream_settings, sniffing, disable_flow '
@@ -875,12 +882,14 @@ def verify_h2flow_drift(
 ) -> dict:
     """Detect (and optionally repair) h2Flow/muxKeepAlive/flow drift across Panel DB/API and config.json."""
     target_h2flow = copy.deepcopy(expected_h2flow or DEFAULT_H2FLOW)
-    cpath = Path(config_path)
-    dpath = Path(db_path)
+    cpath = path_safety.safe_confined_path(config_path)
+    dpath = path_safety.safe_confined_path(db_path)
+    pstate = path_safety.safe_confined_path(panel_state_file)
+    xbin = path_safety.safe_xray_binary_path(xray_bin)
 
-    if api_client is None and Path(panel_state_file).is_file():
+    if api_client is None and pstate.is_file():
         try:
-            state = json.loads(Path(panel_state_file).read_text(encoding='utf-8'))
+            state = json.loads(pstate.read_text(encoding='utf-8'))
             api_client = panel_api_mod.PanelAPI(state)
         except Exception:
             api_client = None

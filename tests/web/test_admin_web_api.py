@@ -116,6 +116,17 @@ class AdminWebApiTests(unittest.TestCase):
                 self.assertIn('xhttp-reality-encryption-xtls-h2Flow', html)
                 self.assertIsNone(re.search(r'https?://', html))
 
+            with urllib.request.urlopen(f'{base}/api/core/profiles', timeout=5) as resp:
+                self.assertEqual(resp.status, 200)
+
+            # 404 must not reflect arbitrary request path back (Reflected XSS prevention)
+            with self.assertRaises(urllib.error.HTTPError) as ctx_404:
+                urllib.request.urlopen(f'{base}/%3Cscript%3Ealert(1)%3C/script%3E', timeout=5)
+            self.assertEqual(ctx_404.exception.code, 404)
+            err_body = ctx_404.exception.read().decode('utf-8')
+            self.assertNotIn('<script>', err_body)
+            self.assertEqual(json.loads(err_body), {'status': 'ERROR', 'error': 'not found'})
+
             # POST without CSRF token must return 403
             req_no_csrf = urllib.request.Request(
                 f'{base}/api/core/switch',

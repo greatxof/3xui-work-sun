@@ -16,8 +16,10 @@ import time
 import urllib.parse
 
 try:
+    import path_safety
     import recovery_journal
 except ImportError:  # pragma: no cover
+    from release import path_safety
     from release import recovery_journal
 
 
@@ -30,19 +32,19 @@ ALLOWED_CRON_MACROS = frozenset({
 })
 
 _RFC1918_NETS = (
-    ipaddress.ip_network('10.0.0.0/8'),
-    ipaddress.ip_network('172.16.0.0/12'),
-    ipaddress.ip_network('192.168.0.0/16'),
+    ipaddress.IPv4Network((0x0A000000, 8)),
+    ipaddress.IPv4Network((0xAC100000, 12)),
+    ipaddress.IPv4Network((0xC0A80000, 16)),
 )
 _LOCAL_SAFE_NETS = _RFC1918_NETS + (
-    ipaddress.ip_network('127.0.0.0/8'),
-    ipaddress.ip_network('169.254.0.0/16'),
-    ipaddress.ip_network('::1/128'),
-    ipaddress.ip_network('fe80::/10'),
-    ipaddress.ip_network('fc00::/7'),
+    ipaddress.IPv4Network((0x7F000000, 8)),
+    ipaddress.IPv4Network((0xA9FE0000, 16)),
+    ipaddress.IPv6Network((1, 128)),
+    ipaddress.IPv6Network((0xFE80 << 112, 10)),
+    ipaddress.IPv6Network((0xFC00 << 112, 7)),
 )
-_CGNAT_NET = ipaddress.ip_network('100.64.0.0/10')
-_BENCHMARK_NET = ipaddress.ip_network('198.18.0.0/15')
+_CGNAT_NET = ipaddress.IPv4Network((0x64400000, 10))
+_BENCHMARK_NET = ipaddress.IPv4Network((0xC6120000, 15))
 
 
 class PreflightError(RuntimeError):
@@ -538,7 +540,12 @@ def check_ports_available(
 
 
 def _atomic_write_json_file(path: Path, data: dict, mode: int = 0o600) -> None:
-    path = Path(path)
+    raw = os.fspath(path)
+    parent_safe = path_safety.safe_confined_path(os.path.dirname(os.path.abspath(raw)))
+    confined = parent_safe / os.path.basename(os.path.abspath(raw))
+    if confined.is_symlink():
+        raise PreflightError(f'refusing to overwrite symlink config: {confined}')
+    path = path_safety.safe_confined_path(raw)
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.is_symlink():
         raise PreflightError(f'refusing to overwrite symlink config: {path}')
@@ -577,8 +584,8 @@ def safer_apply_xray_config(
 ) -> dict:
     """Validate, port-check, `xray run -test`, backup, atomically apply, and auto-rollback on error."""
     runner = run_cmd_fn or _default_run_cmd
-    cpath = Path(config_path)
-    xbin = Path(xray_bin)
+    cpath = path_safety.safe_confined_path(config_path)
+    xbin = path_safety.safe_xray_binary_path(xray_bin)
 
     report = validate_xray_config(
         candidate_config,
@@ -613,7 +620,7 @@ def safer_apply_xray_config(
 
     backup_file = None
     if existing_cfg is not None:
-        bdir = Path(backup_dir) if backup_dir else cpath.parent
+        bdir = path_safety.safe_confined_path(backup_dir) if backup_dir else cpath.parent
         bdir.mkdir(mode=0o700, parents=True, exist_ok=True)
         backup_file = bdir / f'{cpath.name}.bak-{time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())}-{secrets.token_hex(3)}'
         _atomic_write_json_file(backup_file, existing_cfg, mode=0o600)

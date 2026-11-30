@@ -7,10 +7,12 @@ import sys
 
 try:
     import inbound_h2flow as h2flow_mod
+    import path_safety
     import xray_core_manager as core_mgr
     import xray_preflight as preflight
 except ImportError:  # pragma: no cover
     from release import inbound_h2flow as h2flow_mod
+    from release import path_safety
     from release import xray_core_manager as core_mgr
     from release import xray_preflight as preflight
 
@@ -155,11 +157,25 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _opt_path(val: Path | str | None) -> Path | None:
+    return path_safety.safe_confined_path(val) if val is not None else None
+
+
+def _opt_bin(val: Path | str | None) -> Path | None:
+    return path_safety.safe_xray_binary_path(val) if val is not None else None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
     try:
+        for attr in ('config_path', 'state_file', 'backup_root', 'backup_dir', 'panel_state_file', 'db_path', 'out_file', 'config', 'candidate'):
+            if hasattr(args, attr):
+                setattr(args, attr, _opt_path(getattr(args, attr)))
+        if hasattr(args, 'bin_path'):
+            args.bin_path = _opt_bin(args.bin_path)
+
         if args.section == 'core':
             if args.action == 'list':
                 res = core_mgr.list_core_profiles()
@@ -276,10 +292,13 @@ def main(argv: list[str] | None = None) -> int:
 
         elif args.section == 'preflight':
             if args.action == 'check-config':
-                cfg = json.loads(args.config.read_text(encoding='utf-8'))
+                cfg_path = path_safety.safe_confined_path(args.config)
+                cfg = json.loads(cfg_path.read_text(encoding='utf-8'))
                 features = None
-                if args.bin_path or args.state_file.exists():
-                    st = core_mgr.get_active_core_status(bin_path=args.bin_path, state_file=args.state_file)
+                st_path = path_safety.safe_confined_path(args.state_file)
+                b_path = path_safety.safe_xray_binary_path(args.bin_path) if args.bin_path else None
+                if b_path or st_path.exists():
+                    st = core_mgr.get_active_core_status(bin_path=b_path, state_file=st_path)
                     features = st.get('features')
                 report = preflight.validate_xray_config(
                     cfg,
@@ -294,7 +313,8 @@ def main(argv: list[str] | None = None) -> int:
                 _emit(res, args.json)
                 return 0 if report.ok else 1
             elif args.action == 'apply-config':
-                cand = json.loads(args.candidate.read_text(encoding='utf-8'))
+                cand_path = path_safety.safe_confined_path(args.candidate)
+                cand = json.loads(cand_path.read_text(encoding='utf-8'))
                 res = preflight.safer_apply_xray_config(
                     cand,
                     config_path=args.config,

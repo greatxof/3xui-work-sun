@@ -1,12 +1,12 @@
 """Loopback-only Admin Web UI and JSON API for Xray core switching and h2Flow inbound management."""
 from functools import partial
 import hmac
+import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import secrets
 from pathlib import Path
 import threading
-import urllib.request
 
 from release import inbound_h2flow as default_h2flow_mod
 from release import xray_core_manager as default_core_mgr_mod
@@ -16,6 +16,11 @@ from .validator import WebManagerError
 
 
 MAX_JSON_BODY_BYTES = 1024 * 1024
+_LOOPBACK_HOSTS = {
+    '127.0.0.1': '127.0.0.1',
+    'localhost': '127.0.0.1',
+    '::1': '::1',
+}
 CSP_POLICY = (
     "default-src 'self'; "
     "script-src 'self' 'unsafe-inline'; "
@@ -151,8 +156,16 @@ async function loadCore() {{
     sel.appendChild(opt);
   }}
   const box = document.getElementById('core-status');
-  const h2 = st.h2flowSupported ? '<span class="badge ok">h2Flow+h2mux ON</span>' : '<span class="badge warn">h2Flow OFF</span>';
-  box.innerHTML = `<span class="badge">profile: ${{st.activeProfile || 'unknown'}}</span><span class="badge">version: ${{st.version || 'n/a'}}</span>${{h2}}`;
+  const b1 = document.createElement('span');
+  b1.className = 'badge';
+  b1.textContent = 'profile: ' + (st.activeProfile || 'unknown');
+  const b2 = document.createElement('span');
+  b2.className = 'badge';
+  b2.textContent = 'version: ' + (st.version || 'n/a');
+  const b3 = document.createElement('span');
+  b3.className = st.h2flowSupported ? 'badge ok' : 'badge warn';
+  b3.textContent = st.h2flowSupported ? 'h2Flow+h2mux ON' : 'h2Flow OFF';
+  box.replaceChildren(b1, b2, b3);
 }}
 document.getElementById('btn-refresh').onclick = () => loadCore().catch(e => document.getElementById('core-log').textContent = e.message);
 document.getElementById('btn-switch').onclick = async () => {{
@@ -233,7 +246,8 @@ def create_admin_server(
     db_path: Path | None = None,
 ) -> tuple[ThreadingHTTPServer, str]:
     """Create a loopback-only ThreadingHTTPServer for Xray core and h2Flow admin API/UI."""
-    if host not in ('127.0.0.1', 'localhost', '::1'):
+    safe_host = _LOOPBACK_HOSTS.get(host)
+    if safe_host is None:
         raise WebManagerError(f'admin server must bind strictly to loopback, refused {host!r}')
 
     token = csrf_token or secrets.token_urlsafe(24)
@@ -307,7 +321,7 @@ def create_admin_server(
                         kw['state_file'] = state_file
                     self._write_json(200, core_mgr.get_active_core_status(**kw))
                     return
-                self._write_json(404, {'status': 'ERROR', 'error': f'not found: {path}'})
+                self._write_json(404, {'status': 'ERROR', 'error': 'not found'})
             except Exception as exc:
                 self._write_json(500, {'status': 'ERROR', 'error': str(exc)})
 
@@ -406,13 +420,13 @@ def create_admin_server(
                         kw['service'] = service
                     self._write_json(200, h2flow.verify_h2flow_drift(**kw))
                     return
-                self._write_json(404, {'status': 'ERROR', 'error': f'not found: {path}'})
+                self._write_json(404, {'status': 'ERROR', 'error': 'not found'})
             except (WebManagerError, ValueError) as exc:
                 self._write_json(400, {'status': 'ERROR', 'error': str(exc)})
             except Exception as exc:
                 self._write_json(500, {'status': 'ERROR', 'error': str(exc)})
 
-    server = ThreadingHTTPServer((host, port), AdminHandler)
+    server = ThreadingHTTPServer((safe_host, port), AdminHandler)
     return server, token
 
 
@@ -424,8 +438,14 @@ def run_admin_server(
     **kwargs,
 ) -> dict:
     """Run loopback admin Web UI/API, or execute one-shot self-check when check=True."""
-    server, token = create_admin_server(host=host, port=port, **kwargs)
-    bound_port = server.server_address[1]
+    safe_host = _LOOPBACK_HOSTS.get(host)
+    if safe_host is None:
+        raise WebManagerError(f'admin server must bind strictly to loopback, refused {host!r}')
+    server, token = create_admin_server(host=safe_host, port=port, **kwargs)
+    bound_port = int(server.server_address[1])
+    if bound_port < 1 or bound_port > 65535:
+        server.server_close()
+        raise WebManagerError(f'invalid bound port: {bound_port}')
     if not check:
         try:
             server.serve_forever()
@@ -433,23 +453,29 @@ def run_admin_server(
             pass
         finally:
             server.server_close()
-        return {'status': 'STOPPED', 'host': host, 'port': bound_port}
+        return {'status': 'STOPPED', 'host': safe_host, 'port': bound_port}
 
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        base = f'http://{host}:{bound_port}'
-        with urllib.request.urlopen(f'{base}/', timeout=5) as r_html:
+        conn = http.client.HTTPConnection(safe_host, bound_port, timeout=5)
+        try:
+            conn.request('GET', '/')
+            r_html = conn.getresponse()
             html_code = r_html.status
-            csp = r_html.headers.get('Content-Security-Policy', '')
-            xfo = r_html.headers.get('X-Frame-Options', '')
+            csp = r_html.getheader('Content-Security-Policy', '')
+            xfo = r_html.getheader('X-Frame-Options', '')
             html_body = r_html.read().decode('utf-8')
-        with urllib.request.urlopen(f'{base}/api/core/profiles', timeout=5) as r_api:
+
+            conn.request('GET', '/api/core/profiles')
+            r_api = conn.getresponse()
             api_code = r_api.status
             profiles = json.loads(r_api.read().decode('utf-8')).get('profiles', [])
+        finally:
+            conn.close()
         return {
             'status': 'OK',
-            'host': host,
+            'host': safe_host,
             'port': bound_port,
             'htmlStatus': html_code,
             'apiStatus': api_code,

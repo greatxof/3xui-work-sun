@@ -19,9 +19,11 @@ import urllib.request
 import zipfile
 
 try:
+    import path_safety
     import recovery_journal
     import release_contract as contract
 except ImportError:  # pragma: no cover
+    from release import path_safety
     from release import recovery_journal
     from release import release_contract as contract
 
@@ -274,9 +276,10 @@ def parse_dgst_checksums(dgst_text: str) -> dict[str, str]:
             label = m.group(1).upper().replace('SHA2-', 'SHA')
             digests[label.lower()] = m.group(2).lower()
             continue
-        m2 = re.match(r'^([0-9a-fA-F]{64}|[0-9a-fA-F]{128})(?:\s+\*?.+)?$', line)
-        if m2:
-            hx = m2.group(1).lower()
+        parts = line.split(None, 1)
+        head = parts[0] if parts else ''
+        if len(head) in (64, 128) and all(ch in '0123456789abcdefABCDEF' for ch in head):
+            hx = head.lower()
             digests['sha256' if len(hx) == 64 else 'sha512'] = hx
     return digests
 
@@ -394,20 +397,20 @@ def detect_live_layout(
 ) -> tuple[Path, Path | None, str | None]:
     """Auto-detect the active Xray binary path, config.json path, and systemd unit."""
     if bin_path is not None:
-        bpath = Path(bin_path)
-        cpath = Path(config_path) if config_path is not None else (bpath.parent / 'config.json')
-        return bpath, (cpath if cpath.exists() else config_path), service
+        bpath = path_safety.safe_xray_binary_path(bin_path)
+        cpath = path_safety.safe_confined_path(config_path) if config_path is not None else path_safety.safe_confined_path(bpath.parent / 'config.json')
+        return bpath, (cpath if cpath.exists() else (path_safety.safe_confined_path(config_path) if config_path is not None else None)), service
 
     for cand_bin, cand_cfg, cand_svc in _KNOWN_LAYOUTS:
         if cand_bin.exists():
             return (
                 cand_bin,
-                Path(config_path) if config_path is not None else (cand_cfg if cand_cfg.exists() else None),
+                path_safety.safe_confined_path(config_path) if config_path is not None else (cand_cfg if cand_cfg.exists() else None),
                 service if service is not None else cand_svc,
             )
 
     default_bin, default_cfg, default_svc = _KNOWN_LAYOUTS[0]
-    return default_bin, Path(config_path) if config_path is not None else default_cfg, service or default_svc
+    return default_bin, path_safety.safe_confined_path(config_path) if config_path is not None else default_cfg, service or default_svc
 
 
 def parse_xray_version(output: str) -> str:
@@ -480,7 +483,7 @@ def verify_xray_binary(
 ) -> dict:
     """Validate `xray version`, minimal config test, feature probe (h2Flow), and live config test."""
     runner = run_cmd_fn or _default_run_cmd
-    bpath = Path(binary_path)
+    bpath = path_safety.safe_xray_binary_path(binary_path)
     if not bpath.is_file():
         raise CoreManagerError(f'Xray binary does not exist: {bpath}')
 
@@ -533,9 +536,9 @@ def verify_xray_binary(
             )
 
     live_tested = False
-    if live_config_path is not None and Path(live_config_path).is_file():
+    lpath = path_safety.safe_confined_path(live_config_path) if live_config_path is not None else None
+    if lpath is not None and lpath.is_file():
         try:
-            lpath = Path(live_config_path)
             if runner is _default_run_cmd and (lpath.parent / 'geoip.dat').exists():
                 env = {**os.environ, 'XRAY_LOCATION_ASSET': str(lpath.parent)}
                 _default_run_cmd([str(bpath), 'run', '-test', '-c', str(lpath)], env=env)
@@ -557,8 +560,13 @@ def verify_xray_binary(
 
 
 def _atomic_install_file(source: Path, destination: Path, mode: int = 0o700) -> None:
-    source = Path(source)
-    destination = Path(destination)
+    raw_dest = os.path.abspath(os.fspath(destination))
+    dest_parent = path_safety.safe_confined_path(os.path.dirname(raw_dest))
+    dest_entry = dest_parent / os.path.basename(raw_dest)
+    if dest_entry.is_symlink():
+        raise CoreManagerError(f'refusing to overwrite symlink binary path: {dest_entry}')
+    source = path_safety.safe_confined_path(source)
+    destination = path_safety.safe_confined_path(raw_dest)
     destination.parent.mkdir(parents=True, exist_ok=True)
     if destination.is_symlink():
         raise CoreManagerError(f'refusing to overwrite symlink binary path: {destination}')
@@ -585,15 +593,17 @@ def _atomic_install_file(source: Path, destination: Path, mode: int = 0o700) -> 
 
 
 def _read_state_if_exists(state_file: Path) -> dict | None:
-    if not state_file.exists() and not state_file.is_symlink():
+    sfile = path_safety.safe_confined_path(state_file)
+    if not sfile.exists() and not sfile.is_symlink():
         return None
-    return recovery_journal.read_verified_json(state_file, require_private=False)
+    return recovery_journal.read_verified_json(sfile, require_private=False)
 
 
 def _write_state(state_file: Path, payload: dict) -> None:
-    state_file.parent.mkdir(parents=True, exist_ok=True)
+    sfile = path_safety.safe_confined_path(state_file)
+    sfile.parent.mkdir(parents=True, exist_ok=True)
     recovery_journal.atomic_write_json(
-        state_file,
+        sfile,
         payload,
         mode=0o600,
         embed_integrity=True,
@@ -671,8 +681,8 @@ def switch_core(
     profile = get_core_profile(profile_id)
     runner = run_cmd_fn or _default_run_cmd
     bpath, cpath, svc = detect_live_layout(bin_path=bin_path, config_path=config_path, service=service)
-    sfile = Path(state_file)
-    broot = Path(backup_root)
+    sfile = path_safety.safe_confined_path(state_file)
+    broot = path_safety.safe_confined_path(backup_root)
 
     prev_state = _read_state_if_exists(sfile)
     prev_sha = contract.sha256_file(bpath) if bpath.is_file() else None
@@ -718,7 +728,9 @@ def switch_core(
             }
 
         # Create pre-switch backup before mutating live binary
-        bkp_dir = broot / f'xray-core-{time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())}-{secrets.token_hex(4)}'
+        bkp_dir = path_safety.safe_confined_path(
+            broot / f'xray-core-{time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())}-{secrets.token_hex(4)}'
+        )
         bkp_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         bkp_bin = bkp_dir / bpath.name
         if bpath.is_file():
@@ -730,8 +742,9 @@ def switch_core(
                 'originalPath': str(bpath),
                 'backedUpAtUtc': recovery_journal.utc_now_iso(),
             }
-            (bkp_dir / 'metadata.json').write_text(json.dumps(bkp_meta, indent=2) + '\n', encoding='utf-8')
-            os.chmod(bkp_dir / 'metadata.json', 0o600)
+            meta_file = path_safety.safe_confined_path(bkp_dir / 'metadata.json')
+            meta_file.write_text(json.dumps(bkp_meta, indent=2) + '\n', encoding='utf-8')
+            os.chmod(meta_file, 0o600)
 
         try:
             _atomic_install_file(new_bin, bpath, mode=0o700)
@@ -824,7 +837,8 @@ def rollback_core(
 ) -> dict:
     """Roll back to the previously backed-up Xray binary recorded in xray-core-state.json."""
     runner = run_cmd_fn or _default_run_cmd
-    sfile = Path(state_file)
+    sfile = path_safety.safe_confined_path(state_file)
+    broot = path_safety.safe_confined_path(backup_root)
     state = _read_state_if_exists(sfile)
     if not state:
         raise CoreManagerError(f'no core state file found for rollback: {sfile}')
@@ -832,8 +846,8 @@ def rollback_core(
     bkp_raw = prev.get('backupBinary')
     if not bkp_raw:
         raise CoreManagerError('no previous Xray binary backup recorded in state file')
-    bkp_bin = Path(bkp_raw)
-    if bkp_bin.is_symlink() or not bkp_bin.is_file():
+    bkp_bin = path_safety.safe_xray_binary_path(bkp_raw)
+    if not bkp_bin.is_file():
         raise CoreManagerError(f'recorded backup binary missing or unsafe: {bkp_bin}')
 
     expected_sha = prev.get('sha256')
@@ -843,9 +857,11 @@ def rollback_core(
             f'backup binary SHA256 mismatch for {bkp_bin}: expected {expected_sha}, got {actual_sha}'
         )
 
+    state_bin = path_safety.safe_xray_binary_path(state['binaryPath'])
+    state_cfg = path_safety.safe_confined_path(state['configPath']) if state.get('configPath') else None
     bpath, cpath, svc = detect_live_layout(
-        bin_path=bin_path or Path(state['binaryPath']),
-        config_path=config_path or (Path(state['configPath']) if state.get('configPath') else None),
+        bin_path=bin_path or state_bin,
+        config_path=config_path or state_cfg,
         service=service or state.get('service'),
     )
 
@@ -853,7 +869,9 @@ def rollback_core(
     prev_probe = verify_xray_binary(bkp_bin, live_config_path=cpath, run_cmd_fn=runner)
 
     # Save current binary before restoring previous, enabling bidirectional rollback
-    bkp_dir = Path(backup_root) / f'xray-rollback-{time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())}-{secrets.token_hex(4)}'
+    bkp_dir = path_safety.safe_confined_path(
+        broot / f'xray-rollback-{time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())}-{secrets.token_hex(4)}'
+    )
     bkp_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     current_bkp = bkp_dir / bpath.name
     current_sha = contract.sha256_file(bpath) if bpath.is_file() else None
