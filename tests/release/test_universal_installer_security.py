@@ -39,8 +39,9 @@ class UniversalInstallerSecurityTests(unittest.TestCase):
 
             if os.name == 'posix':
                 link = root / 'link-manifest.json'
-                link.symlink_to(manifest)
-                self.assertIsNone(ui._expected_work_sun_panel_sha(link, repo_root=root))
+                link.symlink_to('/etc/passwd')
+                with self.assertRaisesRegex(ValueError, 'outside allowed directories'):
+                    ui._expected_work_sun_panel_sha(link, repo_root=root)
 
         outside = Path('/etc/passwd') if os.name == 'posix' else Path('C:/Windows/System32/drivers/etc/hosts')
         with self.assertRaisesRegex(ValueError, 'outside allowed directories'):
@@ -94,9 +95,9 @@ class UniversalInstallerSecurityTests(unittest.TestCase):
             )
             self.assertTrue(out.is_file())
 
-        outside = Path('/etc/illegal-manifest.json') if os.name == 'posix' else Path('C:/Windows/win.ini')
-        with self.assertRaisesRegex(ValueError, 'outside allowed directories'):
-            ui.write_installed_release_record(manifest_path=outside, state_dir=REPO_ROOT / 'dist')
+            outside = Path('/etc/illegal-manifest.json') if os.name == 'posix' else Path('C:/Windows/win.ini')
+            with self.assertRaisesRegex(ValueError, 'outside allowed directories'):
+                ui.write_installed_release_record(manifest_path=outside, state_dir=state_dir)
 
 
 if __name__ == '__main__':
