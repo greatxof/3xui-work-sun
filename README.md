@@ -2,7 +2,114 @@
 
 Самостоятельный, защищённый (production-hardened) серверный стек на базе Debian 13 (amd64, `systemd`), объединяющий модифицированную панель `3x-ui` (`3.11.0-work-sun`), ядро `Xray` (`26.11.9`), строгий двухдоменный `Nginx` + ACME TLS, систему управляемых автономных веб-сайтов-заглушек и **шесть независимых нативных inbound-протоколов**.
 
-Репозиторий: `https://github.com/greatxof/3xui-work-sun` (независимый проект, не GitHub fork).
+Репозиторий: `https://github.com/greatxof/3xui-work-sun` (публичный независимый репозиторий, без обязательного `GH_TOKEN` и SSH-ключей).
+
+## Быстрая установка в одну команду
+
+Репозиторий публичный — для установки, обновления и скачивания релизов **не требуются** `GH_TOKEN`, Personal Access Token (PAT) или SSH-ключи.
+
+> [!NOTE]
+> Переменная окружения `GH_TOKEN` (или `GITHUB_TOKEN`) полностью **опциональна**: она может понадобиться только в редких случаях, если IP-адрес хостинг-провайдера упёрся в анонимный rate-limit GitHub Releases API (60 запросов/час).
+
+### Вариант 1 — Стандартная установка с нуля (6 нативных Inbounds)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
+  --domain vpn.example.com \
+  --sub-domain sub.example.com \
+  --acme-email admin@example.com \
+  --web-placeholder xonix
+```
+
+*(Короткий вызов без дополнительных аргументов: `curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash` — выведет подсказку, если обязательные `--domain` / `--sub-domain` для clean install не переданы.)*
+
+### Вариант 2 — Установка с нуля с `Jolymmiles/Xray-core` (`h2Flow`/`h2mux`) и готовым `h2Flow` Inbound
+
+```bash
+# Режим REALITY auto (по умолчанию: автопоиск локального Self-Steal с fallback на внешний SNI):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
+  --domain vpn.example.com \
+  --sub-domain sub.example.com \
+  --acme-email admin@example.com \
+  --web-placeholder xonix \
+  --core jolymmiles-h2flow \
+  --with-h2flow-inbound \
+  --reality-mode auto
+```
+
+Явный выбор режима маскировки REALITY при необходимости:
+```bash
+# Строго локальный Self-Steal (при недоступности заглушки завершится с диагностикой):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
+  --domain vpn.example.com --sub-domain sub.example.com \
+  --core jolymmiles-h2flow --with-h2flow-inbound --reality-mode self-steal
+
+# Принудительно внешний SNI (с проверкой TLS 1.3 + ALPN h2 и запасными целями):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
+  --domain vpn.example.com --sub-domain sub.example.com \
+  --core jolymmiles-h2flow --with-h2flow-inbound --reality-mode external
+```
+
+### Вариант 3 — Обновление с предыдущей версии в одну команду
+
+```bash
+# Безопасное обновление модулей, CLI и веб-админки с бэкапом и preflight (пользователи и БД не затрагиваются):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade
+
+# Обновление с одновременным переключением ядра на Jolymmiles/Xray-core и проверкой дрейфа h2Flow:
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
+  --upgrade --core jolymmiles-h2flow
+```
+
+### Вариант 4 — Безопасный запуск с предварительным просмотром (без слепого pipe в `bash`)
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh
+less quick-install.sh
+
+# Сначала dry-run (без root и без изменений в системе):
+bash quick-install.sh --domain vpn.example.com --sub-domain sub.example.com --core jolymmiles-h2flow --with-h2flow-inbound --dry-run
+
+# Затем боевой запуск:
+sudo bash quick-install.sh --domain vpn.example.com --sub-domain sub.example.com --acme-email admin@example.com --core jolymmiles-h2flow --with-h2flow-inbound
+```
+
+### Флаги `quick-install.sh`
+
+| Флаг | По умолчанию | Назначение |
+|---|---|---|
+| `--core <profile>` | `upstream` | Профиль ядра Xray: `upstream` (`XTLS/Xray-core`) или `jolymmiles-h2flow` (`h2Flow`/`h2mux`) |
+| `--with-h2flow-inbound` | выкл | Автоматически создать и применить в Panel API инбаунд `xhttp-reality-encryption-xtls-h2Flow` |
+| `--reality-mode <mode>` | `auto` | Режим REALITY: `auto` (Self-Steal → fallback `external`), `self-steal` или `external` |
+| `--h2flow-port <port>` | `10443` | TCP-порт для `h2Flow`-инбаунда |
+| `--upgrade` | выкл | Безопасное обновление поверх установленного узла (бэкап SQLite/конфигов + обновление CLI + `preflight` + `verify-h2flow --repair`) |
+| `--branch <ref>` | `main` | Ветка или тег публичного репозитория |
+| `--domain` / `--sub-domain` | — | Основной домен (decoy/P1/панель) и домен подписок (для clean install) |
+| `--acme-email` / `--web-placeholder` | `—` / `xonix` | Email для SAN-сертификата Let's Encrypt и стартовая HTML5-заглушка |
+| `--self-steal-dest` / `--self-steal-sni` / `--self-steal-xver` | авто | Переопределение цели, SNI и версии PROXY protocol (`0..2`) для Self-Steal |
+| `--external-target` / `--external-sni` | `www.microsoft.com:443` | Явная внешняя цель REALITY и SNI |
+| `--out-file <path>` | `/root/h2flow-client-bundle.json` | Путь сохранения экспорта клиентских профилей (`chmod 0600`) |
+| `--dry-run` / `--help` | выкл | Проверка параметров и вывод плана действий / справки без изменений системы |
+
+### Что происходит под капотом
+
+1. **Зависимости и среда:** проверяет права `root`, Debian 13 (`amd64` для clean install; `amd64`/`arm64` Debian/Ubuntu для `--upgrade`), наличие `curl`, `python3`, `tar`, `openssl`, `sqlite3` (при нехватке ставит через `apt-get`), и клонирует публичный репозиторий без токена во временный каталог `mktemp -d` с автоочисткой через `trap`.
+2. **Установка панели и CLI (`clean install`) / бэкап (`--upgrade`):** при установке с нуля запускает подписанный Ed25519 инсталлятор `install.sh` и синхронизирует CLI `3xui-work-sun`; при `--upgrade` снимает онлайн-бэкап SQLite (`PRAGMA integrity_check`), `config.json` и Xray-бинарника в `/root/backups/`, обновляя только модули/CLI без потери пользователей и UUID.
+3. **Переключение ядра (при `--core jolymmiles-h2flow`):** скачивает `.zip` и `.dgst`, проверяет SHA256/SHA512 и ELF64, выполняет двухэтапную проверку `h2Flow` на совместимость с текущим `config.json`, атомарно обновляет бинарник и проверяет службу.
+4. **Создание Inbound (при `--with-h2flow-inbound`):** через `3xui-work-sun inbound create-h2flow` выбирает Self-Steal или внешний SNI согласно `--reality-mode`, генерирует ключи (`x25519`, `vlessenc`, `UUID`, `shortId`), сохраняет `flow=""` (`disableFlow=true`) и записывает клиентские экспорты в `--out-file`.
+5. **`preflight` и итоговая сводка:** прогоняет `3xui-work-sun preflight check-config`, при `--upgrade` проверяет дрейф `verify-h2flow --repair`, выводит активное ядро, статус службы `systemd`, список активных инбаундов и команду запуска `web admin`.
+
+### Проверка после установки и откат
+
+```bash
+3xui-work-sun preflight check-config --config /opt/3xui-pro-fork/panel/bin/config.json --json
+3xui-work-sun core status --json
+sudo 3xui-work-sun inbound verify-h2flow --json
+3xui-work-sun web admin --port 18090
+
+# Откат ядра Xray на предыдущий сохранённый бинарник (при необходимости):
+sudo 3xui-work-sun core rollback --json
+```
 
 ## Ключевые особенности
 

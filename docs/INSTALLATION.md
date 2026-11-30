@@ -28,7 +28,7 @@ sudo apt-get install -y --no-install-recommends \
 - **`openssl`**: проверка Ed25519-подписи `release-manifest.json.sig` и X.509 SAN-сертификатов.
 - **`certbot`**: изолированный выпуск и продление Let's Encrypt SAN-сертификата (`/var/lib/3xui-preview-acme`).
 - **`ca-certificates`**, **`curl`**, **`tar`**, **`gzip`**, **`procps`**: загрузка компонентов, распаковка архивов, проверка TLS и процессов (`pgrep`).
-- **`git`**, **`gh`**: работа с приватным репозиторием GitHub и загрузка подписанных релизов.
+- **`git`**, **`gh`** *(опционально)*: работа с публичным репозиторием GitHub и скачивание подписанных релизов.
 
 > **Важно про Nginx в Debian 13 (`release/preview_nginx_packages.py`)**: проект жёстко закреплён за пакетами Debian 13 Security версии **`1.26.3-3+deb13u11`** (`nginx`, `nginx-common`, `libnginx-mod-stream`) с проверкой SHA256. Штатный установщик автоматически скачивает и устанавливает именно эти три пакета из `deb.debian.org/debian-security`; если в системе заранее установлен Nginx другой версии, инсталлятор откажется от автоматической подмены (`fail-closed`).
 
@@ -53,85 +53,31 @@ sudo apt-get install -y --no-install-recommends wireguard-tools dnsutils iputils
 
 Используются для клиентских и диагностических проверок (`wg` в `tests/protocols/wireguard/`, `dig` и `ping -M do` в `scripts/mtu_pqtls_matrix.py`).
 
-## Установка из GitHub
+## Установка из GitHub (публичный репозиторий)
 
-Репозиторий проекта: `https://github.com/greatxof/3xui-work-sun.git` (приватный репозиторий, ветка по умолчанию: `main`, текущий релизный тег: `v1.0.0`).
+Репозиторий проекта: `https://github.com/greatxof/3xui-work-sun.git` (публичный репозиторий, ветка по умолчанию: `main`, релизный тег: `v1.0.0`). Авторизация GitHub (`GH_TOKEN`, PAT или SSH-ключи) **не требуется**.
 
-### Подключение к закрытому репозиторию GitHub
-
-Поскольку репозиторий `greatxof/3xui-work-sun` является приватным, перед клонированием, обновлением или загрузкой релиза необходимо настроить один из трёх способов аутентификации (ключи и токены **никогда** не сохраняются в дерево репозитория):
-
-1. **Через SSH Deploy Key / SSH-ключ Ed25519 (рекомендуется для серверов)**
-   - **Сценарий**: постоянный доступ для `git clone`, `git fetch`/`git pull`, переключения тегов/веток на сервере (Deploy Key с правами *Read-only*; *Allow write access* включайте только на рабочей машине, откуда выполняется `git push`).
+### Установка в одну команду (`quick-install.sh`)
 
 ```bash
-# 1. Генерация отдельного ключа (без перезаписи основного id_ed25519)
-mkdir -p ~/.ssh && chmod 0700 ~/.ssh
-ssh-keygen -t ed25519 -C "work-sun-deploy" -f ~/.ssh/id_ed25519_work_sun
+# Стандартная установка 6 Inbounds:
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
+  --domain example.com \
+  --sub-domain sub.example.com \
+  --acme-email admin@example.com \
+  --web-placeholder xonix
 
-# 2. Выведите публичный ключ и добавьте его в GitHub:
-# Repo -> Settings -> Deploy keys -> Add deploy key (или в Settings -> SSH keys вашего аккаунта)
-cat ~/.ssh/id_ed25519_work_sun.pub
-
-# 3. Зафиксируйте alias в ~/.ssh/config
-cat <<'EOF' >> ~/.ssh/config
-Host github.com-work-sun
-  HostName github.com
-  User git
-  IdentityFile ~/.ssh/id_ed25519_work_sun
-  IdentitiesOnly yes
-EOF
-chmod 0600 ~/.ssh/config
-
-# 4. Проверка подключения и клонирование
-ssh -T git@github.com-work-sun
-git clone git@github.com-work-sun:greatxof/3xui-work-sun.git
+# Или с переключением на Jolymmiles/Xray-core и созданием h2Flow Inbound:
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
+  --domain example.com \
+  --sub-domain sub.example.com \
+  --acme-email admin@example.com \
+  --core jolymmiles-h2flow \
+  --with-h2flow-inbound \
+  --reality-mode auto
 ```
 
-2. **Через GitHub CLI (`gh`, рекомендуется для загрузки релизов `v1.0.0`, CI и HTTPS Git)**
-   - **Сценарий**: загрузка артефактов из `GitHub Releases`, просмотр статусов Actions (`gh run list`) и прозрачная HTTPS-аутентификация `git`.
-
-```bash
-# Интерактивная авторизация (выберите GitHub.com -> HTTPS -> Login with web browser или токен)
-gh auth login
-# Либо передача токена через переменную окружения без попадания в аргументы ps:
-printf '%s\n' "$GH_TOKEN" | gh auth login --with-token
-
-# Настройка Git credential helper и проверка активного аккаунта
-gh auth setup-git
-gh auth status
-
-# Основные операции после подключения
-gh repo clone greatxof/3xui-work-sun
-gh release download v1.0.0 --repo greatxof/3xui-work-sun
-gh run list --repo greatxof/3xui-work-sun --limit 5
-```
-
-3. **Через Fine-Grained Personal Access Token (PAT) по HTTPS (для автоматизации без `gh`)**
-   - **Сценарий**: минимальный доступ только к одному репозиторию `greatxof/3xui-work-sun` (права *Contents: Read-only* для установки и скачивания релизов; *Contents: Read and write* только при необходимости `git push`).
-
-```bash
-# Не записывайте токен в URL в .git/config — передавайте его через окружение на время операции
-export GITHUB_TOKEN="<fine-grained-token>"
-
-git -c http.extraheader="AUTHORIZATION: bearer ${GITHUB_TOKEN}" \
-  clone https://github.com/greatxof/3xui-work-sun.git
-
-# Загрузка релизного тега или файла без клонирования
-curl -fsSL -H "Authorization: Bearer ${GITHUB_TOKEN}" \
-  -L https://github.com/greatxof/3xui-work-sun/archive/refs/tags/v1.0.0.tar.gz \
-  -o 3xui-work-sun-v1.0.0.tar.gz
-
-unset GITHUB_TOKEN
-```
-
-| Операция | SSH (`github.com-work-sun`) | HTTPS (`gh auth setup-git` / PAT) |
-|---|---|---|
-| Клонирование | `git clone git@github.com-work-sun:greatxof/3xui-work-sun.git` | `gh repo clone greatxof/3xui-work-sun` |
-| Получение обновлений | `git pull --ff-only origin main` | `git pull --ff-only origin main` |
-| Переход на релизный тег | `git fetch --tags origin && git checkout v1.0.0` | `git fetch --tags origin && git checkout v1.0.0` |
-| Скачивание релиза `v1.0.0` | Через `gh` или `curl` с PAT | `gh release download v1.0.0 --repo greatxof/3xui-work-sun` |
-| Публикация изменений (write) | `git push origin main` *(требует write Deploy Key / аккаунт)* | `git push origin main` *(требует scope `repo` + `workflow`)* |
+> Переменная `GH_TOKEN` не нужна для публичного доступа; задавать её имеет смысл только опционально, если с IP-адреса сервера исчерпан анонимный rate-limit GitHub API.
 
 ### Установка напрямую через `git clone`
 
@@ -139,7 +85,7 @@ unset GITHUB_TOKEN
 - **Требования**: `git`, `Python >= 3.11` (для скриптов установки, верификации и CLI `bin/3xui-work-sun` используется только стандартная библиотека — корневых `pyproject.toml` и `requirements.txt` нет), `openssl`. Для сборки панели и frontend (`scripts/build_panel.sh`): `Go 1.27.3` (`panel-src/go.mod`), C-компилятор (`gcc` / libc-dev для `CGO_ENABLED=1` и `mattn/go-sqlite3`), `Node.js >= 26.0.0` и `npm >= 11.0.0` (`panel-src/frontend/package.json`).
 
 ```bash
-# Клонирование репозитория и переход в рабочую директорию
+# Публичное клонирование по HTTPS без токенов и ключей
 git clone https://github.com/greatxof/3xui-work-sun.git
 cd 3xui-work-sun
 
@@ -161,13 +107,14 @@ sudo ./install.sh \
 ### Установка готового релиза напрямую из GitHub (без сборки)
 
 - **Для какого сценария подходит**: развёртывание на сервере без установки Go/Node.js и компиляции на целевом узле. Проект представляет собой серверный стек с бинарником Go и системным оркестратором Debian 13, а не библиотеку для `pip install git+...` или `npm install git+...` (`panel-src/frontend/package.json` помечен `"private": true`, корневого Python-пакета нет), поэтому пакетным аналогом прямой установки из GitHub является загрузка подписанного релиза `GitHub Releases` с проверкой `SHA256SUMS` и Ed25519-подписи.
-- **Требования**: Debian 13 (`trixie`) `amd64`, `Python >= 3.11`, `openssl`, `tar`, `sha256sum`, авторизованный GitHub CLI `gh` (репозиторий приватный).
+- **Требования**: Debian 13 (`trixie`) `amd64`, `Python >= 3.11`, `openssl`, `tar`, `sha256sum`, `curl` (или `gh`).
 
 ```bash
-# Загрузка подписанного релиза v1.0.0 и проверка контрольных сумм
+# Публичная загрузка подписанного релиза v1.0.0 без авторизации и проверка контрольных сумм
 mkdir -p 3xui-work-sun-v1.0.0 && cd 3xui-work-sun-v1.0.0
-gh release download v1.0.0 --repo greatxof/3xui-work-sun
-sha256sum -c SHA256SUMS
+curl -fsSLO https://github.com/greatxof/3xui-work-sun/releases/download/v1.0.0/SHA256SUMS
+curl -fsSLO https://github.com/greatxof/3xui-work-sun/releases/download/v1.0.0/3xui-work-sun-installer.tar.gz
+sha256sum -c --ignore-missing SHA256SUMS
 
 # Распаковка инсталлятора, веб-заглушек и конфигурации и запуск установки
 tar -xzf 3xui-work-sun-installer.tar.gz
@@ -181,7 +128,7 @@ sudo ./install.sh \
 ### Установка конкретной версии (тега) или ветки
 
 - **Для какого сценария подходит**: фиксация тега (`v1.0.0`) — для воспроизводимых production-развёртываний; ветка `main` — для получения актуальных коммитов разработки и тестовых прогонов.
-- **Требования**: `git` (или `gh` / `curl` для загрузки архива релиза/среза).
+- **Требования**: `git` или `curl` для загрузки архива релиза/среза.
 
 ```bash
 # Клонирование конкретного релизного тега (v1.0.0)
@@ -199,7 +146,7 @@ git checkout v1.0.0
 git checkout main && git pull --ff-only origin main
 ```
 
-Для скачивания конкретного тега/ветки в виде исходного архива без `git clone` можно использовать URL архивов GitHub (`.../archive/refs/tags/v1.0.0.tar.gz` и `.../archive/refs/heads/main.tar.gz` с авторизацией для приватного репозитория) или `gh release download v1.0.0 --repo greatxof/3xui-work-sun`.
+Для скачивания конкретного тега/ветки в виде исходного архива без `git clone` можно использовать прямые публичные URL GitHub (`https://github.com/greatxof/3xui-work-sun/archive/refs/tags/v1.0.0.tar.gz` и `https://github.com/greatxof/3xui-work-sun/archive/refs/heads/main.tar.gz`) без токенов и авторизации.
 
 ### Проверка установки
 

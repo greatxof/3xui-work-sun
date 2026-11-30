@@ -22,18 +22,26 @@ Repository: `https://github.com/greatxof/3xui-work-sun` (standalone repository, 
   - **H05**: Ed25519-signed `release-manifest.json` + `.sig` and `scripts/verify_release_consistency.py` enforcing source-to-production parity.
 - **Multi-Site Offline Web Placeholders**: five byte-identical zero-external-request HTML5 sites (`xonix`, `screenlab-v2`, `ekranlab-offline`, `lode-runner`, `lode-runner-mac1984`) with atomic symlink switching (`3xui-work-sun web ...`), `/favicon.ico → 204`, zero Xray restarts, and zero VPN drops.
 
-## Quick Start (Debian 13 amd64)
+## Quick Start (One-Line Public Install / Upgrade — No `GH_TOKEN` Required)
 
 ```bash
-sudo ./install.sh \
+# Clean install (6 native inbounds + Jolymmiles Xray-core + h2Flow inbound with REALITY auto Self-Steal):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
   --domain example.com \
   --sub-domain sub.example.com \
   --acme-email admin@example.com \
-  --web-placeholder xonix
+  --core jolymmiles-h2flow \
+  --with-h2flow-inbound \
+  --reality-mode auto
 
+# In-place upgrade over an existing host:
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
+  --upgrade --core jolymmiles-h2flow
+
+# Manual CLI & verification after install:
 sudo 3xui-work-sun web list
-sudo 3xui-work-sun web set screenlab-v2 --reload-nginx
-sudo 3xui-work-sun web rollback --reload-nginx
+sudo 3xui-work-sun preflight check-config --config /opt/3xui-pro-fork/panel/bin/config.json --json
+sudo 3xui-work-sun inbound verify-h2flow --json
 
 sudo python3 /opt/3xui-work-sun/scripts/verify_release_consistency.py \
   --installed --require-signature

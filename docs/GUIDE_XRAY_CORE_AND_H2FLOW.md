@@ -24,6 +24,22 @@
 
 ### 2. Базовая установка `3xui-work-sun` и проверка CLI
 
+#### Быстрый запуск в одну команду (публичный репозиторий, без `GH_TOKEN`)
+
+```bash
+# Установка с нуля сразу с Jolymmiles/Xray-core и готовым h2Flow-инбаундом:
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
+  --domain vpn.example.com \
+  --sub-domain sub.example.com \
+  --acme-email admin@example.com \
+  --web-placeholder xonix \
+  --core jolymmiles-h2flow \
+  --with-h2flow-inbound \
+  --reality-mode auto
+```
+
+Переменная `GH_TOKEN` не нужна (опционально используется только при rate-limit GitHub API). Если вы предпочитаете ручную установку из клона:
+
 ```bash
 git clone https://github.com/greatxof/3xui-work-sun.git /opt/3xui-work-sun-src
 cd /opt/3xui-work-sun-src
@@ -173,6 +189,15 @@ systemctl is-active 3xui-pro-fork.service
 
 ## Раздел B. Обновление с предыдущей версии `3xui-work-sun` (In-Place Upgrade)
 
+Для обновления в одну команду без токенов GitHub (автоматический онлайн-бэкап SQLite и `config.json`, обновление модулей/CLI, `preflight` и проверка дрейфа `verify-h2flow --repair`):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
+  --upgrade --core jolymmiles-h2flow
+```
+
+Если выполняете обновление вручную по шагам:
+
 ### 1. Обязательный резервный бэкап перед обновлением
 
 ```bash
@@ -203,7 +228,7 @@ chmod 0600 "$BDIR"/*.json "$BDIR"/*.service
 
 ```bash
 git pull --ff-only origin main
-cp -f release/xray_core_manager.py release/xray_preflight.py release/inbound_h2flow.py release/work_sun_cli.py /opt/3xui-work-sun/release/
+cp -f release/path_safety.py release/xray_core_manager.py release/xray_preflight.py release/inbound_h2flow.py release/work_sun_cli.py /opt/3xui-work-sun/release/
 cp -f web/manager/admin_web.py web/manager/cli.py /opt/3xui-work-sun/web/manager/
 cp -f bin/3xui-work-sun /opt/3xui-work-sun/bin/3xui-work-sun
 chmod 0755 /opt/3xui-work-sun/bin/3xui-work-sun

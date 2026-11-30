@@ -1,0 +1,597 @@
+#!/usr/bin/env bash
+# Public one-line bootstrap installer and in-place upgrader for 3xui-work-sun.
+set -euo pipefail
+
+REPO_OWNER="greatxof"
+REPO_NAME="3xui-work-sun"
+REPO_URL="https://github.com/${REPO_OWNER}/${REPO_NAME}.git"
+ARCHIVE_BASE="https://github.com/${REPO_OWNER}/${REPO_NAME}/archive"
+
+OPT_WORK_SUN="/opt/3xui-work-sun"
+OPT_PANEL="/opt/3xui-pro-fork"
+DATA_DIR="/var/lib/3xui-pro-fork"
+WRAPPER_BIN="/usr/local/bin/3xui-work-sun"
+DEFAULT_H2FLOW_PORT="10443"
+DEFAULT_WEB_SITE="xonix"
+DEFAULT_BUNDLE_OUT="/root/h2flow-client-bundle.json"
+
+MODE="install"
+CORE_PROFILE="upstream"
+CORE_EXPLICIT=0
+WITH_H2FLOW=0
+REALITY_MODE="auto"
+H2FLOW_PORT="${DEFAULT_H2FLOW_PORT}"
+BRANCH="main"
+DRY_RUN=0
+
+DOMAIN=""
+SUB_DOMAIN=""
+ACME_EMAIL=""
+WEB_PLACEHOLDER="${DEFAULT_WEB_SITE}"
+PUBLIC_BIND=""
+SELF_STEAL_DEST=""
+SELF_STEAL_SNI=""
+SELF_STEAL_XVER=""
+EXTERNAL_TARGET=""
+EXTERNAL_SNI=""
+OUT_FILE="${DEFAULT_BUNDLE_OUT}"
+EXTRA_ARGS=()
+WORKDIR=""
+
+usage() {
+  cat <<'EOF'
+3xui-work-sun — public one-line installer & in-place upgrader
+
+Usage:
+  curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash
+  curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- [OPTIONS]
+
+Core modes:
+  --upgrade                        Upgrade modules/CLI (and optionally Xray core) in-place over an existing host
+  --core <upstream|jolymmiles-h2flow>
+                                   Select Xray core profile (default: upstream; use jolymmiles-h2flow for h2Flow/h2mux)
+  --with-h2flow-inbound            Provision xhttp-reality-encryption-xtls-h2Flow inbound after install/upgrade
+  --reality-mode <auto|self-steal|external>
+                                   REALITY camouflage mode for h2Flow inbound (default: auto)
+  --h2flow-port <port>             TCP port for the h2Flow inbound (default: 10443)
+  --branch <ref>                   Git branch or tag to fetch (default: main)
+
+Clean-install & domain flags (passed to install.sh):
+  --domain <fqdn>                  Primary decoy/panel domain
+  --sub-domain <fqdn>              Dedicated subscription domain
+  --acme-email <email>             ACME email for Let's Encrypt SAN certificate
+  --web-placeholder <id>           Decoy web placeholder ID (default: xonix)
+  --public-bind <ipv4>             Explicit public IPv4 listener (optional)
+
+REALITY / bundle overrides:
+  --self-steal-dest <dest>         Override Self-Steal target (loopback host:port or Unix socket)
+  --self-steal-sni <sni>           Override Self-Steal TLS certificate SNI domain
+  --self-steal-xver <0|1|2>        Override Self-Steal PROXY protocol version (0, 1, or 2)
+  --external-target <host:port>    Explicit external REALITY target
+  --external-sni <sni>             Explicit external REALITY SNI domain
+  --out-file <path>                Output path for h2Flow client bundle JSON (default: /root/h2flow-client-bundle.json)
+
+Diagnostics:
+  --dry-run                        Print validated execution plan without mutating the host
+  -h, --help                       Show this help message and exit
+
+Optional environment variables:
+  GH_TOKEN / GITHUB_TOKEN          Not required (public repository). Optional only to raise GitHub API rate limits.
+EOF
+}
+
+die() {
+  printf 'QUICK_INSTALL_ERROR: %s\n' "$*" >&2
+  exit 1
+}
+
+log_info() {
+  printf '[3xui-work-sun] %s\n' "$*"
+}
+
+cleanup() {
+  if [[ -n "${WORKDIR}" && -d "${WORKDIR}" ]]; then
+    rm -rf -- "${WORKDIR}"
+  fi
+}
+
+validate_branch_ref() {
+  local ref="$1"
+  if [[ -z "${ref}" || "${ref}" == -* || "${ref}" == *".."* ]]; then
+    die "Invalid --branch reference: ${ref}"
+  fi
+  if [[ ! "${ref}" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+    die "Unsupported characters in --branch: ${ref}"
+  fi
+}
+
+validate_port() {
+  local p="$1"
+  if [[ ! "${p}" =~ ^[0-9]+$ ]] || (( p < 1 || p > 65535 )); then
+    die "Invalid TCP port: ${p}"
+  fi
+}
+
+parse_args() {
+  while (( $# > 0 )); do
+    case "$1" in
+      --upgrade)
+        MODE="upgrade"
+        shift
+        ;;
+      --core)
+        (( $# >= 2 )) || die "--core requires an argument"
+        case "$2" in
+          upstream|jolymmiles-h2flow) CORE_PROFILE="$2"; CORE_EXPLICIT=1 ;;
+          *) die "Invalid --core value '$2' (expected upstream or jolymmiles-h2flow)" ;;
+        esac
+        shift 2
+        ;;
+      --with-h2flow-inbound)
+        WITH_H2FLOW=1
+        shift
+        ;;
+      --reality-mode)
+        (( $# >= 2 )) || die "--reality-mode requires an argument"
+        case "$2" in
+          auto|self-steal|external) REALITY_MODE="$2" ;;
+          *) die "Invalid --reality-mode value '$2' (expected auto, self-steal, or external)" ;;
+        esac
+        shift 2
+        ;;
+      --h2flow-port)
+        (( $# >= 2 )) || die "--h2flow-port requires a port"
+        validate_port "$2"
+        H2FLOW_PORT="$2"
+        shift 2
+        ;;
+      --branch)
+        (( $# >= 2 )) || die "--branch requires a branch or tag"
+        validate_branch_ref "$2"
+        BRANCH="$2"
+        shift 2
+        ;;
+      --domain)
+        (( $# >= 2 )) || die "--domain requires a value"
+        DOMAIN="$2"
+        shift 2
+        ;;
+      --sub-domain|--subscription-domain)
+        (( $# >= 2 )) || die "$1 requires a value"
+        SUB_DOMAIN="$2"
+        shift 2
+        ;;
+      --acme-email)
+        (( $# >= 2 )) || die "--acme-email requires a value"
+        ACME_EMAIL="$2"
+        shift 2
+        ;;
+      --web-placeholder)
+        (( $# >= 2 )) || die "--web-placeholder requires a value"
+        WEB_PLACEHOLDER="$2"
+        shift 2
+        ;;
+      --public-bind)
+        (( $# >= 2 )) || die "--public-bind requires an IPv4 address"
+        PUBLIC_BIND="$2"
+        shift 2
+        ;;
+      --self-steal-dest)
+        (( $# >= 2 )) || die "--self-steal-dest requires a value"
+        SELF_STEAL_DEST="$2"
+        shift 2
+        ;;
+      --self-steal-sni)
+        (( $# >= 2 )) || die "--self-steal-sni requires a value"
+        SELF_STEAL_SNI="$2"
+        shift 2
+        ;;
+      --self-steal-xver)
+        (( $# >= 2 )) || die "--self-steal-xver requires 0, 1, or 2"
+        case "$2" in
+          0|1|2) SELF_STEAL_XVER="$2" ;;
+          *) die "Invalid --self-steal-xver '$2' (expected 0, 1, or 2)" ;;
+        esac
+        shift 2
+        ;;
+      --external-target)
+        (( $# >= 2 )) || die "--external-target requires a value"
+        EXTERNAL_TARGET="$2"
+        shift 2
+        ;;
+      --external-sni)
+        (( $# >= 2 )) || die "--external-sni requires a value"
+        EXTERNAL_SNI="$2"
+        shift 2
+        ;;
+      --out-file)
+        (( $# >= 2 )) || die "--out-file requires a path"
+        OUT_FILE="$2"
+        shift 2
+        ;;
+      --dry-run)
+        DRY_RUN=1
+        shift
+        ;;
+      -h|--help)
+        usage
+        exit 0
+        ;;
+      *)
+        EXTRA_ARGS+=("$1")
+        shift
+        ;;
+    esac
+  done
+}
+
+check_host_prereqs() {
+  if [[ "$(id -u)" -ne 0 ]]; then
+    die "Root privileges are required (run with sudo)."
+  fi
+  if [[ ! -f /etc/os-release ]]; then
+    die "Missing /etc/os-release; Debian 13 (or Debian/Ubuntu for --upgrade) required."
+  fi
+  if ! grep -Eq '^ID=(debian|ubuntu)$' /etc/os-release; then
+    die "Unsupported OS; Debian 13 (amd64) or Debian/Ubuntu is required."
+  fi
+  local arch
+  arch="$(uname -m)"
+  if [[ "${arch}" != "x86_64" && "${arch}" != "aarch64" ]]; then
+    die "Unsupported CPU architecture '${arch}' (expected x86_64 or aarch64)."
+  fi
+  if [[ "${MODE}" == "install" && "${arch}" != "x86_64" ]]; then
+    die "Full 6-inbound clean install requires Debian 13 x86_64 (amd64); detected '${arch}'."
+  fi
+  if [[ "${MODE}" == "install" ]]; then
+    if ! grep -Eq '^ID=debian$' /etc/os-release || ! grep -Eq '^VERSION_ID="?13"?$' /etc/os-release; then
+      die "Clean install requires Debian 13 (trixie) amd64."
+    fi
+  fi
+}
+
+ensure_base_tools() {
+  local missing=()
+  local tool
+  for tool in curl python3 tar gzip openssl sqlite3; do
+    if ! command -v "${tool}" >/dev/null 2>&1; then
+      missing+=("${tool}")
+    fi
+  done
+  if (( ${#missing[@]} > 0 )); then
+    if ! command -v apt-get >/dev/null 2>&1; then
+      die "Missing required tools (${missing[*]}) and apt-get is unavailable."
+    fi
+    log_info "Installing missing base tools via apt-get: ${missing[*]}"
+    DEBIAN_FRONTEND=noninteractive apt-get update -qq
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      ca-certificates curl git python3 sqlite3 openssl tar gzip
+  fi
+}
+
+fetch_public_repo() {
+  local dest_dir="$1"
+  local auth_token="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
+
+  if command -v git >/dev/null 2>&1; then
+    if GIT_TERMINAL_PROMPT=0 git clone --depth 1 --branch "${BRANCH}" "${REPO_URL}" "${dest_dir}" >/dev/null 2>&1; then
+      return 0
+    fi
+  fi
+
+  local archive_tgz="${WORKDIR}/repo.tar.gz"
+  local curl_args=(-fsSL)
+  local curl_cfg=""
+  if [[ -n "${auth_token}" ]]; then
+    curl_cfg="${WORKDIR}/curl-auth.cfg"
+    umask 077
+    printf 'header = "Authorization: Bearer %s"\n' "${auth_token}" > "${curl_cfg}"
+    curl_args+=(-K "${curl_cfg}")
+  fi
+
+  local downloaded=0
+  local ref_url
+  for ref_url in \
+    "${ARCHIVE_BASE}/refs/heads/${BRANCH}.tar.gz" \
+    "${ARCHIVE_BASE}/refs/tags/${BRANCH}.tar.gz"; do
+    if curl "${curl_args[@]}" "${ref_url}" -o "${archive_tgz}" 2>/dev/null; then
+      downloaded=1
+      break
+    fi
+  done
+
+  if (( downloaded == 0 )); then
+    die "Failed to fetch public repository '${REPO_OWNER}/${REPO_NAME}' at ref '${BRANCH}'."
+  fi
+
+  mkdir -p "${dest_dir}"
+  tar -xzf "${archive_tgz}" -C "${dest_dir}" --strip-components=1
+}
+
+sync_runtime_modules() {
+  local src_repo="$1"
+  install -d -m 0755 "${OPT_WORK_SUN}/release" "${OPT_WORK_SUN}/web/manager" "${OPT_WORK_SUN}/bin" "${OPT_WORK_SUN}/scripts"
+  local rel_mod
+  for rel_mod in path_safety.py xray_core_manager.py xray_preflight.py inbound_h2flow.py work_sun_cli.py preview_panel_api.py preview_two_domain.py recovery_journal.py release_contract.py; do
+    if [[ -f "${src_repo}/release/${rel_mod}" ]]; then
+      cp -f "${src_repo}/release/${rel_mod}" "${OPT_WORK_SUN}/release/${rel_mod}"
+    fi
+  done
+  cp -f "${src_repo}/web/manager/"*.py "${OPT_WORK_SUN}/web/manager/"
+  cp -f "${src_repo}/bin/3xui-work-sun" "${OPT_WORK_SUN}/bin/3xui-work-sun"
+  chmod 0755 "${OPT_WORK_SUN}/bin/3xui-work-sun" "${OPT_WORK_SUN}/release/work_sun_cli.py"
+  chmod 0644 "${OPT_WORK_SUN}/release/"*.py "${OPT_WORK_SUN}/web/manager/"*.py 2>/dev/null || true
+  ln -sfn "${OPT_WORK_SUN}/bin/3xui-work-sun" "${WRAPPER_BIN}"
+}
+
+detect_server_host() {
+  if [[ -n "${DOMAIN}" ]]; then
+    printf '%s\n' "${DOMAIN}"
+    return 0
+  fi
+  if [[ -f "${DATA_DIR}/preview-panel.json" ]]; then
+    python3 - "${DATA_DIR}/preview-panel.json" <<'PY' 2>/dev/null || true
+import json, pathlib, sys
+data = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))
+host = data.get('domain') or data.get('decoyDomain') or ''
+if host:
+    print(host)
+PY
+    return 0
+  fi
+  hostname -f 2>/dev/null || hostname
+}
+
+provision_h2flow_inbound() {
+  local server_host
+  server_host="$(detect_server_host)"
+  if [[ -z "${server_host}" ]]; then
+    die "Unable to determine --server-host for h2Flow inbound; pass --domain <fqdn>."
+  fi
+
+  local cmd=(
+    "${WRAPPER_BIN}" inbound create-h2flow
+    --port "${H2FLOW_PORT}"
+    --server-host "${server_host}"
+    --reality-mode "${REALITY_MODE}"
+    --apply-panel
+    --out-file "${OUT_FILE}"
+    --json
+  )
+  if [[ -n "${PUBLIC_BIND}" ]]; then
+    cmd+=(--listen "${PUBLIC_BIND}")
+  fi
+  if [[ -n "${SELF_STEAL_DEST}" ]]; then
+    cmd+=(--self-steal-dest "${SELF_STEAL_DEST}")
+  fi
+  if [[ -n "${SELF_STEAL_SNI}" ]]; then
+    cmd+=(--self-steal-sni "${SELF_STEAL_SNI}")
+  fi
+  if [[ -n "${SELF_STEAL_XVER}" ]]; then
+    cmd+=(--self-steal-xver "${SELF_STEAL_XVER}")
+  fi
+  if [[ -n "${EXTERNAL_TARGET}" ]]; then
+    cmd+=(--external-target "${EXTERNAL_TARGET}")
+  fi
+  if [[ -n "${EXTERNAL_SNI}" ]]; then
+    cmd+=(--external-sni "${EXTERNAL_SNI}")
+  fi
+  if [[ "${CORE_PROFILE}" == "upstream" && "${WITH_H2FLOW}" -eq 1 ]]; then
+    cmd+=(--fallback-upstream)
+  fi
+
+  log_info "Creating xhttp-reality-encryption-xtls-h2Flow inbound on port ${H2FLOW_PORT} (reality-mode=${REALITY_MODE})..."
+  "${cmd[@]}" >/dev/null
+  chmod 0600 "${OUT_FILE}" 2>/dev/null || true
+}
+
+backup_existing_host() {
+  local ts
+  ts="$(date -u +%Y%m%dT%H%M%SZ)"
+  local bdir="/root/backups/3xui-work-sun-upgrade-${ts}"
+  install -d -m 0700 "${bdir}"
+  if [[ -f "${DATA_DIR}/x-ui.db" ]]; then
+    python3 - "${DATA_DIR}/x-ui.db" "${bdir}/x-ui.db" <<'PY'
+import os, sqlite3, sys
+with sqlite3.connect(f'file:{sys.argv[1]}?mode=ro', uri=True) as src, sqlite3.connect(sys.argv[2]) as dst:
+    src.backup(dst)
+os.chmod(sys.argv[2], 0o600)
+with sqlite3.connect(f'file:{sys.argv[2]}?mode=ro', uri=True) as chk:
+    row = chk.execute('PRAGMA integrity_check').fetchone()
+    if row != ('ok',):
+        raise SystemExit(f'SQLite backup integrity_check failed: {row}')
+PY
+  fi
+  local cfg
+  for cfg in "${OPT_PANEL}/panel/bin/config.json" "${OPT_WORK_SUN}/panel/bin/config.json"; do
+    if [[ -f "${cfg}" ]]; then
+      cp -a "${cfg}" "${bdir}/config.json"
+      chmod 0600 "${bdir}/config.json"
+      break
+    fi
+  done
+  local xbin
+  for xbin in "${OPT_PANEL}/panel/bin/xray-linux-amd64" "${OPT_WORK_SUN}/panel/bin/xray-linux-amd64"; do
+    if [[ -f "${xbin}" ]]; then
+      cp -a "${xbin}" "${bdir}/xray-linux-amd64"
+      break
+    fi
+  done
+  log_info "Pre-upgrade backup saved to ${bdir}"
+}
+
+resolve_live_config() {
+  local p
+  for p in "${OPT_PANEL}/panel/bin/config.json" "${OPT_WORK_SUN}/panel/bin/config.json" "/usr/local/x-ui/bin/config.json"; do
+    if [[ -f "${p}" ]]; then
+      printf '%s\n' "${p}"
+      return 0
+    fi
+  done
+  return 1
+}
+
+run_clean_install() {
+  local repo_dir="$1"
+  if [[ -z "${DOMAIN}" || -z "${SUB_DOMAIN}" ]]; then
+    die "Clean install requires --domain <fqdn> and --sub-domain <fqdn> (or use --upgrade for an existing host)."
+  fi
+
+  local inst_args=(
+    --domain "${DOMAIN}"
+    --sub-domain "${SUB_DOMAIN}"
+    --web-placeholder "${WEB_PLACEHOLDER}"
+  )
+  if [[ -n "${ACME_EMAIL}" ]]; then
+    inst_args+=(--acme-email "${ACME_EMAIL}")
+  fi
+  if [[ -n "${PUBLIC_BIND}" ]]; then
+    inst_args+=(--public-bind "${PUBLIC_BIND}")
+  fi
+  if (( ${#EXTRA_ARGS[@]} > 0 )); then
+    inst_args+=("${EXTRA_ARGS[@]}")
+  fi
+
+  log_info "Running signed installer install.sh from ${repo_dir}..."
+  bash "${repo_dir}/install.sh" "${inst_args[@]}"
+  sync_runtime_modules "${repo_dir}"
+
+  if [[ "${CORE_PROFILE}" == "jolymmiles-h2flow" ]]; then
+    log_info "Switching Xray core to jolymmiles-h2flow..."
+    "${WRAPPER_BIN}" core switch jolymmiles-h2flow --json >/dev/null
+  fi
+
+  if (( WITH_H2FLOW == 1 )); then
+    provision_h2flow_inbound
+  fi
+
+  local live_cfg
+  if live_cfg="$(resolve_live_config)"; then
+    "${WRAPPER_BIN}" preflight check-config --config "${live_cfg}" --json >/dev/null
+  fi
+}
+
+run_upgrade() {
+  local repo_dir="$1"
+  if [[ ! -d "${OPT_PANEL}" && ! -d "${OPT_WORK_SUN}" && ! -f "${DATA_DIR}/x-ui.db" ]]; then
+    die "No existing 3xui-work-sun installation detected; run without --upgrade for clean install."
+  fi
+
+  backup_existing_host
+  sync_runtime_modules "${repo_dir}"
+
+  local live_cfg=""
+  if live_cfg="$(resolve_live_config)"; then
+    log_info "Running Xray v26.11.9+ preflight check on ${live_cfg}..."
+    "${WRAPPER_BIN}" preflight check-config --config "${live_cfg}" --auto-fix-freedom --json
+  fi
+
+  if (( CORE_EXPLICIT == 1 )); then
+    local target_prof="${CORE_PROFILE}"
+    log_info "Switching Xray core to ${target_prof}..."
+    "${WRAPPER_BIN}" core switch "${target_prof}" --json >/dev/null
+  fi
+
+  if (( WITH_H2FLOW == 1 )); then
+    if "${WRAPPER_BIN}" inbound verify-h2flow --repair --json >/dev/null 2>&1; then
+      log_info "Existing h2Flow inbound verified and preserved."
+    else
+      provision_h2flow_inbound
+    fi
+  elif "${WRAPPER_BIN}" inbound verify-h2flow --json >/dev/null 2>&1; then
+    "${WRAPPER_BIN}" inbound verify-h2flow --repair --json >/dev/null
+  fi
+}
+
+print_dry_run_plan() {
+  local actions=("fetch public repo ${REPO_URL} (ref: ${BRANCH})")
+  if [[ "${MODE}" == "install" ]]; then
+    actions+=("run install.sh (--domain ${DOMAIN:-<required>} --sub-domain ${SUB_DOMAIN:-<required>} --web-placeholder ${WEB_PLACEHOLDER})")
+  else
+    actions+=("create SQLite + config.json + Xray backup under /root/backups/")
+    actions+=("sync unsigned release/, web/manager/, and bin/3xui-work-sun to ${OPT_WORK_SUN}")
+    actions+=("run 3xui-work-sun preflight check-config --auto-fix-freedom")
+  fi
+  if [[ "${CORE_PROFILE}" == "jolymmiles-h2flow" ]]; then
+    actions+=("run 3xui-work-sun core switch jolymmiles-h2flow")
+  fi
+  if (( WITH_H2FLOW == 1 )); then
+    actions+=("run 3xui-work-sun inbound create-h2flow --port ${H2FLOW_PORT} --reality-mode ${REALITY_MODE} --apply-panel")
+  elif [[ "${MODE}" == "upgrade" ]]; then
+    actions+=("if h2Flow inbound exists: run 3xui-work-sun inbound verify-h2flow --repair")
+  fi
+
+  python3 - "${MODE}" "${BRANCH}" "${CORE_PROFILE}" "${WITH_H2FLOW}" "${REALITY_MODE}" "${H2FLOW_PORT}" "${actions[@]}" <<'PY'
+import json, sys
+mode, branch, core_p, with_h2, r_mode, h2_port = sys.argv[1:7]
+plan = sys.argv[7:]
+print(json.dumps({
+    'status': 'DRY_RUN_OK',
+    'publicRepo': 'https://github.com/greatxof/3xui-work-sun',
+    'githubTokenRequired': False,
+    'mode': mode,
+    'branch': branch,
+    'coreProfile': core_p,
+    'withH2FlowInbound': bool(int(with_h2)),
+    'realityMode': r_mode,
+    'h2FlowPort': int(h2_port),
+    'actions': plan,
+}, indent=2))
+PY
+}
+
+print_post_summary() {
+  log_info "=== Installation / Upgrade Summary ==="
+  if [[ -x "${WRAPPER_BIN}" ]]; then
+    "${WRAPPER_BIN}" core status --json || true
+  fi
+  if command -v systemctl >/dev/null 2>&1; then
+    local svc
+    local svc_state
+    for svc in 3xui-pro-fork.service 3xui-work-sun.service; do
+      if systemctl list-unit-files "${svc}" >/dev/null 2>&1; then
+        svc_state="$(systemctl is-active "${svc}" 2>/dev/null || echo unknown)"
+        log_info "systemd ${svc}: ${svc_state}"
+      fi
+    done
+  fi
+  local xbin=""
+  for xbin in "${OPT_PANEL}/panel/bin/xray-linux-amd64" "${OPT_WORK_SUN}/panel/bin/xray-linux-amd64"; do
+    if [[ -x "${xbin}" ]]; then
+      "${xbin}" api lsi -isOnlyTags=true 2>/dev/null || true
+      break
+    fi
+  done
+  if (( WITH_H2FLOW == 1 )) && [[ -f "${OUT_FILE}" ]]; then
+    log_info "h2Flow client export saved (mode 0600): ${OUT_FILE}"
+  fi
+  log_info "Loopback Admin Web UI: 3xui-work-sun web admin --port 18090"
+}
+
+main() {
+  parse_args "$@"
+  if (( DRY_RUN == 1 )); then
+    print_dry_run_plan
+    exit 0
+  fi
+
+  check_host_prereqs
+  ensure_base_tools
+
+  trap cleanup EXIT
+  WORKDIR="$(mktemp -d)"
+  local repo_dir="${WORKDIR}/${REPO_NAME}"
+
+  log_info "Fetching public repository ${REPO_URL} (ref=${BRANCH}, no GitHub token required)..."
+  fetch_public_repo "${repo_dir}"
+
+  if [[ "${MODE}" == "upgrade" ]]; then
+    run_upgrade "${repo_dir}"
+  else
+    run_clean_install "${repo_dir}"
+  fi
+
+  print_post_summary
+}
+
+main "$@"

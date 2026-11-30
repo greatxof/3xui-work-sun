@@ -23,10 +23,10 @@ jobs:
 
       - name: Shell syntax & executable bit checks
         run: |
-          bash -n install.sh upgrade.sh uninstall.sh \
+          bash -n install.sh upgrade.sh uninstall.sh quick-install.sh \
             scripts/build_panel.sh scripts/web-list.sh scripts/web-set.sh \
             scripts/web-verify.sh scripts/web-rollback.sh
-          for f in install.sh upgrade.sh uninstall.sh bin/3xui-work-sun; do
+          for f in install.sh upgrade.sh uninstall.sh quick-install.sh bin/3xui-work-sun; do
             test -x "$f"
           done
 
