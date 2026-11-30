@@ -104,7 +104,9 @@
     "support": "Soporte",
     "qrTitle": "Escanea. Importa. Conéctate.",
     "qrHint": "Escanéalo con tu aplicación cliente. Mantén este código en privado.",
-    "saveQr": "Guardar QR"
+    "saveQr": "Guardar QR",
+    "openvpnTitle": "OpenVPN (Error-Free)",
+    "openvpnDownload": "Download .ovpn"
   },
   "menu": {
     "theme": "Tema",
@@ -763,7 +765,11 @@
         "autoSystemWfpBlockLeakTooltip": "Solo Windows, con Auto system routes: dns mantiene el DNS dentro del TUN (necesita servidores DNS) y misconfigtun bloquea una versión de IP que ninguna ruta envía al TUN.",
         "maxVersion": "Versión máxima",
         "headerName": "Nombre de cabecera",
-        "headerValue": "Valor de cabecera"
+        "headerValue": "Valor de cabecera",
+        "ovpnSubnet": "VPN Subnet (CIDR)",
+        "ovpnDns": "DNS Servers",
+        "ovpnTlsMode": "TLS Mode",
+        "ovpnDataCiphers": "Data Ciphers"
       },
       "info": {
         "mode": "Modo",
@@ -1044,7 +1050,8 @@
       "renewsUsed": "Renovaciones usadas",
       "bulkAdTagHint": "Introduce una etiqueta hexadecimal de 32 caracteres para asignar, o 'none' para borrarla en MTProto.",
       "renewIntervalDesc": "Tras expirar, añade el número configurado de días de 24 horas al vencimiento anterior y reinicia el tráfico del cliente. Mantén desactivados los reinicios de tráfico independientes salvo que quieras un reinicio adicional.",
-      "renewWeeklyDesc": "La renovación por calendario se realiza a medianoche en la zona horaria del panel y también reinicia el tráfico del cliente. Mantén desactivados los reinicios de tráfico independientes salvo que quieras un reinicio adicional."
+      "renewWeeklyDesc": "La renovación por calendario se realiza a medianoche en la zona horaria del panel y también reinicia el tráfico del cliente. Mantén desactivados los reinicios de tráfico independientes salvo que quieras un reinicio adicional.",
+      "openvpnConfig": "OpenVPN (.ovpn)"
     },
     "groups": {
       "name": "Nombre",

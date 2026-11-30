@@ -16,6 +16,7 @@ RestartSec=5
 UMask=0077
 NoNewPrivileges=true
 ProtectSystem=full
+ReadWritePaths=-/etc/x-ui/openvpn -/run/openvpn
 ProtectHome=true
 PrivateTmp=true
 

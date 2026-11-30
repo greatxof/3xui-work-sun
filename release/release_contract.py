@@ -106,15 +106,27 @@ def compute_schema_fingerprint():
     return sha256_bytes(encoded)
 
 
-def check_elf64_amd64(path):
+_ELF64_MACHINES = {
+    'amd64': b'\x3e\x00',
+    'arm64': b'\xb7\x00',
+}
+
+
+def check_elf64_arch(path, arch='amd64'):
+    if arch not in _ELF64_MACHINES:
+        raise ManifestValidationError(f'unsupported ELF64 architecture: {arch}')
     path = Path(path)
     if path.is_symlink() or not path.is_file():
         raise ManifestValidationError(f'missing or symlink executable: {path}')
     with path.open('rb') as stream:
         head = stream.read(20)
-    if len(head) < 20 or head[:6] != b'\x7fELF\x02\x01' or head[18:20] != b'\x3e\x00':
-        raise ManifestValidationError(f'not a Linux amd64 ELF64 executable: {path}')
+    if len(head) < 20 or head[:6] != b'\x7fELF\x02\x01' or head[18:20] != _ELF64_MACHINES[arch]:
+        raise ManifestValidationError(f'not a Linux {arch} ELF64 executable: {path}')
     return True
+
+
+def check_elf64_amd64(path):
+    return check_elf64_arch(path, 'amd64')
 
 
 def find_openssl_binary():
@@ -293,6 +305,25 @@ def validate_manifest_structure(manifest):
         entry = pkgs.get(pkg_name)
         if not isinstance(entry, dict) or entry.get('arch') != arch or entry.get('sha256') != expected_sha:
             raise ManifestValidationError(f'manifest nginx package digest mismatch for {pkg_name}')
+
+    ovpn_comp = components.get('openvpn-errorfree')
+    if ovpn_comp is not None:
+        if not isinstance(ovpn_comp, dict):
+            raise ManifestValidationError('manifest component openvpn-errorfree must be an object')
+        if ovpn_comp.get('algorithm') != 'error-free':
+            raise ManifestValidationError('manifest openvpn-errorfree algorithm must be error-free')
+        ovpn_sha = ovpn_comp.get('sha256')
+        if not isinstance(ovpn_sha, str) or not _HEX64_RE.fullmatch(ovpn_sha):
+            raise ManifestValidationError('invalid sha256 for component openvpn-errorfree')
+        if ovpn_comp.get('binaryPath') != '/usr/local/sbin/openvpn-errorfree':
+            raise ManifestValidationError('manifest openvpn-errorfree binaryPath mismatch')
+        ovpn_assets = ovpn_comp.get('assets')
+        if ovpn_assets is not None:
+            if not isinstance(ovpn_assets, dict) or not ovpn_assets:
+                raise ManifestValidationError('manifest openvpn-errorfree assets must be a non-empty object')
+            for asset_name, asset_sha in ovpn_assets.items():
+                if not isinstance(asset_name, str) or not isinstance(asset_sha, str) or not _HEX64_RE.fullmatch(asset_sha):
+                    raise ManifestValidationError(f'invalid openvpn-errorfree asset digest: {asset_name!r}')
 
     db_schema = manifest.get('databaseSchema')
     if not isinstance(db_schema, dict):

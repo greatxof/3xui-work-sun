@@ -16,6 +16,7 @@ import type {
 } from '@/schemas/protocols/inbound/shadowsocks';
 import type { TrojanClient, TrojanInboundSettings } from '@/schemas/protocols/inbound/trojan';
 import type { TuicClient, TuicInboundSettings } from '@/schemas/protocols/inbound/tuic';
+import type { OpenvpnInboundSettings } from '@/schemas/protocols/inbound/openvpn';
 import type { TunInboundSettings } from '@/schemas/protocols/inbound/tun';
 import type { TunnelInboundSettings } from '@/schemas/protocols/inbound/tunnel';
 import type { VlessClient, VlessInboundSettings } from '@/schemas/protocols/inbound/vless';
@@ -371,6 +372,16 @@ export function createDefaultTuicInboundSettings(): TuicInboundSettings {
 // returns a plain Zod-parsable object instead of a class instance.
 // Callers swapping off the class hierarchy use this in place of
 // `getSettings(p)` + `.toJson()`.
+export function createDefaultOpenvpnInboundSettings(): OpenvpnInboundSettings {
+  return {
+    subnet: '10.8.0.0/24',
+    dns: ['1.1.1.1', '8.8.8.8'],
+    tlsMode: 'tls-crypt',
+    dataCiphers: 'AES-128-GCM:AES-256-GCM:CHACHA20-POLY1305',
+    clients: [],
+  };
+}
+
 export type AnyInboundSettings =
   | VlessInboundSettings
   | VmessInboundSettings
@@ -385,7 +396,8 @@ export type AnyInboundSettings =
   | MtprotoInboundSettings
   | AmneziawgInboundSettings
   | TuicInboundSettings
-  | MasqueInboundSettings;
+  | MasqueInboundSettings
+  | OpenvpnInboundSettings;
 
 export function createDefaultInboundSettings(protocol: string): AnyInboundSettings | null {
   switch (protocol) {
@@ -417,6 +429,8 @@ export function createDefaultInboundSettings(protocol: string): AnyInboundSettin
       return createDefaultTuicInboundSettings();
     case 'masque':
       return createDefaultMasqueInboundSettings();
+    case 'openvpn':
+      return createDefaultOpenvpnInboundSettings();
     default:
       return null;
   }

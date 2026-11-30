@@ -122,6 +122,15 @@ export const TuicServerOptionSchema = z
 
 export type TuicServerOption = z.infer<typeof TuicServerOptionSchema>;
 
+export const OvpnServerOptionSchema = z
+  .object({
+    subnet: z.string().optional(),
+    dns: z.array(z.string()).optional(),
+    tlsMode: z.string().optional(),
+    dataCiphers: z.string().optional(),
+  })
+  .loose();
+
 export const InboundOptionSchema = z
   .object({
     id: z.number(),
@@ -138,6 +147,7 @@ export const InboundOptionSchema = z
     wgDns: z.string().optional(),
     awgServer: AwgServerOptionSchema.nullable().optional(),
     tuicServer: TuicServerOptionSchema.nullable().optional(),
+    ovpnServer: OvpnServerOptionSchema.nullable().optional(),
     mtprotoDomain: z.string().optional(),
     // Hosting node id; absent/null for this panel's own inbounds (#4997).
     nodeId: z.number().nullable().optional(),

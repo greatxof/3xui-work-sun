@@ -347,8 +347,8 @@ func (a *SUBController) initRouter(g *gin.RouterGroup) {
 	gLink := g.Group(a.subPath, setNoCacheHeaders)
 	gLink.GET(":subid", a.subs)
 	gLink.HEAD(":subid", a.subs)
-	gLink.GET(":subid/hwid-status", a.hwidStatus)
-	gLink.HEAD(":subid/hwid-status", a.hwidStatus)
+	gLink.GET(":subid/:action", a.subAction)
+	gLink.HEAD(":subid/:action", a.subAction)
 	if a.jsonEnabled {
 		gJson := g.Group(a.subJsonPath, setNoCacheHeaders)
 		gJson.GET(":subid", a.subJsons)
@@ -431,13 +431,24 @@ func (a *SUBController) maybeServeSubInfo(c *gin.Context) bool {
 
 func (a *SUBController) buildSubPageData(c *gin.Context) (PageData, bool) {
 	subId := c.Param("subid")
-	_, host, _, hostHeader := a.subService.ResolveRequest(c)
+	scheme, host, hostWithPort, hostHeader := a.subService.ResolveRequest(c)
 	subReq := a.subService.ForRequest(host)
 	subReq.subscriptionBody = false
 	subs, emails, lastOnline, traffic, err := subReq.getSubs(subId)
-	if err != nil || subs == nil {
+	ovpnProfiles, ovpnEmails, ovpnTraffic, ovpnErr := subReq.GetOpenVPNProfiles(subId, scheme, hostWithPort, a.subPath)
+	if ovpnErr != nil {
+		logger.Warning("sub: load OpenVPN profiles failed:", ovpnErr)
+	}
+	if err != nil || (subs == nil && len(ovpnProfiles) == 0) {
 		writeSubError(c, err)
 		return PageData{}, false
+	}
+	if subs == nil {
+		subs = []string{}
+		emails = ovpnEmails
+		traffic = ovpnTraffic
+	} else if len(ovpnEmails) > 0 {
+		emails = append(emails, ovpnEmails...)
 	}
 	subURL, subJsonURL, subClashURL := subReq.BuildURLs(a.subPath, a.subJsonPath, a.subClashPath, subId)
 	if !a.jsonEnabled {
@@ -454,6 +465,7 @@ func (a *SUBController) buildSubPageData(c *gin.Context) (PageData, bool) {
 	metadata := a.metadataForSubRequest(func() *SubService { return subReq }, subId, "")
 	page := subReq.BuildPageData(subId, hostHeader, traffic, lastOnline, subs, emails, subURL, subJsonURL, subClashURL, basePathStr, metadata.Title, metadata.SupportURL)
 	page.SubAnnounce = metadata.Announce
+	page.OpenVPNProfiles = ovpnProfiles
 	return page, true
 }
 
@@ -706,10 +718,11 @@ func (a *SUBController) subPageContext(page PageData) map[string]any {
 		"subTitle":      page.SubTitle,
 		"subSupportUrl": page.SubSupportUrl,
 		"subUpdates":    updateHours,
-		"links":         page.Result,
-		"emails":        page.Emails,
-		"datepicker":    datepicker,
-		"announce":      page.SubAnnounce,
+		"links":           page.Result,
+		"emails":          page.Emails,
+		"openvpnProfiles": page.OpenVPNProfiles,
+		"datepicker":      datepicker,
+		"announce":        page.SubAnnounce,
 	}
 }
 
@@ -746,6 +759,45 @@ func applyHwidHeaders(c *gin.Context, result service.HwidGateResult) {
 	if result.MaxDevicesReached {
 		c.Header("X-Hwid-Max-Devices-Reached", "true")
 	}
+}
+
+func (a *SUBController) subAction(c *gin.Context) {
+	if c.Param("subid") == "ovpn" {
+		a.serveOpenVPNProfile(c)
+		return
+	}
+	if c.Param("action") == "hwid-status" {
+		a.hwidStatus(c)
+		return
+	}
+	c.Status(http.StatusNotFound)
+}
+
+func (a *SUBController) serveOpenVPNProfile(c *gin.Context) {
+	action := c.Param("action")
+	token, ok := strings.CutSuffix(action, ".ovpn")
+	if !ok || strings.TrimSpace(token) == "" {
+		c.Status(http.StatusNotFound)
+		return
+	}
+	_, host, _, _ := a.subService.ResolveRequest(c)
+	subReq := a.subService.ForRequest(host)
+	email, profile, status, err := subReq.ResolveOpenVPNProfile(token, host)
+	if err != nil {
+		c.Status(status)
+		return
+	}
+	safeName := strings.NewReplacer("/", "_", "\\", "_", "\"", "_", "\r", "", "\n", "").Replace(email)
+	if safeName == "" {
+		safeName = "client"
+	}
+	c.Header("Content-Disposition", `attachment; filename="`+safeName+`.ovpn"`)
+	c.Header("Content-Type", "application/x-openvpn-profile")
+	if c.Request.Method == http.MethodHead {
+		c.Status(http.StatusOK)
+		return
+	}
+	c.String(http.StatusOK, profile)
 }
 
 // hwidStatus serves read-only device-slot counters for a subscription. It

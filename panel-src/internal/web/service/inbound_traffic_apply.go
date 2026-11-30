@@ -104,6 +104,10 @@ func (s *InboundService) applyTrafficMutationBatch(b *trafficMutationBatch) bool
 			s.applyLocalTuic(plan.inbound.Id)
 			continue
 		}
+		if plan.inbound.Protocol == model.OpenVPN {
+			s.applyLocalOpenVPN(plan.inbound.Id, plan.email)
+			continue
+		}
 		rt, err := s.runtimeFor(&plan.inbound)
 		if err == nil {
 			switch plan.action {

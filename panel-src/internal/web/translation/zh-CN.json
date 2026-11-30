@@ -104,7 +104,9 @@
     "support": "支持",
     "qrTitle": "扫码。导入。连接。",
     "qrHint": "使用客户端应用扫描。请勿泄露此二维码。",
-    "saveQr": "保存二维码"
+    "saveQr": "保存二维码",
+    "openvpnTitle": "OpenVPN (Error-Free)",
+    "openvpnDownload": "Download .ovpn"
   },
   "menu": {
     "theme": "主题",
@@ -763,7 +765,11 @@
         "autoSystemWfpBlockLeakTooltip": "仅限 Windows，需配合自动系统路由：dns 让 DNS 只走 TUN（需设置 DNS 服务器），misconfigtun 阻止没有任何路由指向 TUN 的 IP 版本。",
         "maxVersion": "最高版本",
         "headerName": "标头名称",
-        "headerValue": "标头值"
+        "headerValue": "标头值",
+        "ovpnSubnet": "VPN Subnet (CIDR)",
+        "ovpnDns": "DNS Servers",
+        "ovpnTlsMode": "TLS Mode",
+        "ovpnDataCiphers": "Data Ciphers"
       },
       "info": {
         "mode": "模式",
@@ -1044,7 +1050,8 @@
       "renewsUsed": "已用续期次数",
       "bulkAdTagHint": "输入 32 位十六进制标签以设置，或输入 'none' 清除 MTProto 赞助频道。",
       "renewIntervalDesc": "到期后从上次截止时间增加指定天数（每天 24 小时），并重置客户端流量。若不需要额外重置，请关闭独立的流量重置。",
-      "renewWeeklyDesc": "日历续期按面板时区的午夜执行，并重置客户端流量。若不需要额外重置，请关闭独立的流量重置。"
+      "renewWeeklyDesc": "日历续期按面板时区的午夜执行，并重置客户端流量。若不需要额外重置，请关闭独立的流量重置。",
+      "openvpnConfig": "OpenVPN (.ovpn)"
     },
     "groups": {
       "name": "名称",

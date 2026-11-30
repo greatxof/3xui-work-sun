@@ -40,8 +40,10 @@ MIN_DISK_BYTES = 512 * 1024 * 1024
 MIN_RAM_BYTES = 128 * 1024 * 1024
 DEFAULT_WG_SUBNET = str(ipaddress.IPv4Network((int.from_bytes((10, 89, 8, 0), 'big'), 24)))
 DEFAULT_AWG_SUBNET = str(ipaddress.IPv4Network((int.from_bytes((10, 88, 32, 0), 'big'), 24)))
-DEFAULT_RELEASE_TAG = 'v1.1.0'
+DEFAULT_RELEASE_TAG = 'v1.2.0'
 DEFAULT_GITHUB_REPO = 'greatxof/3xui-work-sun'
+OPENVPN_ERRORFREE_BIN = Path('/usr/local/sbin/openvpn-errorfree')
+OPENVPN_CONFIG_DIR = Path('/etc/x-ui/openvpn')
 MAX_PANEL_BINARY_BYTES = 160 * 1024 * 1024
 
 _SAFE_RELEASE_TAG_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
@@ -879,6 +881,81 @@ def install_systemd_templates(repo_root, *, systemd_dir=SYSTEMD_DIR):
     return installed
 
 
+def install_openvpn_errorfree_binary(
+    repo_root,
+    *,
+    manifest_path=None,
+    release_tag=DEFAULT_RELEASE_TAG,
+    github_repo=DEFAULT_GITHUB_REPO,
+    dest_path=OPENVPN_ERRORFREE_BIN,
+    config_dir=OPENVPN_CONFIG_DIR,
+):
+    """Download, verify SHA-256 + ELF64, and install /usr/local/sbin/openvpn-errorfree from release."""
+    repo_root = _safe_installer_path(repo_root)
+    release_tag = _validate_release_tag(release_tag)
+    github_repo = _validate_github_repo(github_repo)
+    mpath = _safe_installer_path(
+        manifest_path or (repo_root / 'release-manifest.json'),
+        extra_roots=(repo_root,),
+    )
+    if mpath.is_symlink() or not mpath.is_file():
+        return None
+    manifest = json.loads(mpath.read_text(encoding='utf-8'))
+    comp = (manifest.get('components') or {}).get('openvpn-errorfree')
+    if not isinstance(comp, dict):
+        return None
+    asset_name = 'openvpn-errorfree-linux-amd64'
+    expected_sha = (comp.get('assets') or {}).get(asset_name) or comp.get('sha256')
+    if not expected_sha:
+        return None
+    tag = (manifest.get('git') or {}).get('releaseTag') or release_tag
+    tag = _validate_release_tag(tag)
+
+    config_dir = Path(config_dir)
+    config_dir.mkdir(mode=0o755, parents=True, exist_ok=True)
+    if os.name == 'posix':
+        os.chmod(config_dir, 0o755)
+
+    dest = Path(dest_path)
+    if dest.is_symlink():
+        raise RuntimeError(f'refusing to overwrite symlink binary target: {dest}')
+    if dest.is_file() and contract.sha256_file(dest) == expected_sha:
+        dest.chmod(0o755)
+        return 'already-installed'
+
+    dest.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    tmp_bin = dest.parent / f'.{dest.name}.tmp-{os.getpid()}'
+    url = f'https://github.com/{github_repo}/releases/download/{tag}/{asset_name}'
+    opener = urllib.request.build_opener(_HttpsAssetRedirectHandler())
+    dl_req = urllib.request.Request(
+        url,
+        headers={
+            'Accept': 'application/octet-stream',
+            'User-Agent': '3xui-work-sun-installer',
+        },
+    )
+    received = 0
+    try:
+        with opener.open(dl_req, timeout=60) as resp, tmp_bin.open('wb') as handle:
+            for chunk in iter(lambda: resp.read(1024 * 1024), b''):
+                received += len(chunk)
+                if received > MAX_PANEL_BINARY_BYTES:
+                    raise RuntimeError('downloaded openvpn-errorfree binary exceeds size limit')
+                handle.write(chunk)
+        contract.check_elf64_arch(tmp_bin, 'amd64')
+        actual_sha = contract.sha256_file(tmp_bin)
+        if actual_sha != expected_sha:
+            raise RuntimeError(
+                f'openvpn-errorfree SHA256 mismatch: expected {expected_sha}, got {actual_sha}'
+            )
+        tmp_bin.chmod(0o755)
+        os.replace(tmp_bin, dest)
+        return 'release-https'
+    finally:
+        if tmp_bin.exists():
+            tmp_bin.unlink()
+
+
 def write_installed_release_record(
     *,
     manifest_path=None,
@@ -990,6 +1067,13 @@ def main():
         selected_site=active_site,
     )
     install_systemd_templates(repo_root)
+    if not args.skip_panel_install:
+        install_openvpn_errorfree_binary(
+            repo_root,
+            manifest_path=manifest_path,
+            release_tag=args.release_tag,
+            github_repo=args.github_repo,
+        )
 
     install_started_epoch = int(time.time())
     panel_version = '3.11.0-work-sun'

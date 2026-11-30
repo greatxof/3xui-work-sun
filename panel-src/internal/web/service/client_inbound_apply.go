@@ -161,6 +161,19 @@ func (s *ClientService) delInboundClients(inboundSvc *InboundService, inboundId 
 	if newClients == nil {
 		newClients = []any{}
 	}
+	if oldInbound.Protocol == model.OpenVPN {
+		removedRaw := make([]any, 0, len(removed))
+		for _, client := range interfaceClients {
+			if m, ok := client.(map[string]any); ok {
+				if email, _ := m["email"].(string); email != "" {
+					if _, hit := wanted[email]; hit {
+						removedRaw = append(removedRaw, m)
+					}
+				}
+			}
+		}
+		recordOpenVPNRevokedSerials(settings, removedRaw)
+	}
 	settings["clients"] = newClients
 	newSettings, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {
@@ -271,6 +284,9 @@ func (s *ClientService) delInboundClients(inboundSvc *InboundService, inboundId 
 			continue
 		}
 		if oldInbound.NodeID == nil {
+			if oldInbound.Protocol == model.OpenVPN {
+				continue
+			}
 			if t.needApiDel && t.notDepleted {
 				rt, rterr := inboundSvc.runtimeFor(oldInbound)
 				if rterr != nil {
@@ -294,6 +310,15 @@ func (s *ClientService) delInboundClients(inboundSvc *InboundService, inboundId 
 	}
 	if nodePush && !nodePushFailed {
 		advancePushedInbound(nodeRt, prevSettings, string(newSettings), oldInbound)
+	}
+	if oldInbound.NodeID == nil && oldInbound.Protocol == model.OpenVPN {
+		killed := make([]string, 0, len(targets))
+		for _, t := range targets {
+			if t.email != "" {
+				killed = append(killed, t.email)
+			}
+		}
+		inboundSvc.applyLocalOpenVPN(oldInbound.Id, killed...)
 	}
 
 	return needRestart, nil
@@ -485,6 +510,11 @@ func (s *ClientService) AddInboundClient(inboundSvc *InboundService, data *model
 	if err := validateAmneziaWGClientWrite(oldInbound, clients); err != nil {
 		return false, err
 	}
+	if oldInbound.Protocol == model.OpenVPN {
+		if oErr := prepareOpenVPNAddedClients(oldInbound, clients, interfaceClients); oErr != nil {
+			return false, oErr
+		}
+	}
 
 	var portCtx portConflictContext
 	if oldInbound.Protocol == model.AmneziaWG {
@@ -528,6 +558,10 @@ func (s *ClientService) AddInboundClient(inboundSvc *InboundService, data *model
 			if client.Password == "" {
 				return false, common.NewError("tuic client requires a password")
 			}
+			if client.Email == "" {
+				return false, common.NewError("empty client email")
+			}
+		case "openvpn":
 			if client.Email == "" {
 				return false, common.NewError("empty client email")
 			}
@@ -645,6 +679,8 @@ func (s *ClientService) AddInboundClient(inboundSvc *InboundService, data *model
 			inboundSvc.applyLocalAmneziaWG(oldInbound.Id)
 		} else if oldInbound.Protocol == model.TUIC {
 			inboundSvc.applyLocalTuic(oldInbound.Id)
+		} else if oldInbound.Protocol == model.OpenVPN {
+			inboundSvc.applyLocalOpenVPN(oldInbound.Id)
 		} else {
 			for _, client := range clients {
 				if len(client.Email) == 0 {
@@ -915,6 +951,11 @@ func (s *ClientService) UpdateInboundClient(inboundSvc *InboundService, data *mo
 					newMap["forwardedPorts"] = clients[0].ForwardedPorts
 				}
 			}
+			if oldInbound.Protocol == model.OpenVPN && clientIndex >= 0 && clientIndex < len(oldClients) {
+				if oErr := prepareOpenVPNUpdatedClient(oldInbound, &oldClients[clientIndex], &clients[0], newMap); oErr != nil {
+					return false, oErr
+				}
+			}
 			if oldClientMap != nil && sameClientConfigExceptUpdatedAt(oldClientMap, newMap) {
 				if v, ok2 := oldClientMap["updated_at"]; ok2 {
 					newMap["updated_at"] = v
@@ -1095,6 +1136,12 @@ func (s *ClientService) UpdateInboundClient(inboundSvc *InboundService, data *mo
 				inboundSvc.applyLocalAmneziaWG(oldInbound.Id)
 			} else if oldInbound.Protocol == model.TUIC {
 				inboundSvc.applyLocalTuic(oldInbound.Id)
+			} else if oldInbound.Protocol == model.OpenVPN {
+				var killed []string
+				if !clients[0].Enable {
+					killed = []string{oldEmail}
+				}
+				inboundSvc.applyLocalOpenVPN(oldInbound.Id, killed...)
 			} else {
 				if oldClients[clientIndex].Enable {
 					err1 := rt.RemoveUser(context.Background(), oldInbound, oldEmail)
@@ -1202,6 +1249,17 @@ func (s *ClientService) DelInboundClientByEmail(inboundSvc *InboundService, inbo
 	if newClients == nil {
 		newClients = []any{}
 	}
+	if oldInbound.Protocol == model.OpenVPN {
+		var removedRaw []any
+		for _, client := range interfaceClients {
+			if m, ok := client.(map[string]any); ok {
+				if cEmail, _ := m["email"].(string); cEmail == email {
+					removedRaw = append(removedRaw, m)
+				}
+			}
+		}
+		recordOpenVPNRevokedSerials(settings, removedRaw)
+	}
 	settings["clients"] = newClients
 	newSettings, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {
@@ -1288,6 +1346,8 @@ func (s *ClientService) DelInboundClientByEmail(inboundSvc *InboundService, inbo
 				inboundSvc.applyLocalAmneziaWG(oldInbound.Id)
 			} else if oldInbound.Protocol == model.TUIC {
 				inboundSvc.applyLocalTuic(oldInbound.Id)
+			} else if oldInbound.Protocol == model.OpenVPN {
+				inboundSvc.applyLocalOpenVPN(oldInbound.Id, email)
 			} else if needApiDel {
 				// Local inbound: a disabled client isn't in the running Xray, so only
 				// a live one (needApiDel) needs an API removal.

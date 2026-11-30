@@ -195,6 +195,7 @@ class SafeUpdater:
         web_root=DEFAULT_PATHS['web_root'],
         pubkey_path=DEFAULT_PATHS['pubkey'],
         panel_unit='3xui-work-sun.service',
+        openvpn_bin=Path('/usr/local/sbin/openvpn-errorfree'),
         min_disk_bytes=DEFAULT_MIN_DISK_BYTES,
         min_ram_bytes=DEFAULT_MIN_RAM_BYTES,
         system_probe_fn=None,
@@ -213,6 +214,7 @@ class SafeUpdater:
         self.web_root = Path(web_root)
         self.pubkey_path = Path(pubkey_path)
         self.panel_unit = panel_unit
+        self.openvpn_bin = Path(openvpn_bin)
         self.min_disk_bytes = min_disk_bytes
         self.min_ram_bytes = min_ram_bytes
         self.system_probe_fn = system_probe_fn or _default_system_probe
@@ -331,11 +333,27 @@ class SafeUpdater:
                 )
             bundle_files[rel] = src
 
+        openvpn_binary = None
+        ovpn_comp = (manifest.get('components') or {}).get('openvpn-errorfree')
+        if isinstance(ovpn_comp, dict):
+            ovpn_src = bdir / 'openvpn-errorfree-linux-amd64'
+            if ovpn_src.exists() or ovpn_src.is_symlink():
+                if ovpn_src.is_symlink() or not ovpn_src.is_file():
+                    raise contract.ManifestValidationError('unsafe openvpn-errorfree bundle file')
+                expected_ovpn_sha = ovpn_comp.get('sha256')
+                actual_ovpn_sha = contract.sha256_file(ovpn_src)
+                if actual_ovpn_sha != expected_ovpn_sha:
+                    raise contract.ManifestValidationError(
+                        f'SHA256 mismatch for openvpn-errorfree-linux-amd64: expected {expected_ovpn_sha}, got {actual_ovpn_sha}'
+                    )
+                openvpn_binary = ovpn_src
+
         return {
             'manifest': manifest,
             'manifest_bytes': manifest_bytes,
             'manifest_sha256': contract.sha256_bytes(manifest_bytes),
             'bundle_files': bundle_files,
+            'openvpn_binary': openvpn_binary,
         }
 
     def stage_backup(self, manifest):
@@ -442,7 +460,21 @@ class SafeUpdater:
             _copy_to_private_dir(bundle_nginx, staged_nginx, 0o600)
             self.run_cmd_fn(['nginx', '-t', '-c', str(staged_nginx)])
 
-        return {'stage_dir': stage_dir, 'staged_files': staged_files, 'staged_nginx': staged_nginx}
+        staged_openvpn = None
+        if verified.get('openvpn_binary') is not None:
+            staged_openvpn = stage_dir / 'openvpn-errorfree-linux-amd64'
+            _copy_to_private_dir(verified['openvpn_binary'], staged_openvpn, 0o700)
+            expected_ovpn_sha = verified['manifest']['components']['openvpn-errorfree']['sha256']
+            if contract.sha256_file(staged_openvpn) != expected_ovpn_sha:
+                raise SafeUpdateError('staged openvpn-errorfree digest mismatch')
+            self.verify_elf_fn(staged_openvpn)
+
+        return {
+            'stage_dir': stage_dir,
+            'staged_files': staged_files,
+            'staged_nginx': staged_nginx,
+            'staged_openvpn': staged_openvpn,
+        }
 
     def _restore_from_verified_backup(self, backup_path, affected_services):
         bpath = Path(backup_path)
@@ -566,7 +598,16 @@ class SafeUpdater:
             if staged['staged_nginx'] is not None:
                 _atomic_install_file(staged['staged_nginx'], self.nginx_conf, 0o644)
 
-            if any(s != 'nginx' for s in affected_services):
+            if staged.get('staged_openvpn') is not None:
+                _atomic_install_file(staged['staged_openvpn'], self.openvpn_bin, 0o755)
+
+            ovpn_unit_src = Path(bundle_dir) / 'configs' / 'systemd' / 'x-ui-openvpn@.service'
+            ovpn_unit_installed = False
+            if ovpn_unit_src.is_file() and not ovpn_unit_src.is_symlink():
+                _atomic_install_file(ovpn_unit_src, self.systemd_dir / 'x-ui-openvpn@.service', 0o644)
+                ovpn_unit_installed = True
+
+            if ovpn_unit_installed or any(s != 'nginx' for s in affected_services):
                 self.run_cmd_fn(['systemctl', 'daemon-reload'])
             for svc in affected_services:
                 if svc == 'nginx':

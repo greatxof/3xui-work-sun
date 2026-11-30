@@ -81,6 +81,7 @@ func (a *InboundController) initRouter(g *gin.RouterGroup) {
 	g.GET("/allLinks", a.getAllInboundLinks)
 	g.GET("/get/:id", a.getInbound)
 	g.GET("/:id/fallbacks", a.getFallbacks)
+	g.GET("/:id/ovpn/:email", a.exportOpenVPNProfile)
 	g.GET("/amneziawgKernelReadiness", a.getAmneziaWGKernelReadiness)
 
 	g.POST("/add", a.addInbound)
@@ -150,6 +151,26 @@ func (a *InboundController) getInboundOptions(c *gin.Context) {
 // inbound on the kernel module, so the form can disable the toggle and say why.
 func (a *InboundController) getAmneziaWGKernelReadiness(c *gin.Context) {
 	jsonObj(c, amneziawgkern.HostReadiness(), nil)
+}
+
+func (a *InboundController) exportOpenVPNProfile(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.AbortWithStatus(400)
+		return
+	}
+	email := strings.TrimSuffix(c.Param("email"), ".ovpn")
+	resolvedEmail, profile, status, err := a.inboundService.ExportOpenVPNProfile(id, email, resolveHost(c))
+	if err != nil {
+		c.String(status, err.Error())
+		return
+	}
+	safeName := strings.NewReplacer("/", "_", "\\", "_", "\"", "_", "\r", "", "\n", "").Replace(resolvedEmail)
+	if safeName == "" {
+		safeName = "client"
+	}
+	c.Header("Content-Disposition", `attachment; filename="`+safeName+`.ovpn"`)
+	c.Data(status, "application/x-openvpn-profile", []byte(profile))
 }
 
 // getInbound retrieves a specific inbound by its ID.

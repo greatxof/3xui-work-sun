@@ -1,5 +1,13 @@
 /// <reference types="vite/client" />
 
+export interface OpenVPNProfileItem {
+  inboundId: number;
+  remark: string;
+  email: string;
+  token: string;
+  downloadUrl: string;
+}
+
 interface SubPageData {
   sId?: string;
   enabled?: boolean;
@@ -19,6 +27,7 @@ interface SubPageData {
   subUpdates?: number;
   links?: string[];
   emails?: string[];
+  openvpnProfiles?: OpenVPNProfileItem[];
   datepicker?: 'gregorian' | 'jalalian';
   announce?: string;
   downloadByte?: string | number;

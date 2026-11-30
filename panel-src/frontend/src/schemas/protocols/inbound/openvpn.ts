@@ -1,0 +1,47 @@
+import { z } from 'zod';
+
+export const OpenvpnClientSchema = z.object({
+  id: z.string().optional(),
+  email: z.string().min(1),
+  enable: z.boolean().default(true),
+  subId: z.string().default(''),
+  totalGB: z.number().int().min(0).default(0),
+  expiryTime: z.number().int().default(0),
+  serial: z.string().optional(),
+  cert: z.string().optional(),
+  key: z.string().optional(),
+  limitIp: z.number().int().min(0).default(0),
+  comment: z.string().default(''),
+  created_at: z.number().int().optional(),
+  updated_at: z.number().int().optional(),
+});
+export type OpenvpnClient = z.infer<typeof OpenvpnClientSchema>;
+
+const dnsArray = z.preprocess((v) => {
+  if (Array.isArray(v)) return v;
+  if (typeof v === 'string') {
+    return v
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }
+  return ['1.1.1.1', '8.8.8.8'];
+}, z.array(z.string()).default(['1.1.1.1', '8.8.8.8']));
+
+export const OpenvpnInboundSettingsSchema = z
+  .object({
+    subnet: z.string().min(1).default('10.8.0.0/24'),
+    dns: dnsArray,
+    tlsMode: z.enum(['tls-crypt', 'tls-auth']).default('tls-crypt'),
+    dataCiphers: z.string().min(1).default('AES-128-GCM:AES-256-GCM:CHACHA20-POLY1305'),
+    caCert: z.string().optional(),
+    caKey: z.string().optional(),
+    serverCert: z.string().optional(),
+    serverKey: z.string().optional(),
+    tlsKey: z.string().optional(),
+    crlPem: z.string().optional(),
+    revokedSerials: z.array(z.string()).optional(),
+    clients: z.array(OpenvpnClientSchema).default([]),
+  })
+  .loose();
+export type OpenvpnInboundSettings = z.infer<typeof OpenvpnInboundSettingsSchema>;

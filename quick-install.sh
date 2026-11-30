@@ -11,6 +11,9 @@ OPT_WORK_SUN="/opt/3xui-work-sun"
 OPT_PANEL="/opt/3xui-pro-fork"
 DATA_DIR="/var/lib/3xui-pro-fork"
 WRAPPER_BIN="/usr/local/bin/3xui-work-sun"
+OVPN_BIN="/usr/local/sbin/openvpn-errorfree"
+OVPN_DIR="/etc/x-ui/openvpn"
+SYSTEMD_DIR="/etc/systemd/system"
 DEFAULT_H2FLOW_PORT="10443"
 DEFAULT_WEB_SITE="xonix"
 DEFAULT_BUNDLE_OUT="/root/h2flow-client-bundle.json"
@@ -310,7 +313,7 @@ fetch_public_repo() {
 
 sync_runtime_modules() {
   local src_repo="$1"
-  install -d -m 0755 "${OPT_WORK_SUN}/release" "${OPT_WORK_SUN}/web/manager" "${OPT_WORK_SUN}/bin" "${OPT_WORK_SUN}/scripts"
+  install -d -m 0755 "${OPT_WORK_SUN}/release" "${OPT_WORK_SUN}/web/manager" "${OPT_WORK_SUN}/bin" "${OPT_WORK_SUN}/scripts" "${OPT_WORK_SUN}/configs/release" "${OPT_WORK_SUN}/configs/systemd"
   local rel_mod
   for rel_mod in path_safety.py xray_core_manager.py xray_preflight.py inbound_h2flow.py work_sun_cli.py preview_panel_api.py preview_two_domain.py recovery_journal.py release_contract.py; do
     if [[ -f "${src_repo}/release/${rel_mod}" ]]; then
@@ -319,9 +322,169 @@ sync_runtime_modules() {
   done
   cp -f "${src_repo}/web/manager/"*.py "${OPT_WORK_SUN}/web/manager/"
   cp -f "${src_repo}/bin/3xui-work-sun" "${OPT_WORK_SUN}/bin/3xui-work-sun"
+  if [[ -f "${src_repo}/configs/release/release-signing-pub.pem" ]]; then
+    cp -f "${src_repo}/configs/release/release-signing-pub.pem" "${OPT_WORK_SUN}/configs/release/release-signing-pub.pem"
+    chmod 0644 "${OPT_WORK_SUN}/configs/release/release-signing-pub.pem"
+  fi
+  if [[ -f "${src_repo}/configs/systemd/x-ui-openvpn@.service" ]]; then
+    cp -f "${src_repo}/configs/systemd/x-ui-openvpn@.service" "${OPT_WORK_SUN}/configs/systemd/x-ui-openvpn@.service"
+    chmod 0644 "${OPT_WORK_SUN}/configs/systemd/x-ui-openvpn@.service"
+  fi
+  local mf
+  for mf in release-manifest.json release-manifest.json.sig; do
+    if [[ -f "${src_repo}/${mf}" ]]; then
+      cp -f "${src_repo}/${mf}" "${OPT_WORK_SUN}/${mf}"
+      chmod 0644 "${OPT_WORK_SUN}/${mf}"
+    fi
+  done
   chmod 0755 "${OPT_WORK_SUN}/bin/3xui-work-sun" "${OPT_WORK_SUN}/release/work_sun_cli.py"
   chmod 0644 "${OPT_WORK_SUN}/release/"*.py "${OPT_WORK_SUN}/web/manager/"*.py 2>/dev/null || true
   ln -sfn "${OPT_WORK_SUN}/bin/3xui-work-sun" "${WRAPPER_BIN}"
+}
+
+verify_repo_manifest_signature() {
+  local src_repo="$1"
+  local mf="${src_repo}/release-manifest.json"
+  local sig="${src_repo}/release-manifest.json.sig"
+  local pub="${src_repo}/configs/release/release-signing-pub.pem"
+  [[ -f "${mf}" && -f "${sig}" && -f "${pub}" ]] || die "Missing signed release manifest or public key in ${src_repo}"
+  PYTHONPATH="${src_repo}/release" python3 - "${mf}" "${sig}" "${pub}" <<'PY'
+import json, pathlib, sys
+import release_contract as contract
+raw = pathlib.Path(sys.argv[1]).read_bytes()
+sig = pathlib.Path(sys.argv[2]).read_bytes()
+contract.verify_ed25519_signature(raw, sig, sys.argv[3])
+contract.validate_manifest_structure(json.loads(raw.decode('utf-8')))
+PY
+}
+
+install_openvpn_errorfree() {
+  local src_repo="$1"
+  local arch="amd64"
+  if [[ "$(uname -m)" == "aarch64" ]]; then
+    arch="arm64"
+  fi
+  verify_repo_manifest_signature "${src_repo}"
+  local meta
+  meta="$(python3 - "${src_repo}/release-manifest.json" "${arch}" <<'PY'
+import json, pathlib, sys
+m = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))
+arch = sys.argv[2]
+asset_name = f'openvpn-errorfree-linux-{arch}'
+comp = m.get('components', {}).get('openvpn-errorfree')
+if not isinstance(comp, dict):
+    print('')
+    sys.exit(0)
+sha = comp.get('assets', {}).get(asset_name) or (comp.get('sha256') if arch == 'amd64' else '')
+tag = (m.get('git') or {}).get('releaseTag') or 'v1.2.0'
+print(f'{tag}|{asset_name}|{sha}')
+PY
+)"
+  if [[ -z "${meta}" ]]; then
+    log_info "Manifest has no openvpn-errorfree entry; skipping binary download."
+    return 0
+  fi
+  local release_tag asset_name expected_sha
+  IFS='|' read -r release_tag asset_name expected_sha <<< "${meta}"
+  [[ -n "${expected_sha}" ]] || die "No SHA-256 digest in signed manifest for ${asset_name}"
+
+  if [[ -x "${OVPN_BIN}" ]]; then
+    local current_sha
+    current_sha="$(sha256sum "${OVPN_BIN}" | awk '{print $1}')"
+    if [[ "${current_sha}" == "${expected_sha}" ]]; then
+      log_info "${OVPN_BIN} already matches signed ${release_tag} SHA-256."
+    fi
+  fi
+
+  local need_dl=1
+  if [[ -x "${OVPN_BIN}" ]] && [[ "$(sha256sum "${OVPN_BIN}" | awk '{print $1}')" == "${expected_sha}" ]]; then
+    need_dl=0
+  fi
+  if (( need_dl == 1 )); then
+    local dl_url="https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/${release_tag}/${asset_name}"
+    local tmp_bin="${WORKDIR}/${asset_name}"
+    log_info "Downloading ${asset_name} (${release_tag})..."
+    curl -fsSL "${dl_url}" -o "${tmp_bin}" || die "Failed to download ${dl_url}"
+    local actual_sha
+    actual_sha="$(sha256sum "${tmp_bin}" | awk '{print $1}')"
+    [[ "${actual_sha}" == "${expected_sha}" ]] || die "SHA-256 mismatch for ${asset_name}: expected ${expected_sha}, got ${actual_sha}"
+    install -d -m 0755 /usr/local/sbin
+    install -m 0755 "${tmp_bin}" "${OVPN_BIN}.tmp.$$"
+    mv -f "${OVPN_BIN}.tmp.$$" "${OVPN_BIN}"
+    log_info "Installed verified openvpn-errorfree to ${OVPN_BIN}."
+  fi
+
+  install -d -m 0755 "${OVPN_DIR}"
+  if [[ -f "${src_repo}/configs/systemd/x-ui-openvpn@.service" ]]; then
+    install -m 0644 "${src_repo}/configs/systemd/x-ui-openvpn@.service" "${SYSTEMD_DIR}/x-ui-openvpn@.service"
+  fi
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl daemon-reload
+  fi
+}
+
+upgrade_panel_binary_if_needed() {
+  local src_repo="$1"
+  [[ "$(uname -m)" == "x86_64" ]] || return 0
+  verify_repo_manifest_signature "${src_repo}"
+  local meta
+  meta="$(python3 - "${src_repo}/release-manifest.json" <<'PY'
+import json, pathlib, sys
+m = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))
+sha = (m.get('artifactFiles') or {}).get('panel/x-ui', '')
+tag = (m.get('git') or {}).get('releaseTag') or 'v1.2.0'
+print(f'{tag}|{sha}')
+PY
+)"
+  local release_tag expected_sha
+  IFS='|' read -r release_tag expected_sha <<< "${meta}"
+  [[ -n "${expected_sha}" ]] || return 0
+
+  local targets=()
+  local candidate
+  for candidate in "${OPT_PANEL}/panel/x-ui" "${OPT_WORK_SUN}/panel/x-ui"; do
+    if [[ -f "${candidate}" ]]; then
+      targets+=("${candidate}")
+    fi
+  done
+  (( ${#targets[@]} > 0 )) || return 0
+
+  local needs_update=0
+  for candidate in "${targets[@]}"; do
+    if [[ "$(sha256sum "${candidate}" | awk '{print $1}')" != "${expected_sha}" ]]; then
+      needs_update=1
+      break
+    fi
+  done
+  (( needs_update == 1 )) || return 0
+
+  local dl_url="https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/${release_tag}/x-ui-linux-amd64"
+  local tmp_panel="${WORKDIR}/x-ui-linux-amd64"
+  log_info "Downloading x-ui-linux-amd64 (${release_tag})..."
+  curl -fsSL "${dl_url}" -o "${tmp_panel}" || die "Failed to download ${dl_url}"
+  PYTHONPATH="${src_repo}/release" python3 - "${tmp_panel}" "${expected_sha}" <<'PY'
+import sys, release_contract as contract
+contract.check_elf64_amd64(sys.argv[1])
+actual = contract.sha256_file(sys.argv[1])
+if actual != sys.argv[2]:
+    raise SystemExit(f'SHA-256 mismatch for x-ui-linux-amd64: expected {sys.argv[2]}, got {actual}')
+PY
+  for candidate in "${targets[@]}"; do
+    install -m 0755 "${tmp_panel}" "${candidate}.tmp.$$"
+    mv -f "${candidate}.tmp.$$" "${candidate}"
+  done
+  if [[ -f "${SYSTEMD_DIR}/3xui-work-sun.service" && -f "${src_repo}/configs/systemd/3xui-work-sun.service" ]]; then
+    install -m 0644 "${src_repo}/configs/systemd/3xui-work-sun.service" "${SYSTEMD_DIR}/3xui-work-sun.service"
+  fi
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl daemon-reload
+    local svc
+    for svc in 3xui-pro-fork.service 3xui-work-sun.service; do
+      if systemctl is-active --quiet "${svc}" 2>/dev/null; then
+        systemctl restart "${svc}"
+      fi
+    done
+  fi
 }
 
 detect_server_host() {
@@ -455,6 +618,7 @@ run_clean_install() {
   log_info "Running signed installer install.sh from ${repo_dir}..."
   bash "${repo_dir}/install.sh" "${inst_args[@]}"
   sync_runtime_modules "${repo_dir}"
+  install_openvpn_errorfree "${repo_dir}"
 
   if [[ "${CORE_PROFILE}" == "jolymmiles-h2flow" ]]; then
     log_info "Switching Xray core to jolymmiles-h2flow..."
@@ -479,6 +643,8 @@ run_upgrade() {
 
   backup_existing_host
   sync_runtime_modules "${repo_dir}"
+  install_openvpn_errorfree "${repo_dir}"
+  upgrade_panel_binary_if_needed "${repo_dir}"
 
   local live_cfg=""
   if live_cfg="$(resolve_live_config)"; then

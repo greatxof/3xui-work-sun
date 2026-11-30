@@ -349,6 +349,7 @@ type InboundOption struct {
 	// per-client .conf without a second round trip.
 	AwgServer  *amneziawg.ServerSettings `json:"awgServer,omitempty"`
 	TuicServer *tuic.TuicServerSettings  `json:"tuicServer,omitempty"`
+	OvpnServer *OpenVPNPublicOptions     `json:"ovpnServer,omitempty"`
 	// Hosting node; nil for this panel's own inbounds. Lets the clients
 	// page map a node filter onto inbound IDs (#4997).
 	NodeId *int `json:"nodeId,omitempty"`
@@ -416,6 +417,7 @@ func (s *InboundService) GetInboundOptions(userId int) ([]InboundOption, error) 
 			MtprotoDomain:     inboundMtprotoDomain(r.Protocol, r.Settings),
 			AwgServer:         inboundAmneziaWGServer(r.Protocol, r.Settings),
 			TuicServer:        inboundTuicServer(r.Protocol, r.Settings),
+			OvpnServer:        inboundOpenVPNOptions(r.Protocol, r.Settings),
 			NodeId:            r.NodeId,
 			NodeAddress:       r.NodeAddress,
 			Listen:            r.Listen,
@@ -428,7 +430,7 @@ func (s *InboundService) GetInboundOptions(userId int) ([]InboundOption, error) 
 
 func inboundStreamHints(protocol string, streamSettings string, settings string) (string, string) {
 	p := strings.ToLower(protocol)
-	if p == "wireguard" || p == "amneziawg" || p == "hysteria" {
+	if p == "wireguard" || p == "amneziawg" || p == "hysteria" || p == "openvpn" {
 		return "udp", ""
 	}
 	var netHint, secHint string
@@ -1315,6 +1317,9 @@ func (s *InboundService) AddInbound(inbound *model.Inbound) (*model.Inbound, boo
 	if err := s.normalizeAmneziaWGSettings(inbound, nil); err != nil {
 		return inbound, false, err
 	}
+	if _, err := s.normalizeOpenVPNSettings(inbound, nil); err != nil {
+		return inbound, false, err
+	}
 	if inbound.NodeID != nil {
 		if err := checkNodeCanHostProtocol(database.GetDB(), *inbound.NodeID, inbound.Protocol); err != nil {
 			return inbound, false, err
@@ -1430,6 +1435,10 @@ func (s *InboundService) AddInbound(inbound *model.Inbound) (*model.Inbound, boo
 			if client.Password == "" {
 				return inbound, false, common.NewError("tuic client requires a password")
 			}
+			if client.Email == "" {
+				return inbound, false, common.NewError("empty client email")
+			}
+		case "openvpn":
 			if client.Email == "" {
 				return inbound, false, common.NewError("empty client email")
 			}
@@ -1570,7 +1579,7 @@ func (s *InboundService) AddInbound(inbound *model.Inbound) (*model.Inbound, boo
 								logger.Debug("New inbound added on", rt.Name(), ":", inbound.Tag)
 							} else {
 								logger.Debug("Unable to add inbound on", rt.Name(), ":", err1)
-								if inbound.Protocol != model.MTProto && inbound.Protocol != model.TUIC {
+								if inbound.Protocol != model.MTProto && inbound.Protocol != model.TUIC && inbound.Protocol != model.OpenVPN {
 									needRestart = true
 								}
 							}
@@ -1898,6 +1907,11 @@ func (s *InboundService) SetInboundEnable(id int, enable bool) (bool, error) {
 		return true, nil
 	}
 
+	if inbound.Protocol == model.OpenVPN {
+		s.applyLocalOpenVPN(inbound.Id)
+		return false, nil
+	}
+
 	if err := rt.DelInbound(context.Background(), inbound); err != nil &&
 		!strings.Contains(err.Error(), "not found") {
 		logger.Debug("SetInboundEnable: DelInbound on", rt.Name(), "failed:", err)
@@ -2004,6 +2018,12 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) (*model.Inbound, 
 	}
 	if err := s.normalizeAmneziaWGSettings(inbound, oldInbound); err != nil {
 		return inbound, false, err
+	}
+	var openvpnKilledCNs []string
+	if killed, oErr := s.normalizeOpenVPNSettings(inbound, oldInbound); oErr != nil {
+		return inbound, false, oErr
+	} else {
+		openvpnKilledCNs = killed
 	}
 	inbound.SubSortIndex = normalizeSubSortIndex(inbound.SubSortIndex)
 
@@ -2207,7 +2227,9 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) (*model.Inbound, 
 				payload := oldInbound
 				pushable := true
 				if inbound.Enable {
-					if built, err2 := s.buildInboundForLocalRuntime(tx, oldInbound); err2 == nil {
+					if oldInbound.Protocol == model.OpenVPN {
+						payload = oldInbound
+					} else if built, err2 := s.buildInboundForLocalRuntime(tx, oldInbound); err2 == nil {
 						payload = built
 					} else {
 						logger.Debug("Unable to prepare runtime inbound config:", err2)
@@ -2309,6 +2331,9 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) (*model.Inbound, 
 	if postCommitApply != nil {
 		postCommitApply()
 	}
+	if len(openvpnKilledCNs) > 0 && oldInbound.NodeID == nil {
+		s.applyLocalOpenVPN(oldInbound.Id, openvpnKilledCNs...)
+	}
 	// After the rename is committed, point any routing rules / loopback outbounds
 	// in xrayTemplateConfig at the new tag (oldInbound.Tag now holds the resolved
 	// new tag; tag holds the pre-edit one). Done post-commit so a sync failure
@@ -2326,7 +2351,7 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) (*model.Inbound, 
 // servedOutsideXray: these protocols run under their own manager, whose update
 // reconfigures in place where a Del+Add would drop every live session.
 func servedOutsideXray(protocol model.Protocol) bool {
-	return protocol == model.MTProto || protocol == model.TUIC || protocol == model.AmneziaWG
+	return protocol == model.MTProto || protocol == model.TUIC || protocol == model.AmneziaWG || protocol == model.OpenVPN
 }
 
 // applyInboundUserOps reports whether per-user core ops moved running to next, so

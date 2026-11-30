@@ -22,7 +22,7 @@ def _fake_elf64():
 
 class UniversalInstallerSecurityTests(unittest.TestCase):
     def test_defaults_and_non_literal_subnets(self):
-        self.assertEqual(ui.DEFAULT_RELEASE_TAG, 'v1.1.0')
+        self.assertEqual(ui.DEFAULT_RELEASE_TAG, 'v1.2.0')
         self.assertEqual(ui.DEFAULT_AWG_SUBNET, '10.88.32.0/24')
         self.assertEqual(ui.DEFAULT_WG_SUBNET, '10.89.8.0/24')
 

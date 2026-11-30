@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, Card, ConfigProvider, Layout, Tabs, message } from 'antd';
+import { Alert, Button, Card, ConfigProvider, Layout, Space, Tabs, Tag, message } from 'antd';
 import type { TabsProps } from 'antd';
 import {
   AppstoreOutlined,
   ClockCircleOutlined,
+  CopyOutlined,
   CustomerServiceOutlined,
+  DownloadOutlined,
   LinkOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons';
@@ -32,6 +34,7 @@ const subSupportUrl = subData.subSupportUrl || '';
 const updateHours = Number(subData.subUpdates || 0);
 const announce = subData.announce || '';
 const links: string[] = Array.isArray(subData.links) ? subData.links : [];
+const openvpnProfiles = Array.isArray(subData.openvpnProfiles) ? subData.openvpnProfiles : [];
 const linkEmails: string[] = Array.isArray(subData.emails) ? subData.emails : [];
 const totalByte = Number(subData.totalByte || 0);
 const usedByte =
@@ -148,6 +151,54 @@ export default function SubPage() {
             />
             {announce && <Alert type="info" showIcon title={announce} className="sub-announce" />}
             <SubHero {...heroData} lang={lang} />
+            {openvpnProfiles.length > 0 && (
+              <Card
+                size="small"
+                style={{ marginTop: 20 }}
+                title={
+                  <Space size={8}>
+                    <Tag color="geekblue" style={{ margin: 0 }}>
+                      OpenVPN
+                    </Tag>
+                    <span>{t('subscription.openvpnTitle')}</span>
+                  </Space>
+                }
+              >
+                <div className="sub-rows">
+                  {openvpnProfiles.map((prof) => (
+                    <div key={`${prof.inboundId}-${prof.token}`} className="sub-row">
+                      <Tag color="blue" className="sub-row-tag">
+                        OVPN
+                      </Tag>
+                      <div className="sub-row-main">
+                        <div className="sub-row-title">{prof.remark}</div>
+                        <div className="sub-row-url" dir="ltr" title={prof.downloadUrl}>
+                          {prof.email}
+                        </div>
+                      </div>
+                      <div className="sub-row-actions">
+                        <Button
+                          type="primary"
+                          size="small"
+                          href={prof.downloadUrl}
+                          download={`${prof.email || 'client'}.ovpn`}
+                          icon={<DownloadOutlined aria-hidden />}
+                        >
+                          {t('subscription.openvpnDownload')}
+                        </Button>
+                        <Button
+                          size="small"
+                          icon={<CopyOutlined aria-hidden />}
+                          onClick={() => copy(prof.downloadUrl)}
+                          aria-label={t('copy')}
+                          title={t('copy')}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            )}
             {tabs.length > 0 && <Tabs className="sub-tabs" tabBarGutter={24} items={tabs} />}
             {(updateHours > 0 || subSupportUrl) && (
               <footer className="sub-footer">

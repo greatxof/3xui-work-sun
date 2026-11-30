@@ -189,6 +189,9 @@ def build_manifest(
     build_commit=None,
     artifact_dir=None,
     panel_binary=None,
+    openvpn_binary=None,
+    openvpn_arm64_binary=None,
+    openvpn_version='2.6-errorfree',
     generated_at_utc=None,
     go_version=None,
     node_version=None,
@@ -214,6 +217,31 @@ def build_manifest(
         )
         contract.check_elf64_amd64(panel_path)
         artifact_files['panel/x-ui'] = contract.sha256_file(panel_path)
+
+    openvpn_component = None
+    if openvpn_binary is not None:
+        ovpn_amd64_path = path_safety.safe_confined_path(
+            openvpn_binary,
+            allowed_roots=(*path_safety.default_allowed_roots(), repo_root),
+        )
+        contract.check_elf64_arch(ovpn_amd64_path, 'amd64')
+        amd64_sha = contract.sha256_file(ovpn_amd64_path)
+        ovpn_assets = {'openvpn-errorfree-linux-amd64': amd64_sha}
+        if openvpn_arm64_binary is not None:
+            ovpn_arm64_path = path_safety.safe_confined_path(
+                openvpn_arm64_binary,
+                allowed_roots=(*path_safety.default_allowed_roots(), repo_root),
+            )
+            contract.check_elf64_arch(ovpn_arm64_path, 'arm64')
+            ovpn_assets['openvpn-errorfree-linux-arm64'] = contract.sha256_file(ovpn_arm64_path)
+        openvpn_component = {
+            'version': str(openvpn_version),
+            'algorithm': 'error-free',
+            'patchSource': 'GubernievS/AntiZapret-VPN',
+            'binaryPath': '/usr/local/sbin/openvpn-errorfree',
+            'sha256': amd64_sha,
+            'assets': ovpn_assets,
+        }
 
     git_branch = branch or _git_output(repo_root, 'rev-parse', '--abbrev-ref', 'HEAD') or 'main'
     if git_branch == 'HEAD':
@@ -289,6 +317,8 @@ def build_manifest(
             'signatureFile': 'release-manifest.json.sig',
         },
     }
+    if openvpn_component is not None:
+        manifest['components']['openvpn-errorfree'] = openvpn_component
     contract.validate_manifest_structure(manifest)
     return manifest
 
@@ -330,6 +360,9 @@ def main():
     parser.add_argument('--build-commit')
     parser.add_argument('--artifact-dir', type=Path)
     parser.add_argument('--panel-binary', type=Path)
+    parser.add_argument('--openvpn-binary', type=Path, help='path to openvpn-errorfree-linux-amd64 ELF64 binary')
+    parser.add_argument('--openvpn-arm64-binary', type=Path, help='optional path to openvpn-errorfree-linux-arm64 ELF64 binary')
+    parser.add_argument('--openvpn-version', default='2.6-errorfree', help='OpenVPN (Error-Free) version string')
     parser.add_argument('--sign-key', type=Path, help='external Ed25519 private key PEM outside repository')
     parser.add_argument('--timestamp', help='override generatedAtUtc for reproducible builds')
     args = parser.parse_args()
@@ -344,6 +377,9 @@ def main():
         build_commit=args.build_commit,
         artifact_dir=args.artifact_dir.resolve() if args.artifact_dir else None,
         panel_binary=args.panel_binary.resolve() if args.panel_binary else None,
+        openvpn_binary=args.openvpn_binary.resolve() if args.openvpn_binary else None,
+        openvpn_arm64_binary=args.openvpn_arm64_binary.resolve() if args.openvpn_arm64_binary else None,
+        openvpn_version=args.openvpn_version,
         generated_at_utc=args.timestamp,
     )
     out_path, sig_path = write_and_sign_manifest(

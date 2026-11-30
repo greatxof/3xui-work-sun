@@ -3263,10 +3263,11 @@ type PageData struct {
 	SubJsonUrl    string
 	SubClashUrl   string
 	SubTitle      string
-	SubSupportUrl string
-	SubAnnounce   string
-	Result        []string
-	Emails        []string
+	SubSupportUrl   string
+	SubAnnounce     string
+	Result          []string
+	Emails          []string
+	OpenVPNProfiles []OpenVPNProfileItem
 }
 
 // ResolveRequest extracts scheme, host, and header information from an HTTP request.

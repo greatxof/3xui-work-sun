@@ -1,0 +1,175 @@
+name: Build Release Artifacts
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Git ref to build (defaults to current branch)
+        required: false
+        default: ''
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-openvpn-errorfree:
+    name: Build openvpn-errorfree (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: debian:trixie-slim
+    steps:
+      - name: Install Debian 13 build dependencies
+        run: |
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -qq
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl tar xz-utils gzip \
+            python3 file \
+            openvpn build-essential pkg-config \
+            libssl-dev libsystemd-dev libcap-ng-dev
+
+      - name: Download OpenVPN source and apply AntiZapret Error-Free UDP patch
+        run: |
+          set -euo pipefail
+          VERSION="$(openvpn --version | head -n 1 | awk '{print $2}' | cut -d- -f1)"
+          echo "Debian 13 OpenVPN version: ${VERSION}"
+          mkdir -p /tmp/ovpn-src "${GITHUB_WORKSPACE}/out"
+          echo "${VERSION}" > "${GITHUB_WORKSPACE}/out/openvpn-errorfree-version.txt"
+          curl -fsSL --connect-timeout 30 "https://build.openvpn.net/downloads/releases/openvpn-${VERSION}.tar.gz" -o /tmp/openvpn.tar.gz || \
+            curl -fsSL --connect-timeout 30 "https://github.com/OpenVPN/openvpn/releases/download/v${VERSION}/openvpn-${VERSION}.tar.gz" -o /tmp/openvpn.tar.gz
+          tar --strip-components=1 -xzf /tmp/openvpn.tar.gz -C /tmp/ovpn-src
+
+          curl -fsSL --connect-timeout 30 \
+            https://raw.githubusercontent.com/GubernievS/AntiZapret-VPN/main/setup/root/antizapret/patch-openvpn.sh \
+            -o /tmp/patch-openvpn.sh
+
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          patch_sh = Path('/tmp/patch-openvpn.sh').read_text(encoding='utf-8')
+          m = re.search(r"sed -i '/link_socket_write_udp\(struct link_socket \\\*sock/,\s*/\^\$/c\\\n(.*?)\n'\s+/usr/local/src/openvpn/src/openvpn/socket\.h", patch_sh, re.S)
+          if not m:
+              raise SystemExit('Failed to extract link_socket_write_udp patch from AntiZapret patch-openvpn.sh')
+
+          raw_block = m.group(1).replace('\\\n', '\n')
+          if raw_block.endswith('\\'):
+              raw_block = raw_block[:-1]
+          raw_block = raw_block.replace("""'"$PATCH_MODE"'""", '\t\t_Bool error_free = 1;')
+          if 'error_free = 1' not in raw_block or 'PATCH_MODE' in raw_block:
+              raise SystemExit('Failed to substitute Error-Free PATCH_MODE')
+
+          sock_h = Path('/tmp/ovpn-src/src/openvpn/socket.h')
+          text = sock_h.read_text(encoding='utf-8')
+          if '#include "crypto.h"' not in text:
+              text = text.replace('#include "socket_util.h"\n', '#include "socket_util.h"\n#include "crypto.h"\n', 1)
+
+          pat = re.compile(r'link_socket_write_udp\(struct link_socket \*sock.*?\n\}\n', re.S)
+          if not pat.search(text):
+              raise SystemExit('Failed to locate link_socket_write_udp in src/openvpn/socket.h')
+          text = pat.sub(raw_block + '\n', text, count=1)
+          sock_h.write_text(text, encoding='utf-8')
+          PY
+
+          grep -q 'error_free = 1' /tmp/ovpn-src/src/openvpn/socket.h
+          grep -q 'prng_bytes' /tmp/ovpn-src/src/openvpn/socket.h
+          ! grep -q 'PATCH_MODE' /tmp/ovpn-src/src/openvpn/socket.h
+
+      - name: Configure and compile openvpn-errorfree (GCC 14 flags, --disable-dco)
+        run: |
+          set -euo pipefail
+          cd /tmp/ovpn-src
+          chmod +x ./configure
+          ./configure \
+            --enable-systemd \
+            --disable-dco \
+            --enable-comp-stub \
+            --enable-small \
+            --enable-port-share \
+            --disable-static \
+            --disable-debug \
+            --disable-dns-updown-by-default \
+            --disable-lzo \
+            --disable-lz4 \
+            --disable-ofb-cfb \
+            --disable-plugins \
+            --disable-fragment \
+            --disable-unit-tests \
+            --disable-ntlm \
+            --disable-wolfssl-options-h \
+            --disable-pam-dlopen \
+            --disable-plugin-auth-pam \
+            --disable-pkcs11 \
+            --disable-selinux \
+            --disable-plugin-down-root \
+            CFLAGS="-g -O2 -Wno-error=implicit-function-declaration -Wno-error=incompatible-pointer-types -Wno-error=int-conversion"
+          make -j"$(nproc)"
+          ./src/openvpn/openvpn --version
+          if ldd ./src/openvpn/openvpn | grep -q 'libnl'; then
+            echo "ERROR: unexpected libnl linkage" >&2
+            exit 1
+          fi
+          mkdir -p "${GITHUB_WORKSPACE}/out"
+          OUT_BIN="${GITHUB_WORKSPACE}/out/openvpn-errorfree-linux-${{ matrix.arch }}"
+          cp ./src/openvpn/openvpn "$OUT_BIN"
+          strip "$OUT_BIN"
+          chmod 0755 "$OUT_BIN"
+          (cd "${GITHUB_WORKSPACE}/out" && sha256sum "openvpn-errorfree-linux-${{ matrix.arch }}" > "openvpn-errorfree-linux-${{ matrix.arch }}.sha256")
+          file "$OUT_BIN"
+
+      - name: Upload openvpn-errorfree artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: openvpn-errorfree-linux-${{ matrix.arch }}
+          path: |
+            out/openvpn-errorfree-linux-${{ matrix.arch }}
+            out/openvpn-errorfree-linux-${{ matrix.arch }}.sha256
+            out/openvpn-errorfree-version.txt
+
+  build-panel:
+    name: Build x-ui-linux-amd64
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.ref || github.ref }}
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: panel-src/go.mod
+          cache-dependency-path: panel-src/go.sum
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: panel-src/.nvmrc
+          cache: npm
+          cache-dependency-path: panel-src/frontend/package-lock.json
+
+      - name: Build panel frontend and Go binary
+        run: |
+          set -euo pipefail
+          bash scripts/build_panel.sh dist
+          sha256sum dist/x-ui-linux-amd64 | awk '{print $1 "  x-ui-linux-amd64"}' > dist/x-ui-linux-amd64.sha256
+
+      - name: Upload x-ui-linux-amd64 artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: x-ui-linux-amd64
+          path: |
+            dist/x-ui-linux-amd64
+            dist/x-ui-linux-amd64.sha256

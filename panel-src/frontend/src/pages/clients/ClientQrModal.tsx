@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
-import { Alert, Button, Collapse, Empty, Modal, Segmented, Spin, Tag, Typography } from 'antd';
-import { LockOutlined } from '@ant-design/icons';
-import { HttpUtil } from '@/utils';
+import { Alert, Button, Collapse, Empty, Modal, Segmented, Space, Spin, Tag, Typography, message } from 'antd';
+import { CopyOutlined, DownloadOutlined, LockOutlined } from '@ant-design/icons';
+import { ClipboardManager, FileManager, HttpUtil } from '@/utils';
 import type { HappLinkResult } from '@/generated/types';
 import { HappLinkResultSchema } from '@/generated/zod';
 import { isPostQuantumLink } from '@/lib/xray/inbound-link';
@@ -22,6 +22,11 @@ import {
   isAmneziaWGClient,
 } from './amneziawgConfig';
 import { buildTuicClientConfig, findTuicInbound, isTuicClient } from './tuicConfig';
+import {
+  buildOpenVPNDownloadUrl,
+  buildOpenVPNPanelExportUrl,
+  findOpenVPNInbounds,
+} from './openvpnConfig';
 import { tunnelConfigEndpoints, tunnelEndpointLabel } from './tunnelEndpoints';
 import type { HostRecord } from '@/schemas/api/host';
 
@@ -205,6 +210,80 @@ function SubscriptionQrPresentation({
   );
 }
 
+function OpenvpnQrSection({
+  inbound,
+  client,
+  downloadUrl,
+}: {
+  inbound: InboundOption;
+  client: ClientRecord;
+  downloadUrl: string;
+}) {
+  const { t } = useTranslation();
+  const [messageApi, messageContextHolder] = message.useMessage();
+  const [busy, setBusy] = useState(false);
+
+  const fetchProfileText = async () => {
+    const resp = await fetch(buildOpenVPNPanelExportUrl(inbound.id, client.email), {
+      credentials: 'same-origin',
+    });
+    if (!resp.ok) {
+      throw new Error(`HTTP ${resp.status}`);
+    }
+    return resp.text();
+  };
+
+  const handleDownload = async () => {
+    setBusy(true);
+    try {
+      const profile = await fetchProfileText();
+      FileManager.downloadTextFile(profile, `${client.email || 'client'}.ovpn`);
+    } catch {
+      messageApi.error(t('somethingWentWrong'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCopyConfig = async () => {
+    setBusy(true);
+    try {
+      const profile = await fetchProfileText();
+      const ok = await ClipboardManager.copyText(profile);
+      if (ok) messageApi.success(t('copied'));
+    } catch {
+      messageApi.error(t('somethingWentWrong'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      {messageContextHolder}
+      <Space wrap>
+        <Button
+          type="primary"
+          icon={<DownloadOutlined aria-hidden />}
+          loading={busy}
+          onClick={handleDownload}
+        >
+          {t('subscription.openvpnDownload')}
+        </Button>
+        <Button icon={<CopyOutlined aria-hidden />} loading={busy} onClick={handleCopyConfig}>
+          {t('copy')}
+        </Button>
+      </Space>
+      {downloadUrl ? (
+        <QrPanel
+          value={downloadUrl}
+          remark={`${inbound.remark || inbound.tag || 'OpenVPN'} - ${client.email}`}
+        />
+      ) : null}
+    </div>
+  );
+}
+
 const DEFAULT_SUB: SubSettings = {
   enable: false,
   happLinkEnable: false,
@@ -377,12 +456,26 @@ function ClientQrModalContent({
     }));
   }, [client, tuicInbound, subSettings.publicHost, hosts]);
 
+  const ovpnInbounds = useMemo(
+    () => findOpenVPNInbounds(client, inboundsById),
+    [client, inboundsById],
+  );
+  const ovpnConfigs = useMemo(() => {
+    if (!client) return [];
+    const multi = ovpnInbounds.length > 1;
+    return ovpnInbounds.map((ib) => ({
+      inbound: ib,
+      downloadUrl: buildOpenVPNDownloadUrl(subSettings.subURI, client.subId, ib.id, multi),
+    }));
+  }, [client, ovpnInbounds, subSettings.subURI]);
+
   const hasAnything =
     !!subLink ||
     !!subJsonLink ||
     wgConfigs.length > 0 ||
     awgConfigs.length > 0 ||
     tuicConfigs.length > 0 ||
+    ovpnConfigs.length > 0 ||
     links.length > 0;
 
   // The reset runs during render so the effect only carries the request.
@@ -526,6 +619,23 @@ function ClientQrModalContent({
         ),
       });
     });
+    ovpnConfigs.forEach(({ inbound, downloadUrl }) => {
+      const labelText = inbound.remark || inbound.tag || '';
+      out.push({
+        key: `ovpn-config-${inbound.id}`,
+        label: (
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Tag color="geekblue" style={{ margin: 0 }}>
+              {t('pages.clients.openvpnConfig')}
+            </Tag>
+            {labelText && <span style={{ opacity: 0.85, fontSize: 12 }}>{labelText}</span>}
+          </span>
+        ),
+        children: client ? (
+          <OpenvpnQrSection inbound={inbound} client={client} downloadUrl={downloadUrl} />
+        ) : null,
+      });
+    });
     return out;
   }, [
     subLink,
@@ -538,11 +648,12 @@ function ClientQrModalContent({
     wgConfigs,
     awgConfigs,
     links,
-    client?.email,
+    client,
     selectVariant,
     regenerateHappLink,
     openHappSettings,
     tuicConfigs,
+    ovpnConfigs,
     t,
   ]);
 
