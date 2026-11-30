@@ -5,7 +5,7 @@
     "panel/bin/geoip.dat": "a6271d3c96361d96156e6d3f7cf1550ef21b00d2f951deb772f464db91e89ac5",
     "panel/bin/geosite.dat": "e16ee9af893247f9c8b15c5259e5c0a6ae491b85ee351c22f1954e696ebb8997",
     "panel/bin/xray-linux-amd64": "e87bce586acdb9136aa5b1f1d9c8db9f1ea1d145b6d86368c7f6f662f9f6a66d",
-    "panel/x-ui": "fb7b3776334fce69299f90168c8c31377b69f89c7787088e6dbf561d07b3d345"
+    "panel/x-ui": "eef711ce3cdd0c376a6b1a4025f7dc10b33fbd8e6c3dd88e18619010316ff594"
   },
   "compiler": {
     "go": "go1.27.3",
@@ -42,9 +42,20 @@
       },
       "version": "1.26.3-3+deb13u11"
     },
+    "openvpn-errorfree": {
+      "algorithm": "error-free",
+      "assets": {
+        "openvpn-errorfree-linux-amd64": "75a413d2357e8da8d54afb6e3dae69221132a52776f8c859482c6bfbbf37913f",
+        "openvpn-errorfree-linux-arm64": "0a00c849d0faca562c78286a762f40bfa87c3ad16f249d106158de37fc9f7494"
+      },
+      "binaryPath": "/usr/local/sbin/openvpn-errorfree",
+      "patchSource": "GubernievS/AntiZapret-VPN",
+      "sha256": "75a413d2357e8da8d54afb6e3dae69221132a52776f8c859482c6bfbbf37913f",
+      "version": "2.6.14-errorfree"
+    },
     "x-ui": {
       "binaryPath": "panel/x-ui",
-      "sha256": "fb7b3776334fce69299f90168c8c31377b69f89c7787088e6dbf561d07b3d345",
+      "sha256": "eef711ce3cdd0c376a6b1a4025f7dc10b33fbd8e6c3dd88e18619010316ff594",
       "version": "3.11.0-work-sun"
     },
     "xray": {
@@ -115,12 +126,13 @@
       "users"
     ]
   },
-  "generatedAtUtc": "2026-11-30T13:26:53Z",
+  "generatedAtUtc": "2026-11-30T13:30:47Z",
   "git": {
     "branch": "main",
-    "buildCommit": "511d9df4648ee62aa33e33e2274814fdb0940391",
+    "buildCommit": "e0a4f9e7850cc9669525ea68062ae3f920fecced",
+    "releaseTag": "v1.2.0",
     "repository": "https://github.com/greatxof/3xui-work-sun",
-    "sourceCommit": "511d9df4648ee62aa33e33e2274814fdb0940391"
+    "sourceCommit": "e0a4f9e7850cc9669525ea68062ae3f920fecced"
   },
   "project": "3xui-work-sun",
   "releaseFiles": {
@@ -168,7 +180,7 @@
     "uninstall.sh": "c6898504d56a105aef25834b9181d7c5a23836239d4784cdc81a5c182d30fb75",
     "upgrade.sh": "7d93e66b6345b079c51dd94fca9d933e4f1a0ca629be898c14213be8df84442b"
   },
-  "releaseStatus": "CANDIDATE",
+  "releaseStatus": "RELEASED",
   "schemaVersion": 1,
   "signature": {
     "algorithm": "Ed25519",
