@@ -23,8 +23,6 @@ _STATIC_ALLOWED_ROOTS = (
     '/var/backups/3xui-pro-fork',
     '/var/backups/3xui-work-sun',
     '/root/backups',
-    '/tmp',
-    '/var/tmp',
 )
 
 
@@ -68,16 +66,10 @@ def safe_xray_binary_path(
     *,
     allowed_roots: tuple[Path | str, ...] | None = None,
 ) -> Path:
-    """Validate canonical Xray binary path confinement, non-symlink parent/entry, and filename allowlist."""
-    raw = os.fspath(path)
-    if not raw or '\x00' in raw:
-        raise ValueError(f'unsafe empty or NUL Xray binary path: {raw!r}')
-    abs_raw = os.path.abspath(raw)
-    parent_safe = safe_confined_path(os.path.dirname(abs_raw), allowed_roots=allowed_roots)
-    confined_entry = parent_safe / os.path.basename(abs_raw)
-    if confined_entry.is_symlink():
-        raise ValueError(f'refusing symlink Xray binary path: {raw!r}')
-    resolved = safe_confined_path(raw, allowed_roots=allowed_roots)
+    """Validate canonical Xray binary path confinement, non-symlink status, and filename allowlist."""
+    resolved = safe_confined_path(path, allowed_roots=allowed_roots)
     if resolved.name not in ALLOWED_XRAY_BIN_NAMES:
         raise ValueError(f'unsupported Xray binary filename: {resolved.name!r}')
+    if resolved.is_symlink():
+        raise ValueError(f'refusing symlink Xray binary path: {resolved!r}')
     return resolved
