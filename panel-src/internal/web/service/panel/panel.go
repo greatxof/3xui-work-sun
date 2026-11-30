@@ -4,11 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -19,9 +16,9 @@ import (
 
 	"github.com/mhsanaei/3x-ui/v3/internal/config"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/version"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/global"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
+	"github.com/mhsanaei/3x-ui/v3/internal/util/version"
 )
 
 // PanelService provides business logic for panel management operations.
@@ -41,10 +38,9 @@ type PanelUpdateInfo struct {
 }
 
 const (
-	panelUpdaterURL      = "https://raw.githubusercontent.com/MHSanaei/3x-ui/main/update.sh"
-	maxPanelUpdaterBytes = 2 << 20
+	panelRepoReleasesAPI = "https://api.github.com/repos/greatxof/3xui-work-sun/releases"
 	// devReleaseTag is the fixed-tag rolling pre-release the CI force-moves to the
-	// newest main commit; the dev update channel installs from it.
+	// newest main commit; the dev update channel checks it.
 	devReleaseTag = "dev-latest"
 
 	updateStatePending = "pending"
@@ -213,95 +209,10 @@ func (s *PanelService) GetUpdateStatus() *PanelUpdateStatus {
 	return &status
 }
 
-func (s *PanelService) startUpdate(useDev bool) (int64, error) {
-	runID := time.Now().UnixNano()
-	if !acquireUpdateSlot(runID) {
-		return 0, fmt.Errorf("a panel update is already in progress")
-	}
-	launched := false
-	defer func() {
-		if !launched {
-			releaseUpdateSlot()
-		}
-	}()
-
-	if runtime.GOOS != "linux" {
-		return 0, fmt.Errorf("panel web update is supported only on Linux installations")
-	}
-
-	bash, err := exec.LookPath("bash")
-	if err != nil {
-		return 0, fmt.Errorf("bash is required to run the panel updater: %w", err)
-	}
-
-	scriptPath, err := downloadPanelUpdater()
-	if err != nil {
-		return 0, err
-	}
-
-	statusFile := config.GetUpdateStatusFilePath()
-
-	mainFolder, serviceFolder := resolveUpdateFolders()
-	updateTag := ""
-	if useDev {
-		updateTag = devReleaseTag
-	}
-	updateScript := fmt.Sprintf("set -e; trap 'rm -f %s' EXIT; %s %s", shellQuote(scriptPath), shellQuote(bash), shellQuote(scriptPath))
-	runIDEnv := "XUI_UPDATE_RUN_ID=" + strconv.FormatInt(runID, 10)
-	statusFileEnv := "XUI_UPDATE_STATUS_FILE=" + statusFile
-	proxyEnv := updateProxyEnvVars()
-
-	if systemdRun, err := exec.LookPath("systemd-run"); err == nil {
-		unitName := fmt.Sprintf("x-ui-web-update-%d", time.Now().Unix())
-		args := []string{
-			"--unit", unitName,
-			"--setenv", "XUI_MAIN_FOLDER=" + mainFolder,
-			"--setenv", "XUI_SERVICE=" + serviceFolder,
-			"--setenv", "XUI_UPDATE_TAG=" + updateTag,
-			"--setenv", runIDEnv,
-			"--setenv", statusFileEnv,
-		}
-		for _, kv := range proxyEnv {
-			args = append(args, "--setenv", kv)
-		}
-		args = append(args, bash, "-lc", updateScript)
-		cmd := exec.CommandContext(context.Background(), systemdRun, args...)
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			output := strings.TrimSpace(string(out))
-			if !strings.Contains(output, "System has not been booted with systemd") &&
-				!strings.Contains(output, "Failed to connect to bus") {
-				_ = os.Remove(scriptPath)
-				return 0, fmt.Errorf("failed to start panel update job: %w: %s", err, output)
-			}
-			logger.Warning("systemd-run is unavailable, falling back to detached update process:", output)
-		} else {
-			logger.Infof("started panel update job via systemd-run unit %s", unitName)
-			launched = true
-			return runID, nil
-		}
-	}
-
-	cmd := exec.CommandContext(context.Background(), bash, "-lc", updateScript)
-	cmd.Env = append(os.Environ(),
-		"XUI_MAIN_FOLDER="+mainFolder,
-		"XUI_SERVICE="+serviceFolder,
-		"XUI_UPDATE_TAG="+updateTag,
-		runIDEnv,
-		statusFileEnv,
-	)
-	setDetachedProcess(cmd)
-	if err := cmd.Start(); err != nil {
-		_ = os.Remove(scriptPath)
-		return 0, fmt.Errorf("failed to start panel update job: %w", err)
-	}
-	if err := cmd.Process.Release(); err != nil {
-		logger.Warning("failed to release panel update process:", err)
-	}
-	logger.Infof("started panel update job with pid %d", cmd.Process.Pid)
-	recordUpdatePID(cmd.Process.Pid)
-	launched = true
-	return runID, nil
+func (s *PanelService) startUpdate(_ bool) (int64, error) {
+	// Self-update from upstream update.sh is disabled in 3xui-work-sun so web UI clicks
+	// never overwrite custom H01/AWG/h2Flow binaries or systemd units.
+	return 0, fmt.Errorf("in-panel self-update is disabled in 3xui-work-sun; update via quick-install.sh --upgrade or 3xui-work-sun CLI")
 }
 
 // updateProxyEnvVars forwards ambient proxy env vars to systemd-run's child,
@@ -372,49 +283,11 @@ func releaseUpdateSlot() {
 	updateMu.Unlock()
 }
 
-func downloadPanelUpdater() (string, error) {
-	client := (&service.SettingService{}).NewProxiedHTTPClient(15 * time.Second)
-	req, reqErr := http.NewRequestWithContext(context.Background(), http.MethodGet, panelUpdaterURL, nil)
-	if reqErr != nil {
-		return "", fmt.Errorf("download panel updater: %w", reqErr)
+func panelReleaseAPIURL(tag string) string {
+	if tag != "" {
+		return panelRepoReleasesAPI + "/tags/" + tag
 	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("download panel updater: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("download panel updater: unexpected HTTP %d", resp.StatusCode)
-	}
-
-	file, err := os.CreateTemp("", "3x-ui-update-*.sh")
-	if err != nil {
-		return "", err
-	}
-	path := file.Name()
-	ok := false
-	defer func() {
-		_ = file.Close()
-		if !ok {
-			_ = os.Remove(path)
-		}
-	}()
-
-	n, err := io.Copy(file, io.LimitReader(resp.Body, maxPanelUpdaterBytes+1))
-	if err != nil {
-		return "", fmt.Errorf("write panel updater: %w", err)
-	}
-	if n == 0 {
-		return "", fmt.Errorf("panel updater download is empty")
-	}
-	if n > maxPanelUpdaterBytes {
-		return "", fmt.Errorf("panel updater exceeds %d bytes", maxPanelUpdaterBytes)
-	}
-	if err := file.Chmod(0o700); err != nil {
-		return "", err
-	}
-	ok = true
-	return path, nil
+	return panelRepoReleasesAPI + "/latest"
 }
 
 func fetchLatestPanelVersion() (string, error) {
@@ -428,13 +301,9 @@ func fetchLatestPanelVersion() (string, error) {
 	return release.TagName, nil
 }
 
-// fetchPanelRelease fetches a release from GitHub. An empty tag resolves the
-// latest stable release; a non-empty tag (e.g. dev-latest) resolves that tag.
+// fetchPanelRelease fetches a release from the autonomous greatxof/3xui-work-sun repo.
 func fetchPanelRelease(tag string) (*service.Release, error) {
-	url := "https://api.github.com/repos/MHSanaei/3x-ui/releases/latest"
-	if tag != "" {
-		url = "https://api.github.com/repos/MHSanaei/3x-ui/releases/tags/" + tag
-	}
+	url := panelReleaseAPIURL(tag)
 	client := (&service.SettingService{}).NewProxiedHTTPClient(10 * time.Second)
 	req, reqErr := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
 	if reqErr != nil {
@@ -502,24 +371,6 @@ func commitsEqual(a, b string) bool {
 		a, b = b, a
 	}
 	return strings.HasPrefix(b, a)
-}
-
-func resolveUpdateFolders() (string, string) {
-	mainFolder := os.Getenv("XUI_MAIN_FOLDER")
-	if mainFolder == "" {
-		if exePath, err := os.Executable(); err == nil {
-			mainFolder = filepath.Dir(exePath)
-		}
-	}
-	if mainFolder == "" {
-		mainFolder = "/usr/local/x-ui"
-	}
-
-	serviceFolder := os.Getenv("XUI_SERVICE")
-	if serviceFolder == "" {
-		serviceFolder = "/etc/systemd/system"
-	}
-	return mainFolder, serviceFolder
 }
 
 func isNewerVersion(latest string, current string) bool {

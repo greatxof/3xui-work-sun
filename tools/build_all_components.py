@@ -4,19 +4,44 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import sys
 import tarfile
 import zipfile
 
-RELEASE_FILES = Path(__file__).resolve().parents[1] / 'release'
+REPO_ROOT = Path(__file__).resolve().parents[1]
+RELEASE_FILES = REPO_ROOT / 'release'
+if str(RELEASE_FILES) not in sys.path:
+    sys.path.insert(0, str(RELEASE_FILES))
+
+import path_safety  # noqa: E402
 
 
-PANEL_ARCHIVE = '0ddfa4702f595442e2962acd81addc768fdacaa4ff2672c971a0463dae744916'
-PANEL_BINARY = 'fb7b3776334fce69299f90168c8c31377b69f89c7787088e6dbf561d07b3d345'
+PANEL_URL = 'https://github.com/greatxof/3xui-work-sun/releases/download/v1.0.0/x-ui-linux-amd64'
+PANEL_BINARY = '528593fe3d117df91dd82fbd1ff5eb85676cad488e9f38f0b57b12f158b7ec6d'
+XRAY_URL = 'https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-64.zip'
 XRAY_ARCHIVE = 'b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82'
 AWG_BINARIES = {
     'awg': 'a604430b4b85e1cfb2e5a9fbd3ca0219e5cd1a0a0173243c0a4201332b522d28',
     'amneziawg-go': 'fdfee29667271d584be54459a100c53e91772ca55585d3f214d173d98ef13b59',
 }
+GEODATA_NAMES = ('geoip.dat', 'geosite.dat')
+_EXECUTABLE_COMPONENTS = frozenset({
+    'panel/x-ui',
+    'panel/bin/xray-linux-amd64',
+    'awg/awg',
+    'awg/amneziawg-go',
+})
+_CANDIDATE_RELEASE_FILES = (
+    'install_candidate.py',
+    'awg_config_candidate.py',
+    'awg_service.py',
+    'backup_candidate.py',
+    'upgrade_candidate.py',
+    'prepare_candidate.py',
+    '3xui-pro-fork.service',
+    '3xui-pro-fork-awg.service',
+    'README-CANDIDATE.md',
+)
 
 
 def sha(data):
@@ -33,6 +58,57 @@ def elf(data, name):
         raise ValueError(f'{name}: Linux amd64 ELF required')
 
 
+def _extract_tar_member(archive: tarfile.TarFile, member_name: str) -> bytes:
+    """Extract a regular file member from a tar archive or raise KeyError."""
+    extracted = archive.extractfile(member_name)
+    if extracted is None:
+        raise KeyError(member_name)
+    return extracted.read()
+
+
+def _read_panel_and_geodata(panel_path: Path, xray_zip: zipfile.ZipFile):
+    """Load verified panel ELF64 binary (raw binary or .tar.gz) and geodata assets from Xray zip."""
+    raw = panel_path.read_bytes()
+    if tarfile.is_tarfile(panel_path):
+        with tarfile.open(panel_path, 'r:gz') as archive:
+            panel = _extract_tar_member(archive, 'x-ui/x-ui')
+            verify(panel, PANEL_BINARY, 'panel binary')
+            geodata = {}
+            for gname in GEODATA_NAMES:
+                try:
+                    geodata[gname] = _extract_tar_member(archive, f'x-ui/bin/{gname}')
+                except KeyError:
+                    geodata[gname] = xray_zip.read(gname)
+            return panel, geodata['geoip.dat'], geodata['geosite.dat']
+
+    verify(raw, PANEL_BINARY, 'panel binary')
+    return raw, xray_zip.read('geoip.dat'), xray_zip.read('geosite.dat')
+
+
+def _write_candidate_archive(cand_archive: Path, out_dir: Path, components: dict) -> None:
+    """Package staged components and candidate scripts into a tarball."""
+    if cand_archive.exists():
+        raise ValueError('candidate archive must not already exist')
+    cand_archive.parent.mkdir(parents=True, exist_ok=True)
+    with tarfile.open(cand_archive, 'x:gz') as archive:
+        for name in sorted([*components, 'components-manifest.json']):
+            fpath = path_safety.safe_confined_path(out_dir / name)
+            info = archive.gettarinfo(str(fpath), arcname=name)
+            info.mode = 0o755 if name in _EXECUTABLE_COMPONENTS else 0o644
+            info.uid = info.gid = 0
+            info.uname = info.gname = ''
+            with fpath.open('rb') as stream:
+                archive.addfile(info, stream)
+        for name in _CANDIDATE_RELEASE_FILES:
+            fpath = path_safety.safe_confined_path(RELEASE_FILES / name)
+            info = archive.gettarinfo(str(fpath), arcname=name)
+            info.mode = 0o755 if name.endswith('.py') else 0o644
+            info.uid = info.gid = 0
+            info.uname = info.gname = ''
+            with fpath.open('rb') as stream:
+                archive.addfile(info, stream)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--panel', type=Path, required=True)
@@ -42,64 +118,60 @@ def main():
     p.add_argument('--candidate-archive', type=Path,
                    help='write an incomplete fresh-install candidate, not a release')
     a = p.parse_args()
-    if a.output.exists():
+
+    panel_path = path_safety.safe_confined_path(a.panel)
+    xray_path = path_safety.safe_confined_path(a.xray)
+    awg_dir = path_safety.safe_confined_path(a.awg_bin)
+    out_dir = path_safety.safe_confined_path(a.output)
+
+    if out_dir.exists():
         raise ValueError('output must not already exist')
-    verify(a.panel.read_bytes(), PANEL_ARCHIVE, 'panel archive')
-    verify(a.xray.read_bytes(), XRAY_ARCHIVE, 'Xray archive')
-    with tarfile.open(a.panel, 'r:gz') as archive:
-        paths = ('x-ui/x-ui', 'x-ui/bin/geoip.dat', 'x-ui/bin/geosite.dat')
-        panel, geoip, geosite = (archive.extractfile(path).read() for path in paths)
-    with zipfile.ZipFile(a.xray) as archive:
-        xray = archive.read('xray')
-    verify(panel, PANEL_BINARY, 'panel binary')
-    components = {'panel/x-ui': panel, 'panel/bin/xray-linux-amd64': xray,
-                  'panel/bin/geoip.dat': geoip, 'panel/bin/geosite.dat': geosite}
+    verify(xray_path.read_bytes(), XRAY_ARCHIVE, 'Xray archive')
+    with zipfile.ZipFile(xray_path) as zf:
+        xray = zf.read('xray')
+        panel, geoip, geosite = _read_panel_and_geodata(panel_path, zf)
+
+    components = {
+        'panel/x-ui': panel,
+        'panel/bin/xray-linux-amd64': xray,
+        'panel/bin/geoip.dat': geoip,
+        'panel/bin/geosite.dat': geosite,
+    }
     for name, expected in AWG_BINARIES.items():
-        data = (a.awg_bin / name).read_bytes()
+        data = path_safety.safe_confined_path(awg_dir / name).read_bytes()
         verify(data, expected, name)
         components['awg/' + name] = data
-    for name in ('panel/x-ui', 'panel/bin/xray-linux-amd64', 'awg/awg', 'awg/amneziawg-go'):
+    for name in _EXECUTABLE_COMPONENTS:
         elf(components[name], name)
-    a.output.mkdir(parents=True)
+
+    out_dir.mkdir(parents=True)
     for name, data in components.items():
-        path = a.output / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(data)
-        path.chmod(0o755 if name in ('panel/x-ui', 'panel/bin/xray-linux-amd64', 'awg/awg', 'awg/amneziawg-go') else 0o644)
-    manifest = {'status': 'STAGED_NOT_A_RELEASE', 'panel': '3.11.0', 'xray': '26.11.9',
-                'awg_runtime': '3.1.20260828', 'awg_tools': '3.1.20260812',
-                'sources': {
-                    'panel': {'url': 'https://github.com/MHSanaei/3x-ui/releases/download/v3.11.0/x-ui-linux-amd64.tar.gz', 'sha256': PANEL_ARCHIVE},
-                    'xray': {'url': 'https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-64.zip', 'sha256': XRAY_ARCHIVE},
-                    'awg_runtime': {'commit': 'b5928efb6ca19f0153958460c3d141f04abc5c2e', 'source_sha256': '10bf7458e090bf52f87df27adcd3904a60e4d17fab844d9415e46379147f1ab4'},
-                    'awg_tools': {'commit': 'ee0f0a9aa34ff0a0da4b3433b9512781cfe02843', 'source_sha256': '22438f231d39ea27e4bdc69707ec3103357f3cecc9ad3eecba18a61e5b39c9b9'}},
-                'awg_provenance': 'prebuilt reproducible baseline; verify build separately',
-                'files': {name: sha(data) for name, data in components.items()}}
-    (a.output / 'components-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+        target = path_safety.safe_confined_path(out_dir / name)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+        target.chmod(0o755 if name in _EXECUTABLE_COMPONENTS else 0o644)
+
+    manifest = {
+        'status': 'STAGED_NOT_A_RELEASE',
+        'panel': '3.11.0-work-sun',
+        'xray': '26.11.9',
+        'awg_runtime': '3.1.20260828',
+        'awg_tools': '3.1.20260812',
+        'sources': {
+            'panel': {'url': PANEL_URL, 'sha256': PANEL_BINARY},
+            'xray': {'url': XRAY_URL, 'sha256': XRAY_ARCHIVE},
+            'awg_runtime': {'commit': 'b5928efb6ca19f0153958460c3d141f04abc5c2e', 'source_sha256': '10bf7458e090bf52f87df27adcd3904a60e4d17fab844d9415e46379147f1ab4'},
+            'awg_tools': {'commit': 'ee0f0a9aa34ff0a0da4b3433b9512781cfe02843', 'source_sha256': '22438f231d39ea27e4bdc69707ec3103357f3cecc9ad3eecba18a61e5b39c9b9'},
+        },
+        'awg_provenance': 'prebuilt reproducible baseline; verify build separately',
+        'files': {name: sha(data) for name, data in components.items()},
+    }
+    manifest_out = path_safety.safe_confined_path(out_dir / 'components-manifest.json')
+    manifest_out.write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
+
     if a.candidate_archive:
-        if a.candidate_archive.exists():
-            raise ValueError('candidate archive must not already exist')
-        a.candidate_archive.parent.mkdir(parents=True, exist_ok=True)
-        with tarfile.open(a.candidate_archive, 'x:gz') as archive:
-            for name in sorted([*components, 'components-manifest.json']):
-                path = a.output / name
-                info = archive.gettarinfo(str(path), arcname=name)
-                info.mode = 0o755 if name in ('panel/x-ui', 'panel/bin/xray-linux-amd64', 'awg/awg', 'awg/amneziawg-go') else 0o644
-                info.uid = info.gid = 0
-                info.uname = info.gname = ''
-                with path.open('rb') as stream:
-                    archive.addfile(info, stream)
-            for name in ('install_candidate.py', 'awg_config_candidate.py', 'awg_service.py',
-                         'backup_candidate.py', 'upgrade_candidate.py', 'prepare_candidate.py',
-                         '3xui-pro-fork.service', '3xui-pro-fork-awg.service', 'README-CANDIDATE.md'):
-                path = RELEASE_FILES / name
-                info = archive.gettarinfo(str(path), arcname=name)
-                info.mode = 0o755 if name.endswith('.py') else 0o644
-                info.uid = info.gid = 0
-                info.uname = info.gname = ''
-                with path.open('rb') as stream:
-                    archive.addfile(info, stream)
-    print(json.dumps({'status': manifest['status'], 'output': str(a.output), 'files': len(components)}))
+        _write_candidate_archive(path_safety.safe_confined_path(a.candidate_archive), out_dir, components)
+    print(json.dumps({'status': manifest['status'], 'output': str(out_dir), 'files': len(components)}))
 
 
 if __name__ == '__main__':
