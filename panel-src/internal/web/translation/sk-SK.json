@@ -292,7 +292,12 @@
       "importKeepHostSettings": "Ponechať nastavenia tohto servera",
       "importKeepHostSettingsDesc": "Ponechajú sa adresy počúvania, porty, základná cesta, certifikáty a identita tohto servera namiesto nastavení z nahraného súboru.",
       "logLines": "Počet riadkov",
-      "timeRange": "Časový rozsah"
+      "timeRange": "Časový rozsah",
+      "xrayForkRepo": "Xray Fork Repository",
+      "xrayCurrentVersion": "Current Xray",
+      "xrayLatestVersion": "Latest Xray",
+      "xrayUpdateNow": "Update Xray",
+      "xrayUpToDate": "Xray is up to date"
     },
     "inbounds": {
       "totalDownUp": "Celkom odoslané/prijaté",

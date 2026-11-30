@@ -171,7 +171,7 @@ export default function PanelUpdateModal({
               <Tag color="green">{info.currentCommit || '?'}</Tag>
             ) : (
               <Tag color="green">
-                {formatPanelVersion(window.X_UI_CUR_VER || info.currentVersion) || '?'}
+                {formatPanelVersion(info.currentVersion || window.X_UI_CUR_VER) || '?'}
               </Tag>
             )}
           </div>

@@ -126,13 +126,12 @@
       "users"
     ]
   },
-  "generatedAtUtc": "2026-11-30T13:40:33Z",
+  "generatedAtUtc": "2026-11-30T14:23:47Z",
   "git": {
     "branch": "main",
-    "buildCommit": "c105e0739b7d303b5bc0df05b045124798054d33",
-    "releaseTag": "v1.2.0",
+    "buildCommit": "838079ff461687b23d493a2604795a8ffb35c947",
     "repository": "https://github.com/greatxof/3xui-work-sun",
-    "sourceCommit": "c105e0739b7d303b5bc0df05b045124798054d33"
+    "sourceCommit": "838079ff461687b23d493a2604795a8ffb35c947"
   },
   "project": "3xui-work-sun",
   "releaseFiles": {
@@ -141,7 +140,7 @@
     "configs/systemd/3xui-work-sun.service": "9c06f65adfbe55a45f65c4bcad002bb0c1a76ad2999c7fef70fa40da1e9cd8ba",
     "configs/systemd/x-ui-openvpn@.service": "2bcd2f281affdb7db64d1c0badc1795411067b46aed55ec9967e5560432049b5",
     "install.sh": "b2c8d38b221fc1e03a0ac45063c91e114aaafc993faee768f61a8acbeb151729",
-    "quick-install.sh": "5b75e1dc02f5f5b8db694971c0e6f3a2bb29117563595d4cfb44692ec34c57be",
+    "quick-install.sh": "ba18cd9a004f376ea7e5cc7b8349e7ceb656ea533c0e581b0db5a9c790322755",
     "release/3xui-pro-fork-awg.service": "42cd710c66589711a7464e251beb57dba3e495ba78b1aca50e8154638a8bdcd4",
     "release/3xui-pro-fork.service": "4dab75591a00295e56b10f2a96a65e585bbe78216c332123e96aad1cd4f5bea1",
     "release/awg_config_candidate.py": "db1c55707a0fcf1b3557a8a91ffab4dc9d4f900c1f6d4d63371320a733a06a7b",
@@ -166,21 +165,22 @@
     "release/preview_wireguard.py": "ab9482ea780dbdcd892abe45c506fd1f37bd5c0d512e6909825ace56c8c87b96",
     "release/recovery_journal.py": "2fe1cf665a29b1c960e03ae384004156f3d26104e63924d40b255e30bdc15a46",
     "release/release_contract.py": "c73b5d4e20c38aee11b060d2f5699c07bff49f8686b8bea7bd6049c0b47dd9d4",
-    "release/safe_updater.py": "227b2a14d8268c8981102359ff07d9b80361863af3afec3bf4f685bdca5fe752",
-    "release/universal_installer.py": "65d1e49091b4a4cd8e4eb4937c3b1625cf49edced7fedbdad82b00630df0347b",
+    "release/safe_updater.py": "6db8fce7181ab73088f5b327ac3c30f0dac146b4c8e6d096f380e2d19f37d7a8",
+    "release/universal_installer.py": "12154ea23e986f164b05a65971729012eef9d737b35ce83f94b9f142be947c92",
     "release/upgrade_candidate.py": "ca94f08eef511cc53c11ba67145db86f89adc96c63775fc94fede7b0dcff6a8a",
     "release/veth_guard.py": "f3307432829b3aa1a35ee4cfeae715a1a35d4fe7fbe22b1ee7db6e14360e8bc3",
-    "release/work_sun_cli.py": "ba4eeed2972a60dd5bdb5a3ee3ea193d391e64c04b093c1ef3cdb298af81e98e",
-    "release/xray_core_manager.py": "8ac48409e1b9acbb916fc75d087e086a5926df45eaa3656e4801a0211ef56d36",
+    "release/work_sun_cli.py": "5142081c37f9d0179e31a8c096e29bba6e8b2b0cbd9c5bc42703b7224b6d2a6c",
+    "release/xray_core_manager.py": "86d718b81e8912528292a4c6376875d30c642d5e22e51a2cafe2113d2dc9d0c3",
     "release/xray_preflight.py": "ba67a30b3c39e25a873ddb40e90572122b869fa5aa9d2acdb89854334d0d62f7",
     "scripts/generate_release_manifest.py": "a24c19a683e51ad58db07414917a04c2ebd0ced061f223d498a9abbdc526e44c",
+    "scripts/generate_release_notes.py": "fd6de84da469122a90eb42f0933a979fe25476ef9f54b8ce6ec97bf3552896db",
     "scripts/mtu_pqtls_matrix.py": "fbcca9cc4df83dc7db2893c7c2cf70f3c0d50491e8e8335fbd516ef79cdc2122",
     "scripts/secret_scan.py": "004c19a5dd706993a1456eed2cd2fd267caea4fbc6751d48ddcff4e42812e94c",
     "scripts/verify_release_consistency.py": "041eccf5c627ce5d55c9faa49b732383b7fe2458af1d0129cc28398300c4ac77",
     "uninstall.sh": "c6898504d56a105aef25834b9181d7c5a23836239d4784cdc81a5c182d30fb75",
     "upgrade.sh": "7d93e66b6345b079c51dd94fca9d933e4f1a0ca629be898c14213be8df84442b"
   },
-  "releaseStatus": "RELEASED",
+  "releaseStatus": "CANDIDATE",
   "schemaVersion": 1,
   "signature": {
     "algorithm": "Ed25519",

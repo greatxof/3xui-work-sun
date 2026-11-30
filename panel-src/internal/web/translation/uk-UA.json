@@ -292,7 +292,12 @@
       "importKeepHostSettings": "Зберегти налаштування цієї машини",
       "importKeepHostSettingsDesc": "Залишає адреси та порти цієї панелі, базовий шлях, сертифікати та посвідчення для вузлів замість тих, що у завантаженому файлі.",
       "logLines": "Кількість рядків",
-      "timeRange": "Часовий діапазон"
+      "timeRange": "Часовий діапазон",
+      "xrayForkRepo": "Xray Fork Repository",
+      "xrayCurrentVersion": "Current Xray",
+      "xrayLatestVersion": "Latest Xray",
+      "xrayUpdateNow": "Update Xray",
+      "xrayUpToDate": "Xray is up to date"
     },
     "inbounds": {
       "totalDownUp": "Всього надісланих/отриманих",

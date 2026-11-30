@@ -14,11 +14,21 @@ interface BusyEvent {
   tip?: string;
 }
 
+export interface XrayUpdateInfo {
+  repo: string;
+  currentVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  versions: string[];
+}
+
 interface VersionModalProps {
   open: boolean;
   status: Status;
+  xrayUpdateInfo?: XrayUpdateInfo;
   onClose: () => void;
   onBusy: (e: BusyEvent) => void;
+  onUpdated?: () => void;
 }
 
 const GEOFILES = [
@@ -30,15 +40,33 @@ const GEOFILES = [
   'geoip_RU.dat',
 ];
 
-export default function VersionModal({ open, status, onClose, onBusy }: VersionModalProps) {
+function normalizeXrayTag(v?: string): string {
+  return (v || '').trim().replace(/^[vV]/, '');
+}
+
+export default function VersionModal({
+  open,
+  status,
+  xrayUpdateInfo,
+  onClose,
+  onBusy,
+  onUpdated,
+}: VersionModalProps) {
   const { t } = useTranslation();
   const [modal, modalContextHolder] = Modal.useModal();
   const [activeKey, setActiveKey] = useState<string | string[]>('1');
-  const [versions, setVersions] = useState<string[]>([]);
+  const [versions, setVersions] = useState<string[]>(xrayUpdateInfo?.versions || []);
+  const [fetchedInfo, setFetchedInfo] = useState<XrayUpdateInfo | null>(xrayUpdateInfo ?? null);
   const [loading, setLoading] = useState(false);
 
   const fetchVersions = useCallback(async () => {
     try {
+      const infoMsg = await HttpUtil.get<XrayUpdateInfo>('/panel/api/server/getXrayUpdateInfo');
+      if (infoMsg?.success && infoMsg.obj) {
+        setFetchedInfo(infoMsg.obj);
+        setVersions(infoMsg.obj.versions || []);
+        return;
+      }
       const msg = await HttpUtil.get<string[]>('/panel/api/server/getXrayVersion');
       if (msg?.success) setVersions(msg.obj || []);
     } finally {
@@ -67,6 +95,7 @@ export default function VersionModal({ open, status, onClose, onBusy }: VersionM
         onBusy({ busy: true, tip: t('pages.index.dontRefresh') });
         try {
           await HttpUtil.post(`/panel/api/server/installXray/${version}`);
+          onUpdated?.();
         } finally {
           onBusy({ busy: false });
         }
@@ -99,6 +128,8 @@ export default function VersionModal({ open, status, onClose, onBusy }: VersionM
   }
 
   const activeKeyStr = Array.isArray(activeKey) ? activeKey[0] : activeKey;
+  const effectiveInfo = fetchedInfo || xrayUpdateInfo || null;
+  const currentNorm = normalizeXrayTag(effectiveInfo?.currentVersion || status?.xray?.version);
 
   return (
     <Modal open={open} title={t('pages.index.xrayUpdates')} footer={null} onCancel={onClose}>
@@ -120,12 +151,46 @@ export default function VersionModal({ open, status, onClose, onBusy }: VersionM
                     title={t('pages.index.xraySwitchClickDesk')}
                     showIcon
                   />
+                  {effectiveInfo && (
+                    <div className="version-fork-summary">
+                      <div className="version-fork-meta">
+                        <span>
+                          {t('pages.index.xrayForkRepo')}: <Tag>{effectiveInfo.repo}</Tag>
+                        </span>
+                        <span>
+                          {t('pages.index.xrayCurrentVersion')}:{' '}
+                          <Tag color="blue">{effectiveInfo.currentVersion || `v${status?.xray?.version}`}</Tag>
+                        </span>
+                        {effectiveInfo.latestVersion && (
+                          <span>
+                            {t('pages.index.xrayLatestVersion')}:{' '}
+                            <Tag color={effectiveInfo.updateAvailable ? 'orange' : 'green'}>
+                              {effectiveInfo.latestVersion}
+                            </Tag>
+                          </span>
+                        )}
+                      </div>
+                      {effectiveInfo.updateAvailable && effectiveInfo.latestVersion ? (
+                        <Button
+                          type="primary"
+                          size="small"
+                          onClick={() => switchXrayVersion(effectiveInfo.latestVersion)}
+                        >
+                          {t('pages.index.xrayUpdateNow')}
+                        </Button>
+                      ) : (
+                        effectiveInfo.latestVersion && (
+                          <Tag color="success">{t('pages.index.xrayUpToDate')}</Tag>
+                        )
+                      )}
+                    </div>
+                  )}
                   <div className="version-list">
                     {versions.map((version, index) => (
                       <div key={version} className="version-list-item">
                         <Tag color={index % 2 === 0 ? 'purple' : 'green'}>{version}</Tag>
                         <Radio
-                          checked={version === `v${status?.xray?.version}`}
+                          checked={!!currentNorm && normalizeXrayTag(version) === currentNorm}
                           onClick={() => switchXrayVersion(version)}
                         />
                       </div>

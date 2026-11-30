@@ -86,6 +86,7 @@ interface StatusInput extends Pick<ParsedStatusInput, 'resourceScope' | 'unavail
   appStats?: AppStats;
   xray?: Partial<XrayInfo>;
   amneziawg?: Partial<AmneziaWGInfo>;
+  panelVersion?: string;
 }
 
 export class Status {
@@ -114,6 +115,7 @@ export class Status {
   appStats: AppStats = { threads: 0, mem: 0, uptime: 0 };
   xray: XrayInfo = { state: 'stop', errorMsg: '', version: '', color: '' };
   amneziawg: AmneziaWGInfo = { configured: false, running: false };
+  panelVersion = '';
 
   constructor(data?: StatusInput | null) {
     if (data == null) return;
@@ -139,5 +141,6 @@ export class Status {
     this.xray = { ...this.xray, ...(data.xray || {}) };
     this.xray.color = XRAY_STATE_COLORS[this.xray.state] ?? 'gray';
     this.amneziawg = { ...this.amneziawg, ...(data.amneziawg || {}) };
+    this.panelVersion = data.panelVersion ?? '';
   }
 }

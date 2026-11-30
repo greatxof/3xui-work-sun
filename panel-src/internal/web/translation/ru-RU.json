@@ -292,7 +292,12 @@
       "importKeepHostSettings": "Сохранить настройки этой машины",
       "importKeepHostSettingsDesc": "Оставляет адреса и порты этой панели, базовый путь, сертификаты и удостоверение для узлов вместо тех, что в загруженном файле.",
       "logLines": "Количество строк",
-      "timeRange": "Временной диапазон"
+      "timeRange": "Временной диапазон",
+      "xrayForkRepo": "Репозиторий форка Xray",
+      "xrayCurrentVersion": "Текущий Xray",
+      "xrayLatestVersion": "Последний Xray",
+      "xrayUpdateNow": "Обновить Xray",
+      "xrayUpToDate": "Xray актуален"
     },
     "inbounds": {
       "totalDownUp": "Отправлено/получено",

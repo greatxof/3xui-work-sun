@@ -26,6 +26,8 @@ interface OverviewActionBarProps {
   panelVersion: string;
   latestVersion: string;
   updateAvailable: boolean;
+  xrayUpdateAvailable?: boolean;
+  xrayLatestVersion?: string;
   onStopXray: () => void;
   onRestartXray: () => void;
   onOpenLogs: () => void;
@@ -60,6 +62,8 @@ export default function OverviewActionBar({
   panelVersion,
   latestVersion,
   updateAvailable,
+  xrayUpdateAvailable,
+  xrayLatestVersion,
   onStopXray,
   onRestartXray,
   onOpenLogs,
@@ -154,9 +158,17 @@ export default function OverviewActionBar({
       <span className="ov-state-dot" style={{ color: status.xray.color }} />
       <span>{`${t('pages.index.xrayStatus')} · ${stateText}`}</span>
       {hasVersion && (
-        <Tooltip title={t('pages.index.xraySwitch')}>
+        <Tooltip
+          title={
+            xrayUpdateAvailable && xrayLatestVersion
+              ? `${t('pages.index.xraySwitch')} · ${t('update')} ${xrayLatestVersion}`
+              : t('pages.index.xraySwitch')
+          }
+        >
           <button type="button" className="ov-state-version" onClick={onOpenVersionSwitch}>
-            {`v${status.xray.version}`}
+            {xrayUpdateAvailable && xrayLatestVersion
+              ? `v${status.xray.version} → ${xrayLatestVersion}`
+              : `v${status.xray.version}`}
           </button>
         </Tooltip>
       )}

@@ -14,8 +14,10 @@ import (
 	"testing"
 )
 
-//go:embed version
-var version string
+// Version is the panel release version injected at build time via:
+// -ldflags "-s -w -X github.com/mhsanaei/3x-ui/v3/internal/config.Version=<tag>"
+// Defaults to "dev" for unlabelled local builds.
+var Version = "dev"
 
 //go:embed name
 var name string
@@ -41,12 +43,16 @@ const (
 	Error   LogLevel = "error"
 )
 
-// GetBaseVersion returns the raw embedded release version of the 3x-ui panel
-// (e.g. "3.4.0"). This is the panel's own version, not the Xray version. For the
-// version a panel advertises/displays (which adds a "dev+<sha>" label on dev
+// GetBaseVersion returns the release version injected at build time via Version
+// (e.g. "v1.2.0" or "dev"). This is the panel's own version, not the Xray version.
+// For the version a panel advertises/displays (which adds a "dev+<sha>" label on dev
 // builds), use GetPanelVersion.
 func GetBaseVersion() string {
-	return strings.TrimSpace(version)
+	v := strings.TrimSpace(Version)
+	if v == "" {
+		return "dev"
+	}
+	return v
 }
 
 // GetName returns the name of the 3x-ui application.

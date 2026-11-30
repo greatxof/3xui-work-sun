@@ -28,10 +28,13 @@ import {
   TelegramFilled,
 } from '@ant-design/icons';
 
+import { useQueryClient } from '@tanstack/react-query';
 import { HttpUtil } from '@/utils';
 import { formatPanelVersion } from '@/lib/panel-version';
 import { pauseAnimationsUntilLeave, useTheme } from '@/hooks/useTheme';
 import { useAllSettings } from '@/api/queries/useAllSettings';
+import { keys } from '@/api/queryKeys';
+import type { Status } from '@/models/status';
 import { useCommandPalette } from '@/components/command-palette/useCommandPalette';
 import { PANEL_ROUTES } from '@/routes/panelRoutes';
 import './AppSidebar.css';
@@ -129,11 +132,17 @@ function saveSidebarPinned(pinned: boolean) {
   } catch {}
 }
 
-export default function AppSidebar() {
+export interface AppSidebarProps {
+  panelVersion?: string;
+}
+
+export default function AppSidebar({ panelVersion: panelVersionProp }: AppSidebarProps = {}) {
   const { t } = useTranslation();
   const { isDark, isUltra, toggleTheme, toggleUltra } = useTheme();
   const { open: openCommandPalette } = useCommandPalette();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const cachedStatus = queryClient.getQueryData<Status>(keys.server.status());
   const { pathname, hash } = useLocation();
   const { allSetting } = useAllSettings();
   const showSubFormats = !!(allSetting.subJsonEnable || allSetting.subClashEnable);
@@ -169,7 +178,7 @@ export default function AppSidebar() {
   }, [updateHovered]);
 
   const currentTheme: 'light' | 'dark' = isDark ? 'dark' : 'light';
-  const panelVersion = window.X_UI_CUR_VER || '';
+  const panelVersion = panelVersionProp || cachedStatus?.panelVersion || window.X_UI_CUR_VER || '';
 
   const tabs = useMemo<{ key: string; icon: ComponentType; title: string }[]>(
     () => [

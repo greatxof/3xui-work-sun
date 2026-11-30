@@ -30,6 +30,7 @@ import ConnectionsCard from './ConnectionsCard';
 import SystemStrip from './SystemStrip';
 import { mean, peak, useOverviewHistory } from './useOverviewHistory';
 import type { PanelUpdateInfo } from './PanelUpdateModal';
+import type { XrayUpdateInfo } from './VersionModal';
 const JsonEditor = lazy(() => import('@/components/form/JsonEditor'));
 const PanelUpdateModal = lazy(() => import('./PanelUpdateModal'));
 const LogModal = lazy(() => import('./LogModal'));
@@ -58,6 +59,13 @@ export default function IndexPage() {
     latestVersion: '',
     updateAvailable: false,
   });
+  const [xrayUpdateInfo, setXrayUpdateInfo] = useState<XrayUpdateInfo>({
+    repo: '',
+    currentVersion: '',
+    latestVersion: '',
+    updateAvailable: false,
+    versions: [],
+  });
 
   const basePath = window.X_UI_BASE_PATH || '';
 
@@ -77,6 +85,15 @@ export default function IndexPage() {
 
   const history = useOverviewHistory(status, fetched && !fetchError);
 
+  const refreshUpdateMeta = useCallback(async () => {
+    const [panelMsg, xrayMsg] = await Promise.all([
+      HttpUtil.get<PanelUpdateInfo>('/panel/api/server/getPanelUpdateInfo'),
+      HttpUtil.get<XrayUpdateInfo>('/panel/api/server/getXrayUpdateInfo'),
+    ]);
+    if (panelMsg?.success && panelMsg.obj) setPanelUpdateInfo(panelMsg.obj);
+    if (xrayMsg?.success && xrayMsg.obj) setXrayUpdateInfo(xrayMsg.obj);
+  }, []);
+
   useEffect(() => {
     HttpUtil.post<{ accessLogEnable?: boolean; devChannelEnable?: boolean }>(
       '/panel/api/setting/defaultSettings',
@@ -86,14 +103,12 @@ export default function IndexPage() {
         setDevChannelEnable(!!msg.obj.devChannelEnable);
       }
     });
-    HttpUtil.get<PanelUpdateInfo>('/panel/api/server/getPanelUpdateInfo').then((msg) => {
-      if (msg?.success && msg.obj) setPanelUpdateInfo(msg.obj);
-    });
-  }, []);
+    void refreshUpdateMeta();
+  }, [refreshUpdateMeta]);
 
   const displayVersion = useMemo(
-    () => window.X_UI_CUR_VER || panelUpdateInfo.currentVersion || '?',
-    [panelUpdateInfo.currentVersion],
+    () => status?.panelVersion || window.X_UI_CUR_VER || panelUpdateInfo.currentVersion || '?',
+    [status?.panelVersion, panelUpdateInfo.currentVersion],
   );
 
   const setBusy = useCallback(({ busy, tip }: { busy: boolean; tip?: string }) => {
@@ -168,7 +183,7 @@ export default function IndexPage() {
     <ConfigProvider theme={antdThemeConfig}>
       {messageContextHolder}
       <Layout className={pageClass}>
-        <AppSidebar />
+        <AppSidebar panelVersion={displayVersion} />
 
         <Layout className="content-shell">
           <Layout.Content className="content-area">
@@ -200,6 +215,8 @@ export default function IndexPage() {
                     panelVersion={displayVersion}
                     latestVersion={panelUpdateInfo.latestVersion}
                     updateAvailable={panelUpdateInfo.updateAvailable}
+                    xrayUpdateAvailable={xrayUpdateInfo.updateAvailable}
+                    xrayLatestVersion={xrayUpdateInfo.latestVersion}
                     onStopXray={stopXray}
                     onRestartXray={restartXray}
                     onOpenLogs={() => setLogsOpen(true)}
@@ -344,8 +361,13 @@ export default function IndexPage() {
           <VersionModal
             open={versionOpen}
             status={status}
+            xrayUpdateInfo={xrayUpdateInfo.repo ? xrayUpdateInfo : undefined}
             onClose={() => setVersionOpen(false)}
             onBusy={setBusy}
+            onUpdated={() => {
+              void refresh();
+              void refreshUpdateMeta();
+            }}
           />
         </LazyMount>
 

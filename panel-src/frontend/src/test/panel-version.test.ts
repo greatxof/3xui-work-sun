@@ -50,9 +50,11 @@ describe('formatPanelVersion', () => {
     expect(formatPanelVersion('V3.4.0')).toBe('v3.4.0');
   });
 
-  it('shows dev builds verbatim without a v prefix', () => {
+  it('shows dev and git describe tags without mangling', () => {
     expect(formatPanelVersion('dev+1a2b3c4d')).toBe('dev+1a2b3c4d');
     expect(formatPanelVersion('dev')).toBe('dev');
+    expect(formatPanelVersion('v1.2.0-3-gabcdef0')).toBe('v1.2.0-3-gabcdef0');
+    expect(formatPanelVersion('v1.2.0')).toBe('v1.2.0');
   });
 
   it('returns empty for blank input and leaves unknown markers untouched', () => {

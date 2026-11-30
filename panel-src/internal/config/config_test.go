@@ -6,12 +6,32 @@ import (
 )
 
 func TestGetPanelVersion(t *testing.T) {
-	orig := buildCommit
-	t.Cleanup(func() { buildCommit = orig })
+	origCommit := buildCommit
+	origVersion := Version
+	t.Cleanup(func() {
+		buildCommit = origCommit
+		Version = origVersion
+	})
 
 	buildCommit = ""
-	if got := GetPanelVersion(); got != GetBaseVersion() {
-		t.Fatalf("stable build: GetPanelVersion = %q, want %q", got, GetBaseVersion())
+	Version = "dev"
+	if got := GetPanelVersion(); got != "dev" {
+		t.Fatalf("default build: GetPanelVersion = %q, want %q", got, "dev")
+	}
+
+	Version = "   "
+	if got := GetBaseVersion(); got != "dev" {
+		t.Fatalf("blank Version: GetBaseVersion = %q, want %q", got, "dev")
+	}
+
+	Version = "v1.2.0"
+	if got := GetPanelVersion(); got != "v1.2.0" {
+		t.Fatalf("tagged build: GetPanelVersion = %q, want %q", got, "v1.2.0")
+	}
+
+	Version = "v1.2.0-3-gabcdef0"
+	if got := GetPanelVersion(); got != "v1.2.0-3-gabcdef0" {
+		t.Fatalf("described build: GetPanelVersion = %q, want %q", got, "v1.2.0-3-gabcdef0")
 	}
 
 	buildCommit = "1d1128cf"

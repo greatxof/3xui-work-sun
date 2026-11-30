@@ -25,6 +25,8 @@ WITH_H2FLOW=0
 REALITY_MODE="auto"
 H2FLOW_PORT="${DEFAULT_H2FLOW_PORT}"
 BRANCH="main"
+TARGET_VERSION="${XUI_VERSION:-latest}"
+RESOLVED_RELEASE_TAG=""
 DRY_RUN=0
 
 DOMAIN=""
@@ -51,6 +53,7 @@ Usage:
 
 Core modes:
   --upgrade                        Upgrade modules/CLI (and optionally Xray core) in-place over an existing host
+  --version <tag|latest>           Target release tag to install/upgrade/rollback (default: XUI_VERSION or latest)
   --core <upstream|jolymmiles-h2flow>
                                    Select Xray core profile (default: upstream; use jolymmiles-h2flow for h2Flow/h2mux)
   --with-h2flow-inbound            Provision xhttp-reality-encryption-xtls-h2Flow inbound after install/upgrade
@@ -79,6 +82,7 @@ Diagnostics:
   -h, --help                       Show this help message and exit
 
 Optional environment variables:
+  XUI_VERSION                      Target release tag or "latest" (overridden by --version)
   GH_TOKEN / GITHUB_TOKEN          Not required (public repository). Optional only to raise GitHub API rate limits.
 EOF
 }
@@ -108,6 +112,19 @@ validate_branch_ref() {
   fi
 }
 
+validate_version_tag() {
+  local ver="$1"
+  if [[ "${ver}" == "latest" ]]; then
+    return 0
+  fi
+  if [[ -z "${ver}" || "${ver}" == -* || "${ver}" == *".."* ]]; then
+    die "Invalid --version tag: ${ver}"
+  fi
+  if [[ ! "${ver}" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]]; then
+    die "Unsupported characters in --version: ${ver}"
+  fi
+}
+
 validate_port() {
   local p="$1"
   if [[ ! "${p}" =~ ^[0-9]+$ ]] || (( p < 1 || p > 65535 )); then
@@ -121,6 +138,12 @@ parse_args() {
       --upgrade)
         MODE="upgrade"
         shift
+        ;;
+      --version)
+        (( $# >= 2 )) || die "--version requires a release tag or latest"
+        validate_version_tag "$2"
+        TARGET_VERSION="$2"
+        shift 2
         ;;
       --core)
         (( $# >= 2 )) || die "--core requires an argument"
@@ -342,12 +365,12 @@ sync_runtime_modules() {
   ln -sfn "${OPT_WORK_SUN}/bin/3xui-work-sun" "${WRAPPER_BIN}"
 }
 
-verify_repo_manifest_signature() {
+verify_manifest_files() {
   local src_repo="$1"
-  local mf="${src_repo}/release-manifest.json"
-  local sig="${src_repo}/release-manifest.json.sig"
+  local mf="$2"
+  local sig="$3"
   local pub="${src_repo}/configs/release/release-signing-pub.pem"
-  [[ -f "${mf}" && -f "${sig}" && -f "${pub}" ]] || die "Missing signed release manifest or public key in ${src_repo}"
+  [[ -f "${mf}" && -f "${sig}" && -f "${pub}" ]] || die "Missing signed release manifest or public key"
   PYTHONPATH="${src_repo}/release" python3 - "${mf}" "${sig}" "${pub}" <<'PY'
 import json, pathlib, sys
 import release_contract as contract
@@ -358,30 +381,95 @@ contract.validate_manifest_structure(json.loads(raw.decode('utf-8')))
 PY
 }
 
+resolve_release_tag() {
+  local src_repo="$1"
+  validate_version_tag "${TARGET_VERSION}"
+  if [[ "${TARGET_VERSION}" != "latest" ]]; then
+    RESOLVED_RELEASE_TAG="${TARGET_VERSION}"
+    return 0
+  fi
+
+  local api_url="https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/releases/latest"
+  local rel_json="${WORKDIR}/latest-release.json"
+  if curl --proto '=https' --tlsv1.2 -fsSL -H "Accept: application/vnd.github+json" "${api_url}" -o "${rel_json}" 2>/dev/null; then
+    local parsed_tag
+    parsed_tag="$(python3 - "${rel_json}" <<'PY' 2>/dev/null || true
+import json, pathlib, sys
+data = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))
+tag = str(data.get('tag_name') or '').strip()
+if tag:
+    print(tag)
+PY
+)"
+    if [[ -n "${parsed_tag}" ]]; then
+      validate_version_tag "${parsed_tag}"
+      RESOLVED_RELEASE_TAG="${parsed_tag}"
+      return 0
+    fi
+  fi
+
+  RESOLVED_RELEASE_TAG="$(python3 - "${src_repo}/release-manifest.json" <<'PY' 2>/dev/null || echo v1.2.0
+import json, pathlib, sys
+m = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))
+print((m.get('git') or {}).get('releaseTag') or 'v1.2.0')
+PY
+)"
+  validate_version_tag "${RESOLVED_RELEASE_TAG}"
+}
+
+prepare_verified_tag_manifest() {
+  local src_repo="$1"
+  local meta_dir="${WORKDIR}/release-meta"
+  mkdir -p "${meta_dir}"
+  resolve_release_tag "${src_repo}"
+
+  local dl_base="https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/${RESOLVED_RELEASE_TAG}"
+  local mf="${meta_dir}/release-manifest.json"
+  local sig="${meta_dir}/release-manifest.json.sig"
+
+  log_info "Fetching signed release manifest for ${RESOLVED_RELEASE_TAG}..."
+  if curl --proto '=https' --tlsv1.2 -fsSL "${dl_base}/release-manifest.json" -o "${mf}" 2>/dev/null \
+     && curl --proto '=https' --tlsv1.2 -fsSL "${dl_base}/release-manifest.json.sig" -o "${sig}" 2>/dev/null; then
+    verify_manifest_files "${src_repo}" "${mf}" "${sig}"
+    return 0
+  fi
+
+  if [[ "${TARGET_VERSION}" != "latest" ]]; then
+    die "Failed to fetch signed release-manifest.json (.sig) for requested version '${RESOLVED_RELEASE_TAG}'."
+  fi
+
+  cp -f "${src_repo}/release-manifest.json" "${mf}"
+  cp -f "${src_repo}/release-manifest.json.sig" "${sig}"
+  verify_manifest_files "${src_repo}" "${mf}" "${sig}"
+}
+
 install_openvpn_errorfree() {
   local src_repo="$1"
+  local meta_dir="${WORKDIR}/release-meta"
+  local mf="${meta_dir}/release-manifest.json"
+  local sig="${meta_dir}/release-manifest.json.sig"
   local arch="amd64"
   if [[ "$(uname -m)" == "aarch64" ]]; then
     arch="arm64"
   fi
-  verify_repo_manifest_signature "${src_repo}"
+  verify_manifest_files "${src_repo}" "${mf}" "${sig}"
   local meta
-  meta="$(python3 - "${src_repo}/release-manifest.json" "${arch}" <<'PY'
+  meta="$(python3 - "${mf}" "${arch}" "${RESOLVED_RELEASE_TAG}" <<'PY'
 import json, pathlib, sys
 m = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))
 arch = sys.argv[2]
+tag = sys.argv[3] or (m.get('git') or {}).get('releaseTag') or 'v1.2.0'
 asset_name = f'openvpn-errorfree-linux-{arch}'
 comp = m.get('components', {}).get('openvpn-errorfree')
 if not isinstance(comp, dict):
     print('')
     sys.exit(0)
 sha = comp.get('assets', {}).get(asset_name) or (comp.get('sha256') if arch == 'amd64' else '')
-tag = (m.get('git') or {}).get('releaseTag') or 'v1.2.0'
 print(f'{tag}|{asset_name}|{sha}')
 PY
 )"
   if [[ -z "${meta}" ]]; then
-    log_info "Manifest has no openvpn-errorfree entry; skipping binary download."
+    log_info "Manifest for ${RESOLVED_RELEASE_TAG} has no openvpn-errorfree entry; skipping binary download."
     return 0
   fi
   local release_tag asset_name expected_sha
@@ -418,14 +506,17 @@ PY
 
 upgrade_panel_binary_if_needed() {
   local src_repo="$1"
+  local meta_dir="${WORKDIR}/release-meta"
+  local mf="${meta_dir}/release-manifest.json"
+  local sig="${meta_dir}/release-manifest.json.sig"
   [[ "$(uname -m)" == "x86_64" ]] || return 0
-  verify_repo_manifest_signature "${src_repo}"
+  verify_manifest_files "${src_repo}" "${mf}" "${sig}"
   local meta
-  meta="$(python3 - "${src_repo}/release-manifest.json" <<'PY'
+  meta="$(python3 - "${mf}" "${RESOLVED_RELEASE_TAG}" <<'PY'
 import json, pathlib, sys
 m = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))
 sha = (m.get('artifactFiles') or {}).get('panel/x-ui', '')
-tag = (m.get('git') or {}).get('releaseTag') or 'v1.2.0'
+tag = sys.argv[2] or (m.get('git') or {}).get('releaseTag') or 'v1.2.0'
 print(f'{tag}|{sha}')
 PY
 )"
@@ -593,10 +684,14 @@ run_clean_install() {
     die "Clean install requires --domain <fqdn> and --sub-domain <fqdn> (or use --upgrade for an existing host)."
   fi
 
+  prepare_verified_tag_manifest "${repo_dir}"
+
   local inst_args=(
     --domain "${DOMAIN}"
     --sub-domain "${SUB_DOMAIN}"
     --web-placeholder "${WEB_PLACEHOLDER}"
+    --version "${RESOLVED_RELEASE_TAG}"
+    --manifest "${WORKDIR}/release-meta/release-manifest.json"
   )
   if [[ -n "${ACME_EMAIL}" ]]; then
     inst_args+=(--acme-email "${ACME_EMAIL}")
@@ -608,9 +703,12 @@ run_clean_install() {
     inst_args+=("${EXTRA_ARGS[@]}")
   fi
 
-  log_info "Running signed installer install.sh from ${repo_dir}..."
+  log_info "Running signed installer install.sh from ${repo_dir} (version=${RESOLVED_RELEASE_TAG})..."
   bash "${repo_dir}/install.sh" "${inst_args[@]}"
   sync_runtime_modules "${repo_dir}"
+  cp -f "${WORKDIR}/release-meta/release-manifest.json" "${OPT_WORK_SUN}/release-manifest.json"
+  cp -f "${WORKDIR}/release-meta/release-manifest.json.sig" "${OPT_WORK_SUN}/release-manifest.json.sig"
+  chmod 0644 "${OPT_WORK_SUN}/release-manifest.json" "${OPT_WORK_SUN}/release-manifest.json.sig"
   install_openvpn_errorfree "${repo_dir}"
 
   if [[ "${CORE_PROFILE}" == "jolymmiles-h2flow" ]]; then
@@ -634,8 +732,12 @@ run_upgrade() {
     die "No existing 3xui-work-sun installation detected; run without --upgrade for clean install."
   fi
 
+  prepare_verified_tag_manifest "${repo_dir}"
   backup_existing_host
   sync_runtime_modules "${repo_dir}"
+  cp -f "${WORKDIR}/release-meta/release-manifest.json" "${OPT_WORK_SUN}/release-manifest.json"
+  cp -f "${WORKDIR}/release-meta/release-manifest.json.sig" "${OPT_WORK_SUN}/release-manifest.json.sig"
+  chmod 0644 "${OPT_WORK_SUN}/release-manifest.json" "${OPT_WORK_SUN}/release-manifest.json.sig"
   install_openvpn_errorfree "${repo_dir}"
   upgrade_panel_binary_if_needed "${repo_dir}"
 
@@ -663,12 +765,12 @@ run_upgrade() {
 }
 
 print_dry_run_plan() {
-  local actions=("fetch public repo ${REPO_URL} (ref: ${BRANCH})")
+  local actions=("fetch public repo ${REPO_URL} (ref: ${BRANCH}, version: ${TARGET_VERSION})")
   if [[ "${MODE}" == "install" ]]; then
-    actions+=("run install.sh (--domain ${DOMAIN:-<required>} --sub-domain ${SUB_DOMAIN:-<required>} --web-placeholder ${WEB_PLACEHOLDER})")
+    actions+=("run install.sh (--version ${TARGET_VERSION} --domain ${DOMAIN:-<required>} --sub-domain ${SUB_DOMAIN:-<required>} --web-placeholder ${WEB_PLACEHOLDER})")
   else
     actions+=("create SQLite + config.json + Xray backup under /root/backups/")
-    actions+=("sync unsigned release/, web/manager/, and bin/3xui-work-sun to ${OPT_WORK_SUN}")
+    actions+=("verify Ed25519 manifest and upgrade/rollback binaries for version ${TARGET_VERSION}")
     actions+=("run 3xui-work-sun preflight check-config --auto-fix-freedom")
   fi
   if [[ "${CORE_PROFILE}" == "jolymmiles-h2flow" ]]; then
@@ -680,16 +782,17 @@ print_dry_run_plan() {
     actions+=("if h2Flow inbound exists: run 3xui-work-sun inbound verify-h2flow --repair")
   fi
 
-  python3 - "${MODE}" "${BRANCH}" "${CORE_PROFILE}" "${WITH_H2FLOW}" "${REALITY_MODE}" "${H2FLOW_PORT}" "${actions[@]}" <<'PY'
+  python3 - "${MODE}" "${BRANCH}" "${TARGET_VERSION}" "${CORE_PROFILE}" "${WITH_H2FLOW}" "${REALITY_MODE}" "${H2FLOW_PORT}" "${actions[@]}" <<'PY'
 import json, sys
-mode, branch, core_p, with_h2, r_mode, h2_port = sys.argv[1:7]
-plan = sys.argv[7:]
+mode, branch, target_ver, core_p, with_h2, r_mode, h2_port = sys.argv[1:8]
+plan = sys.argv[8:]
 print(json.dumps({
     'status': 'DRY_RUN_OK',
     'publicRepo': 'https://github.com/greatxof/3xui-work-sun',
     'githubTokenRequired': False,
     'mode': mode,
     'branch': branch,
+    'targetVersion': target_ver,
     'coreProfile': core_p,
     'withH2FlowInbound': bool(int(with_h2)),
     'realityMode': r_mode,
@@ -729,6 +832,7 @@ print_post_summary() {
 
 main() {
   parse_args "$@"
+  validate_version_tag "${TARGET_VERSION}"
   if (( DRY_RUN == 1 )); then
     print_dry_run_plan
     exit 0

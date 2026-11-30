@@ -939,3 +939,155 @@ def rollback_core(
         'restoredFrom': str(bkp_bin),
         'stateFile': str(sfile),
     }
+
+
+def parse_xray_tag(tag: str | None) -> tuple[int, int, int, int] | None:
+    """Parse an Xray release tag such as ``v26.11.10-1249`` into numeric components."""
+    clean = str(tag or '').strip()
+    if clean.startswith(('v', 'V')):
+        clean = clean[1:]
+    if not clean:
+        return None
+    if '-' in clean:
+        base, build_part = clean.split('-', 1)
+        if not build_part.isdigit():
+            return None
+        build = int(build_part)
+    else:
+        base = clean
+        build = 0
+    parts = base.split('.')
+    if len(parts) != 3 or any(not p.isdigit() for p in parts):
+        return None
+    return int(parts[0]), int(parts[1]), int(parts[2]), build
+
+
+def is_newer_xray_tag(latest: str | None, current: str | None) -> bool:
+    """Return True when ``latest`` represents a newer release than ``current``."""
+    parsed_l = parse_xray_tag(latest)
+    parsed_c = parse_xray_tag(current)
+    if parsed_l is None or parsed_c is None:
+        norm_l = str(latest or '').strip().lstrip('vV')
+        norm_c = str(current or '').strip().lstrip('vV')
+        return bool(norm_l and norm_c and norm_l != norm_c)
+    if parsed_l[:3] != parsed_c[:3]:
+        return parsed_l[:3] > parsed_c[:3]
+    return parsed_c[3] > 0 and parsed_l[3] > parsed_c[3]
+
+
+def check_core_update(
+    profile_id: str | None = None,
+    *,
+    bin_path: Path | None = None,
+    config_path: Path | None = None,
+    service: str | None = None,
+    state_file: Path = DEFAULT_STATE_FILE,
+    token: str | None = None,
+    opener=None,
+    run_cmd_fn=None,
+) -> dict:
+    """Check whether the active (or specified) Xray fork profile has a newer GitHub release."""
+    status = get_active_core_status(
+        bin_path=bin_path,
+        config_path=config_path,
+        service=service,
+        state_file=state_file,
+        run_cmd_fn=run_cmd_fn,
+    )
+    target_profile = profile_id or status.get('activeProfile') or 'jolymmiles-h2flow'
+    profile = get_core_profile(target_profile)
+    state = status.get('state') or {}
+    current_tag = ''
+    if (
+        state.get('tag')
+        and state.get('sha256')
+        and status.get('sha256')
+        and str(state.get('sha256')).lower() == str(status.get('sha256')).lower()
+        and (not state.get('repo') or state.get('repo') == profile.repo)
+    ):
+        current_tag = str(state['tag']).strip()
+    elif status.get('version'):
+        current_tag = str(status['version']).strip()
+    elif state.get('tag'):
+        current_tag = str(state['tag']).strip()
+
+    release = fetch_github_release(
+        profile.repo,
+        tag='latest',
+        token=token if token is not None else resolve_github_token(),
+        opener=opener,
+    )
+    latest_tag = str(release.get('tag_name') or '').strip()
+    return {
+        'profileId': profile.profile_id,
+        'repo': profile.repo,
+        'currentVersion': status.get('version'),
+        'currentTag': current_tag,
+        'latestTag': latest_tag,
+        'updateAvailable': bool(latest_tag and is_newer_xray_tag(latest_tag, current_tag)),
+        'sha256': status.get('sha256'),
+        'stateFile': str(state_file),
+    }
+
+
+def update_core(
+    profile_id: str | None = None,
+    *,
+    tag: str = 'latest',
+    bin_path: Path | None = None,
+    config_path: Path | None = None,
+    service: str | None = None,
+    state_file: Path = DEFAULT_STATE_FILE,
+    backup_root: Path = DEFAULT_BACKUP_ROOT,
+    machine: str | None = None,
+    token: str | None = None,
+    opener=None,
+    restart: bool = True,
+    dry_run: bool = False,
+    force: bool = False,
+    run_cmd_fn=None,
+) -> dict:
+    """Update the active (or specified) Xray core safely with verification, backup, and rollback."""
+    target_profile = profile_id
+    if tag == 'latest' and not force:
+        check = check_core_update(
+            profile_id=profile_id,
+            bin_path=bin_path,
+            config_path=config_path,
+            service=service,
+            state_file=state_file,
+            token=token,
+            opener=opener,
+            run_cmd_fn=run_cmd_fn,
+        )
+        target_profile = check['profileId']
+        if not check['updateAvailable']:
+            return {'status': 'UP_TO_DATE', **check}
+        target_tag = check['latestTag'] or 'latest'
+    else:
+        if not target_profile:
+            status = get_active_core_status(
+                bin_path=bin_path,
+                config_path=config_path,
+                service=service,
+                state_file=state_file,
+                run_cmd_fn=run_cmd_fn,
+            )
+            target_profile = status.get('activeProfile') or 'jolymmiles-h2flow'
+        target_tag = tag
+
+    return switch_core(
+        target_profile,
+        tag=target_tag,
+        bin_path=bin_path,
+        config_path=config_path,
+        service=service,
+        state_file=state_file,
+        backup_root=backup_root,
+        machine=machine,
+        token=token,
+        opener=opener,
+        restart=restart,
+        dry_run=dry_run,
+        run_cmd_fn=run_cmd_fn,
+    )

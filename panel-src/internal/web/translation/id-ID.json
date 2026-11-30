@@ -292,7 +292,12 @@
       "importKeepHostSettings": "Pertahankan pengaturan mesin ini",
       "importKeepHostSettingsDesc": "Mempertahankan alamat dengar, port, path dasar, sertifikat, dan identitas node panel ini alih-alih mengambilnya dari berkas yang diunggah.",
       "logLines": "Jumlah baris",
-      "timeRange": "Rentang waktu"
+      "timeRange": "Rentang waktu",
+      "xrayForkRepo": "Xray Fork Repository",
+      "xrayCurrentVersion": "Current Xray",
+      "xrayLatestVersion": "Latest Xray",
+      "xrayUpdateNow": "Update Xray",
+      "xrayUpToDate": "Xray is up to date"
     },
     "inbounds": {
       "totalDownUp": "Total Terkirim/Diterima",

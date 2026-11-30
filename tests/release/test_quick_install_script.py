@@ -72,12 +72,13 @@ class QuickInstallScriptTests(unittest.TestCase):
         self.assertEqual(payload1['mode'], 'install')
         self.assertEqual(payload1['coreProfile'], 'upstream')
 
-        # Clean install with Jolymmiles core + h2Flow inbound dry-run
+        # Clean install with Jolymmiles core + h2Flow inbound + explicit version tag dry-run
         dr_h2 = subprocess.run(
             [
                 bash_bin, str(SCRIPT_PATH),
                 '--domain', 'vpn.example.com',
                 '--sub-domain', 'sub.example.com',
+                '--version', 'v1.2.0',
                 '--core', 'jolymmiles-h2flow',
                 '--with-h2flow-inbound',
                 '--reality-mode', 'auto',
@@ -87,18 +88,22 @@ class QuickInstallScriptTests(unittest.TestCase):
         )
         self.assertEqual(dr_h2.returncode, 0, dr_h2.stderr)
         payload2 = json.loads(dr_h2.stdout)
+        self.assertEqual(payload2['targetVersion'], 'v1.2.0')
         self.assertEqual(payload2['coreProfile'], 'jolymmiles-h2flow')
         self.assertTrue(payload2['withH2FlowInbound'])
         self.assertEqual(payload2['realityMode'], 'auto')
 
-        # Upgrade dry-run
+        # Upgrade dry-run using XUI_VERSION env var
+        env_with_ver = dict(env)
+        env_with_ver['XUI_VERSION'] = 'v1.1.0'
         dr_upg = subprocess.run(
             [bash_bin, str(SCRIPT_PATH), '--upgrade', '--core', 'jolymmiles-h2flow', '--dry-run'],
-            capture_output=True, text=True, env=env,
+            capture_output=True, text=True, env=env_with_ver,
         )
         self.assertEqual(dr_upg.returncode, 0, dr_upg.stderr)
         payload3 = json.loads(dr_upg.stdout)
         self.assertEqual(payload3['mode'], 'upgrade')
+        self.assertEqual(payload3['targetVersion'], 'v1.1.0')
         self.assertTrue(any('verify-h2flow' in a for a in payload3['actions']))
 
     def test_invalid_arguments_rejected(self):
@@ -108,6 +113,7 @@ class QuickInstallScriptTests(unittest.TestCase):
             ['--core', 'unknown-core', '--dry-run'],
             ['--reality-mode', 'invalid', '--dry-run'],
             ['--branch', '../escape', '--dry-run'],
+            ['--version', '../bad', '--dry-run'],
             ['--h2flow-port', '99999', '--dry-run'],
         ):
             res = subprocess.run(

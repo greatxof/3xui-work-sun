@@ -52,6 +52,7 @@ func (a *ServerController) initRouter(g *gin.RouterGroup) {
 	g.GET("/xrayObservatory", a.getXrayObservatory)
 	g.GET("/xrayObservatoryHistory/:tag/:bucket", a.getXrayObservatoryHistoryBucket)
 	g.GET("/getXrayVersion", a.getXrayVersion)
+	g.GET("/getXrayUpdateInfo", a.getXrayUpdateInfo)
 	g.GET("/getPanelUpdateInfo", a.getPanelUpdateInfo)
 	g.GET("/getUpdateStatus", a.getUpdateStatus)
 	g.GET("/getConfigJson", a.getConfigJson)
@@ -191,6 +192,16 @@ func (a *ServerController) getXrayVersion(c *gin.Context) {
 		return
 	}
 	jsonObj(c, versions, nil)
+}
+
+// getXrayUpdateInfo retrieves current/latest version metadata for the configured Xray fork.
+func (a *ServerController) getXrayUpdateInfo(c *gin.Context) {
+	info, err := a.serverService.GetXrayUpdateInfo()
+	if err != nil {
+		jsonMsg(c, I18nWeb(c, "getVersion"), err)
+		return
+	}
+	jsonObj(c, info, nil)
 }
 
 // getPanelUpdateInfo retrieves the current and latest panel version.

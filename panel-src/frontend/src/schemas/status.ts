@@ -55,6 +55,7 @@ export const StatusSchema = z.object({
   appUptime: z.number().optional(),
   appStats: AppStatsSchema.optional(),
   xray: XrayInfoSchema.optional(),
+  panelVersion: z.string().optional(),
 });
 
 export type StatusInput = z.infer<typeof StatusSchema>;

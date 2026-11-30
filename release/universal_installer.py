@@ -66,6 +66,88 @@ def _validate_release_tag(tag):
     return val
 
 
+def _validate_version_selector(version):
+    """Validate requested version ('latest' or explicit release tag)."""
+    val = str(version or '').strip()
+    if not val or val == 'latest':
+        return 'latest'
+    return _validate_release_tag(val)
+
+
+def resolve_release_version(
+    requested_version,
+    *,
+    github_repo=DEFAULT_GITHUB_REPO,
+    fallback_tag=DEFAULT_RELEASE_TAG,
+    opener=None,
+):
+    """Resolve 'latest' via GitHub Releases API or validate an explicit release tag."""
+    sel = _validate_version_selector(requested_version)
+    github_repo = _validate_github_repo(github_repo)
+    if sel != 'latest':
+        return sel
+
+    client = opener or urllib.request.build_opener(_HttpsAssetRedirectHandler())
+    req = urllib.request.Request(
+        f'https://api.github.com/repos/{github_repo}/releases/latest',
+        headers={
+            'Accept': 'application/vnd.github+json',
+            'User-Agent': '3xui-work-sun-installer',
+        },
+    )
+    try:
+        with client.open(req, timeout=20) as resp:
+            payload = json.loads(resp.read().decode('utf-8'))
+        tag = _validate_release_tag(payload.get('tag_name'))
+        return tag
+    except Exception:
+        if fallback_tag:
+            return _validate_release_tag(fallback_tag)
+        raise
+
+
+def fetch_signed_release_manifest(
+    github_repo,
+    release_tag,
+    dest_dir,
+    *,
+    pubkey_path,
+    opener=None,
+):
+    """Download release-manifest.json and .sig for a specific release tag and verify Ed25519."""
+    github_repo = _validate_github_repo(github_repo)
+    release_tag = _validate_release_tag(release_tag)
+    dest = _safe_installer_path(dest_dir)
+    dest.mkdir(mode=0o755, parents=True, exist_ok=True)
+    client = opener or urllib.request.build_opener(_HttpsAssetRedirectHandler())
+    base_url = f'https://github.com/{github_repo}/releases/download/{release_tag}'
+
+    def _get(name, max_bytes):
+        req = urllib.request.Request(
+            f'{base_url}/{name}',
+            headers={'User-Agent': '3xui-work-sun-installer'},
+        )
+        with client.open(req, timeout=30) as resp:
+            data = resp.read(max_bytes + 1)
+        if len(data) > max_bytes:
+            raise RuntimeError(f'{name} exceeds maximum allowed size')
+        return data
+
+    manifest_raw = _get('release-manifest.json', 4 * 1024 * 1024)
+    sig_raw = _get('release-manifest.json.sig', 256)
+    contract.verify_ed25519_signature(manifest_raw, sig_raw, pubkey_path)
+    manifest = json.loads(manifest_raw.decode('utf-8'))
+    contract.validate_manifest_structure(manifest)
+
+    mpath = dest / 'release-manifest.json'
+    spath = dest / 'release-manifest.json.sig'
+    mpath.write_bytes(manifest_raw)
+    spath.write_bytes(sig_raw)
+    mpath.chmod(0o644)
+    spath.chmod(0o644)
+    return mpath, spath, manifest
+
+
 def _validate_github_repo(repo):
     """Validate GitHub owner/repository identifier against safe character allowlist."""
     val = str(repo or '').strip()
@@ -1023,6 +1105,8 @@ def main():
     parser.add_argument('--manifest', type=Path)
     parser.add_argument('--panel-binary', type=Path,
                         help='explicit local x-ui-linux-amd64 H01 binary path')
+    parser.add_argument('--version', default=os.environ.get('XUI_VERSION', ''),
+                        help='Target release tag or "latest" (defaults to XUI_VERSION env or --release-tag)')
     parser.add_argument('--release-tag', default=DEFAULT_RELEASE_TAG,
                         help='GitHub Release tag for automatic H01 x-ui binary download')
     parser.add_argument('--github-repo', default=DEFAULT_GITHUB_REPO,
@@ -1032,6 +1116,8 @@ def main():
     parser.add_argument('--skip-panel-install', action='store_true',
                         help='deploy web/CLI/systemd templates without invoking preview_install.py')
     args, passthrough = parser.parse_known_args()
+
+    requested_version = _validate_version_selector(args.version) if str(args.version or '').strip() else ''
 
     repo_root = args.repo_root.resolve()
     if args.list_placeholders:
@@ -1054,112 +1140,143 @@ def main():
             'status': 'DRY_RUN_OK',
             'project': contract.PROJECT_NAME,
             'active_placeholder': active_site,
+            'requested_version': requested_version or _validate_release_tag(args.release_tag),
             'command': cmd,
         }, indent=2))
         return
 
+    resolved_release_tag = _validate_release_tag(args.release_tag)
+    manifest_dir_guard = None
     manifest_path = args.manifest or (repo_root / 'release-manifest.json')
-    active_site = deploy_work_sun_tree(
-        repo_root,
-        install_all_placeholders=args.install_all_placeholders,
-        selected_site=active_site,
-    )
-    install_systemd_templates(repo_root)
-    if not args.skip_panel_install:
-        install_openvpn_errorfree_binary(
-            repo_root,
-            manifest_path=manifest_path,
-            release_tag=args.release_tag,
+    if requested_version:
+        resolved_release_tag = resolve_release_version(
+            requested_version,
             github_repo=args.github_repo,
+            fallback_tag=resolved_release_tag,
         )
+        if args.manifest is None and not args.skip_panel_install:
+            manifest_dir_guard = tempfile.TemporaryDirectory(prefix='3xui-work-sun-manifest-')
+            fetched_manifest, _, _ = fetch_signed_release_manifest(
+                args.github_repo,
+                resolved_release_tag,
+                Path(manifest_dir_guard.name),
+                pubkey_path=repo_root / contract.DEFAULT_SIGNING_PUBKEY_REL,
+            )
+            manifest_path = fetched_manifest
 
-    install_started_epoch = int(time.time())
-    panel_version = '3.11.0-work-sun'
-    binary_source = None
-    if cmd is not None:
-        has_custom_components = any(
-            item == '--components' or item.startswith('--components=') for item in passthrough
+    try:
+        active_site = deploy_work_sun_tree(
+            repo_root,
+            install_all_placeholders=args.install_all_placeholders,
+            selected_site=active_site,
         )
-        if has_custom_components:
-            subprocess.run(cmd, check=True)
-            binary_source = 'custom-components'
-        else:
-            with tempfile.TemporaryDirectory(prefix='3xui-work-sun-components-') as scratch:
-                staged_dir, panel_version, binary_source = stage_work_sun_components(
-                    repo_root,
-                    Path(scratch),
-                    manifest_path=manifest_path,
-                    panel_binary=args.panel_binary,
-                    release_tag=args.release_tag,
-                    github_repo=args.github_repo,
-                )
-                subprocess.run([*cmd, '--components', str(staged_dir)], check=True)
-        for subdir in ('panel', 'awg'):
-            src_sub = Path('/opt/3xui-pro-fork') / subdir
-            dst_sub = OPT_ROOT / subdir
-            if src_sub.is_dir() and not src_sub.is_symlink():
-                if dst_sub.exists():
-                    shutil.rmtree(dst_sub)
-                shutil.copytree(src_sub, dst_sub, symlinks=False)
+        if manifest_dir_guard is not None:
+            for fname in ('release-manifest.json', 'release-manifest.json.sig'):
+                src_mf = Path(manifest_dir_guard.name) / fname
+                if src_mf.is_file():
+                    dst_mf = OPT_ROOT / fname
+                    shutil.copyfile(src_mf, dst_mf)
+                    dst_mf.chmod(0o644)
+        install_systemd_templates(repo_root)
+        if not args.skip_panel_install:
+            install_openvpn_errorfree_binary(
+                repo_root,
+                manifest_path=manifest_path,
+                release_tag=resolved_release_tag,
+                github_repo=args.github_repo,
+            )
 
-    write_installed_release_record(
-        manifest_path=manifest_path,
-        active_site=active_site,
-        panel_version=panel_version,
-    )
-    _run_web_cli(repo_root, ['verify'])
-    if (LEGACY_DATA / 'x-ui.db').is_file():
-        recovery_journal.validate_sqlite_integrity(LEGACY_DATA / 'x-ui.db')
+        install_started_epoch = int(time.time())
+        panel_version = '3.11.0-work-sun'
+        binary_source = None
+        if cmd is not None:
+            has_custom_components = any(
+                item == '--components' or item.startswith('--components=') for item in passthrough
+            )
+            if has_custom_components:
+                subprocess.run(cmd, check=True)
+                binary_source = 'custom-components'
+            else:
+                with tempfile.TemporaryDirectory(prefix='3xui-work-sun-components-') as scratch:
+                    staged_dir, panel_version, binary_source = stage_work_sun_components(
+                        repo_root,
+                        Path(scratch),
+                        manifest_path=manifest_path,
+                        panel_binary=args.panel_binary,
+                        release_tag=resolved_release_tag,
+                        github_repo=args.github_repo,
+                    )
+                    subprocess.run([*cmd, '--components', str(staged_dir)], check=True)
+            for subdir in ('panel', 'awg'):
+                src_sub = Path('/opt/3xui-pro-fork') / subdir
+                dst_sub = OPT_ROOT / subdir
+                if src_sub.is_dir() and not src_sub.is_symlink():
+                    if dst_sub.exists():
+                        shutil.rmtree(dst_sub)
+                    shutil.copytree(src_sub, dst_sub, symlinks=False)
 
-    consistency_result = None
-    installed_manifest = OPT_ROOT / 'release-manifest.json'
-    installed_sig = OPT_ROOT / 'release-manifest.json.sig'
-    installed_pubkey = OPT_ROOT / contract.DEFAULT_SIGNING_PUBKEY_REL
-    if (
-        not args.skip_panel_install
-        and panel_version == '3.11.0-work-sun'
-        and installed_manifest.is_file()
-        and installed_sig.is_file()
-        and installed_pubkey.is_file()
-    ):
-        scripts_dir = str(repo_root / 'scripts')
-        if scripts_dir not in sys.path:
-            sys.path.insert(0, scripts_dir)
-        import verify_release_consistency as vrc
-        consistency_result = vrc.verify_installed(
-            manifest_path=installed_manifest,
-            sig_path=installed_sig,
-            pubkey_path=installed_pubkey,
-            installed_json=WORK_SUN_DATA / 'installed-release.json',
-            prefix=Path('/opt/3xui-pro-fork'),
-            data_dir=LEGACY_DATA,
-            web_active=WEB_ROOT / 'active',
-            systemd_unit='3xui-pro-fork.service',
-            require_signature=True,
-        )
-
-    print(json.dumps({
-        'status': 'INSTALLED',
-        'project': contract.PROJECT_NAME,
-        'active_placeholder': active_site,
-        'panel_version': panel_version,
-        'binary_source': binary_source,
-        'consistency': (consistency_result or {}).get('status'),
-        'signature_verified': bool((consistency_result or {}).get('signature_verified')),
-        'wrapper': str(WRAPPER_BIN),
-        'installed_release': str(WORK_SUN_DATA / 'installed-release.json'),
-    }, indent=2))
-
-    if not args.skip_panel_install and not args.no_print_credentials:
-        summary = collect_install_summary(
-            data_dir=LEGACY_DATA,
+        write_installed_release_record(
+            manifest_path=manifest_path,
             active_site=active_site,
             panel_version=panel_version,
-            binary_source=binary_source,
-            consistency_result=consistency_result,
-            install_started_epoch=install_started_epoch,
         )
-        print(format_install_summary(summary))
+        _run_web_cli(repo_root, ['verify'])
+        if (LEGACY_DATA / 'x-ui.db').is_file():
+            recovery_journal.validate_sqlite_integrity(LEGACY_DATA / 'x-ui.db')
+
+        consistency_result = None
+        installed_manifest = OPT_ROOT / 'release-manifest.json'
+        installed_sig = OPT_ROOT / 'release-manifest.json.sig'
+        installed_pubkey = OPT_ROOT / contract.DEFAULT_SIGNING_PUBKEY_REL
+        if (
+            not args.skip_panel_install
+            and panel_version == '3.11.0-work-sun'
+            and installed_manifest.is_file()
+            and installed_sig.is_file()
+            and installed_pubkey.is_file()
+        ):
+            scripts_dir = str(repo_root / 'scripts')
+            if scripts_dir not in sys.path:
+                sys.path.insert(0, scripts_dir)
+            import verify_release_consistency as vrc
+            consistency_result = vrc.verify_installed(
+                manifest_path=installed_manifest,
+                sig_path=installed_sig,
+                pubkey_path=installed_pubkey,
+                installed_json=WORK_SUN_DATA / 'installed-release.json',
+                prefix=Path('/opt/3xui-pro-fork'),
+                data_dir=LEGACY_DATA,
+                web_active=WEB_ROOT / 'active',
+                systemd_unit='3xui-pro-fork.service',
+                require_signature=True,
+            )
+
+        print(json.dumps({
+            'status': 'INSTALLED',
+            'project': contract.PROJECT_NAME,
+            'release_tag': resolved_release_tag,
+            'active_placeholder': active_site,
+            'panel_version': panel_version,
+            'binary_source': binary_source,
+            'consistency': (consistency_result or {}).get('status'),
+            'signature_verified': bool((consistency_result or {}).get('signature_verified')),
+            'wrapper': str(WRAPPER_BIN),
+            'installed_release': str(WORK_SUN_DATA / 'installed-release.json'),
+        }, indent=2))
+
+        if not args.skip_panel_install and not args.no_print_credentials:
+            summary = collect_install_summary(
+                data_dir=LEGACY_DATA,
+                active_site=active_site,
+                panel_version=panel_version,
+                binary_source=binary_source,
+                consistency_result=consistency_result,
+                install_started_epoch=install_started_epoch,
+            )
+            print(format_install_summary(summary))
+    finally:
+        if manifest_dir_guard is not None:
+            manifest_dir_guard.cleanup()
 
 
 if __name__ == '__main__':

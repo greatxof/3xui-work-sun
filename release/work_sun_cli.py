@@ -80,6 +80,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_croll.add_argument('--no-restart', action='store_true', help='Do not restart systemd service')
     add_core_paths(p_croll)
 
+    p_ccheck = core_sub.add_parser('check-update', help='Check if the active Xray fork has a newer release')
+    p_ccheck.add_argument('--profile', help='Optional core profile ID override')
+    add_core_paths(p_ccheck)
+
+    p_cupdate = core_sub.add_parser('update', help='Safely update active Xray fork binary with backup and rollback')
+    p_cupdate.add_argument('--profile', help='Optional core profile ID override')
+    p_cupdate.add_argument('--tag', default='latest', help='Release tag (default: latest)')
+    p_cupdate.add_argument('--backup-root', type=Path, default=core_mgr.DEFAULT_BACKUP_ROOT)
+    p_cupdate.add_argument('--no-restart', action='store_true', help='Do not restart systemd service')
+    p_cupdate.add_argument('--dry-run', action='store_true', help='Download and test without replacing live binary')
+    p_cupdate.add_argument('--force', action='store_true', help='Reinstall even if already on latest tag')
+    add_core_paths(p_cupdate)
+
     # --- inbound ---
     ib_p = sub_root.add_parser('inbound', help='Create and export xhttp-reality-encryption-xtls-h2Flow inbounds')
     ib_sub = ib_p.add_subparsers(dest='action', required=True)
@@ -244,6 +257,27 @@ def main(argv: list[str] | None = None) -> int:
                     state_file=args.state_file,
                     backup_root=args.backup_root,
                     restart=not args.no_restart,
+                )
+            elif args.action == 'check-update':
+                res = core_mgr.check_core_update(
+                    profile_id=args.profile,
+                    bin_path=args.bin_path,
+                    config_path=args.config_path,
+                    service=args.service,
+                    state_file=args.state_file,
+                )
+            elif args.action == 'update':
+                res = core_mgr.update_core(
+                    profile_id=args.profile,
+                    tag=args.tag,
+                    bin_path=args.bin_path,
+                    config_path=args.config_path,
+                    service=args.service,
+                    state_file=args.state_file,
+                    backup_root=args.backup_root,
+                    restart=not args.no_restart,
+                    dry_run=args.dry_run,
+                    force=args.force,
                 )
             else:
                 parser.error(f'unsupported core action: {args.action}')

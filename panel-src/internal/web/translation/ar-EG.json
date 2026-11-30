@@ -292,7 +292,12 @@
       "importKeepHostSettings": "الاحتفاظ بإعدادات هذا الجهاز",
       "importKeepHostSettingsDesc": "يحتفظ بعناوين الاستماع والمنافذ والمسار الأساسي والشهادات وهوية العقدة الخاصة بهذه اللوحة بدلًا من أخذها من الملف المرفوع.",
       "logLines": "عدد الأسطر",
-      "timeRange": "النطاق الزمني"
+      "timeRange": "النطاق الزمني",
+      "xrayForkRepo": "Xray Fork Repository",
+      "xrayCurrentVersion": "Current Xray",
+      "xrayLatestVersion": "Latest Xray",
+      "xrayUpdateNow": "Update Xray",
+      "xrayUpToDate": "Xray is up to date"
     },
     "inbounds": {
       "totalDownUp": "إجمالي المرسل/المستقبل",

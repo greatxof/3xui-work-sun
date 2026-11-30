@@ -12,7 +12,10 @@ import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
+import urllib.parse
+import urllib.request
 
 try:
     import backup_candidate as backup
@@ -754,9 +757,155 @@ def _detect_panel_unit(prefix, explicit_unit=None):
     return '3xui-work-sun.service'
 
 
+DEFAULT_GITHUB_REPO = 'greatxof/3xui-work-sun'
+MAX_REMOTE_ASSET_BYTES = 160 * 1024 * 1024
+_SAFE_VERSION_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
+_SAFE_REPO_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}/[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$')
+
+
+class _HttpsAssetRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Allow HTTPS redirects only during release bundle downloads."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urllib.parse.urlparse(newurl).scheme != 'https':
+            raise SafeUpdateError('refused non-HTTPS redirect during release download')
+        new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new_req is not None:
+            old_host = urllib.parse.urlparse(req.full_url).netloc.lower()
+            new_host = urllib.parse.urlparse(newurl).netloc.lower()
+            if old_host != new_host:
+                new_req.remove_header('Authorization')
+        return new_req
+
+
+def validate_version_selector(version):
+    val = str(version or '').strip()
+    if not val or val == 'latest':
+        return 'latest'
+    if not _SAFE_VERSION_RE.fullmatch(val) or '..' in val:
+        raise SafeUpdateError(f'unsafe version selector: {version!r}')
+    return val
+
+
+def _validate_github_repo(repo):
+    val = str(repo or '').strip()
+    if not _SAFE_REPO_RE.fullmatch(val) or '..' in val:
+        raise SafeUpdateError(f'unsafe GitHub repository: {repo!r}')
+    return val
+
+
+def _http_fetch_bytes(url, *, accept=None, max_bytes=MAX_REMOTE_ASSET_BYTES, opener=None):
+    if urllib.parse.urlparse(url).scheme != 'https':
+        raise SafeUpdateError(f'HTTPS URL required: {url}')
+    headers = {'User-Agent': '3xui-work-sun-safe-updater'}
+    if accept:
+        headers['Accept'] = accept
+    client = opener or urllib.request.build_opener(_HttpsAssetRedirectHandler())
+    req = urllib.request.Request(url, headers=headers)
+    buf = bytearray()
+    with client.open(req, timeout=60) as resp:
+        while chunk := resp.read(1024 * 1024):
+            if len(buf) + len(chunk) > max_bytes:
+                raise SafeUpdateError(f'downloaded asset exceeds {max_bytes} bytes: {url}')
+            buf.extend(chunk)
+    return bytes(buf)
+
+
+def resolve_release_tag(version, *, github_repo=DEFAULT_GITHUB_REPO, opener=None):
+    sel = validate_version_selector(version)
+    repo = _validate_github_repo(github_repo)
+    if sel != 'latest':
+        return sel
+    raw = _http_fetch_bytes(
+        f'https://api.github.com/repos/{repo}/releases/latest',
+        accept='application/vnd.github+json',
+        max_bytes=4 * 1024 * 1024,
+        opener=opener,
+    )
+    data = json.loads(raw.decode('utf-8'))
+    return validate_version_selector(data.get('tag_name'))
+
+
+def _populate_unchanged_artifacts(bdir, artifact_map, prefixes):
+    for rel, expected_sha in artifact_map.items():
+        dst = bdir / rel
+        if dst.is_file():
+            continue
+        for base in prefixes:
+            if not base:
+                continue
+            cand = Path(base) / rel
+            if cand.is_file() and not cand.is_symlink() and contract.sha256_file(cand) == expected_sha:
+                dst.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+                shutil.copyfile(cand, dst)
+                break
+
+
+def download_verified_release_bundle(
+    version,
+    dest_dir,
+    *,
+    github_repo=DEFAULT_GITHUB_REPO,
+    pubkey_path=DEFAULT_PATHS['pubkey'],
+    existing_prefix=DEFAULT_PATHS['prefix'],
+    fallback_prefixes=(Path('/opt/3xui-pro-fork'),),
+    opener=None,
+):
+    """Download a tag's signed manifest and verified binaries into a staging bundle dir."""
+    repo = _validate_github_repo(github_repo)
+    tag = resolve_release_tag(version, github_repo=repo, opener=opener)
+    bdir = Path(dest_dir)
+    bdir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    base_dl = f'https://github.com/{repo}/releases/download/{tag}'
+
+    manifest_raw = _http_fetch_bytes(f'{base_dl}/release-manifest.json', max_bytes=4 * 1024 * 1024, opener=opener)
+    sig_raw = _http_fetch_bytes(f'{base_dl}/release-manifest.json.sig', max_bytes=256, opener=opener)
+    contract.verify_ed25519_signature(manifest_raw, sig_raw, pubkey_path)
+    manifest = json.loads(manifest_raw.decode('utf-8'))
+    contract.validate_manifest_structure(manifest)
+
+    mpath = bdir / 'release-manifest.json'
+    spath = bdir / 'release-manifest.json.sig'
+    mpath.write_bytes(manifest_raw)
+    spath.write_bytes(sig_raw)
+
+    artifact_map = manifest.get('artifactFiles') or {}
+    panel_expected = artifact_map.get('panel/x-ui')
+    if not panel_expected:
+        raise contract.ManifestValidationError('manifest missing artifactFiles[panel/x-ui]')
+    panel_bytes = _http_fetch_bytes(f'{base_dl}/x-ui-linux-amd64', opener=opener)
+    if contract.sha256_bytes(panel_bytes) != panel_expected:
+        raise contract.ManifestValidationError('downloaded x-ui-linux-amd64 SHA256 mismatch')
+    panel_dst = bdir / 'panel' / 'x-ui'
+    panel_dst.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    panel_dst.write_bytes(panel_bytes)
+    contract.check_elf64_amd64(panel_dst)
+
+    ovpn_comp = (manifest.get('components') or {}).get('openvpn-errorfree')
+    if isinstance(ovpn_comp, dict) and ovpn_comp.get('sha256'):
+        ovpn_bytes = _http_fetch_bytes(f'{base_dl}/openvpn-errorfree-linux-amd64', opener=opener)
+        if contract.sha256_bytes(ovpn_bytes) != ovpn_comp['sha256']:
+            raise contract.ManifestValidationError('downloaded openvpn-errorfree SHA256 mismatch')
+        ovpn_dst = bdir / 'openvpn-errorfree-linux-amd64'
+        ovpn_dst.write_bytes(ovpn_bytes)
+        contract.check_elf64_amd64(ovpn_dst)
+
+    _populate_unchanged_artifacts(bdir, artifact_map, (existing_prefix, *fallback_prefixes))
+    return {
+        'tag': tag,
+        'bundle_dir': bdir,
+        'manifest_path': mpath,
+        'sig_path': spath,
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--bundle-dir', type=Path, help='verified release bundle directory')
+    parser.add_argument('--version', default=os.environ.get('XUI_VERSION', ''),
+                        help='release tag to download and apply, or "latest" (defaults to XUI_VERSION env)')
+    parser.add_argument('--github-repo', default=DEFAULT_GITHUB_REPO,
+                        help='GitHub owner/repo for --version bundle download')
     parser.add_argument('--manifest', type=Path, help='path to release-manifest.json')
     parser.add_argument('--sig', type=Path, help='path to release-manifest.json.sig')
     parser.add_argument('--pubkey', type=Path, default=DEFAULT_PATHS['pubkey'])
@@ -789,15 +938,34 @@ def main():
     if args.restore_backup:
         print(json.dumps(updater.restore_backup_explicit(args.restore_backup, confirm=args.confirm_restore), indent=2, sort_keys=True))
         return
-    if not args.bundle_dir:
-        parser.error('--bundle-dir is required unless using --recover-status / --resume-interrupted / --restore-backup')
 
-    result = updater.run_update(
-        args.bundle_dir,
-        manifest_path=args.manifest,
-        sig_path=args.sig,
-        dry_run=args.dry_run,
-    )
+    requested_ver = str(args.version or '').strip()
+    if not args.bundle_dir and not requested_ver:
+        parser.error('--bundle-dir or --version is required unless using --recover-status / --resume-interrupted / --restore-backup')
+
+    if args.bundle_dir:
+        result = updater.run_update(
+            args.bundle_dir,
+            manifest_path=args.manifest,
+            sig_path=args.sig,
+            dry_run=args.dry_run,
+        )
+    else:
+        with tempfile.TemporaryDirectory(prefix='3xui-safe-update-') as tmp_bundle:
+            dl = download_verified_release_bundle(
+                requested_ver,
+                Path(tmp_bundle),
+                github_repo=args.github_repo,
+                pubkey_path=args.pubkey,
+                existing_prefix=args.prefix,
+            )
+            result = updater.run_update(
+                dl['bundle_dir'],
+                manifest_path=dl['manifest_path'],
+                sig_path=dl['sig_path'],
+                dry_run=args.dry_run,
+            )
+            result['release_tag'] = dl['tag']
     print(json.dumps(result, indent=2, sort_keys=True))
 
 
