@@ -2,16 +2,30 @@
 """Generate structured Russian/Markdown GitHub Release notes with changelog and install commands."""
 import argparse
 from pathlib import Path
+import re
+import shutil
 import subprocess
 import sys
 
 DEFAULT_REPO = 'greatxof/3xui-work-sun'
+_SAFE_TAG_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
+_SAFE_REPO_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}/[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$')
 
 
-def _git_lines(repo_root, args):
+def sanitize_git_ref(value):
+    """Validate and return a safe Git tag/ref string without option prefixes."""
+    raw = str(value or '').strip()
+    if '..' in raw or not _SAFE_TAG_RE.fullmatch(raw):
+        raise ValueError(f'unsafe release tag: {value!r}')
+    return raw
+
+
+def _run_git_read_lines(repo_root, cmd_args):
+    git_bin = shutil.which('git') or 'git'
     try:
         res = subprocess.run(
-            ['git', '-C', str(repo_root), *args],
+            [git_bin, *cmd_args],
+            cwd=str(Path(repo_root).resolve()),
             capture_output=True,
             text=True,
             timeout=10,
@@ -22,45 +36,69 @@ def _git_lines(repo_root, args):
     return [line.strip() for line in res.stdout.splitlines() if line.strip()]
 
 
+def _known_tags_map(repo_root):
+    tags = _run_git_read_lines(repo_root, ['tag', '--list'])
+    return {t: t for t in tags if _SAFE_TAG_RE.fullmatch(t) and '..' not in t}
+
+
 def find_previous_tag(repo_root, current_tag):
     """Return the nearest ancestor release tag before current_tag, or None."""
-    tag = str(current_tag or '').strip()
-    if not tag:
-        return None
-    lines = _git_lines(repo_root, ['describe', '--tags', '--abbrev=0', f'{tag}^'])
+    safe_tag = sanitize_git_ref(current_tag)
+    known = _known_tags_map(repo_root)
+    if safe_tag not in known:
+        tags = sorted(known.keys())
+        return tags[-1] if tags else None
+    resolved_tag = known[safe_tag]
+    lines = _run_git_read_lines(repo_root, ['describe', '--tags', '--abbrev=0', f'{resolved_tag}^'])
     return lines[0] if lines else None
 
 
 def collect_changelog_lines(repo_root, current_tag, previous_tag=None):
     """Collect bullet lines summarizing commits between previous_tag and current_tag."""
-    rev_spec = f'{previous_tag}..{current_tag}' if previous_tag else f'{current_tag}'
-    args = ['log', '--no-merges', '--pretty=format:- %s (%h)']
-    if not previous_tag:
-        args.extend(['-n', '25'])
-    args.append(rev_spec)
-    lines = _git_lines(repo_root, args)
+    safe_curr = sanitize_git_ref(current_tag)
+    known = _known_tags_map(repo_root)
+    lines = []
+    if safe_curr in known:
+        resolved_curr = known[safe_curr]
+        if previous_tag:
+            safe_prev = sanitize_git_ref(previous_tag)
+            if safe_prev in known:
+                resolved_prev = known[safe_prev]
+                lines = _run_git_read_lines(
+                    repo_root,
+                    ['log', '--no-merges', '--pretty=format:- %s (%h)', f'{resolved_prev}..{resolved_curr}'],
+                )
+        if not lines:
+            lines = _run_git_read_lines(
+                repo_root,
+                ['log', '--no-merges', '-n', '25', '--pretty=format:- %s (%h)', resolved_curr],
+            )
     if not lines:
-        lines = _git_lines(repo_root, ['log', '--no-merges', '-n', '15', '--pretty=format:- %s (%h)'])
+        lines = _run_git_read_lines(repo_root, ['log', '--no-merges', '-n', '15', '--pretty=format:- %s (%h)'])
     return lines
 
 
 def render_release_notes(tag, *, previous_tag=None, commits=(), repo=DEFAULT_REPO):
     """Render complete GitHub Release body with changelog and verified install/upgrade instructions."""
-    tag_str = str(tag).strip() or 'v1.2.0'
-    raw_url = f'https://raw.githubusercontent.com/{repo}/main/quick-install.sh'
+    tag_str = sanitize_git_ref(tag)
+    repo_str = str(repo or '').strip() or DEFAULT_REPO
+    if '..' in repo_str or not _SAFE_REPO_RE.fullmatch(repo_str):
+        raise ValueError(f'unsafe repository slug: {repo!r}')
+    raw_url = f'https://raw.githubusercontent.com/{repo_str}/main/quick-install.sh'
     changelog_items = list(commits) if commits else ['- См. историю коммитов в ветке `main`.']
 
     lines = [
-        f'# Релиз {tag_str} (`{repo}`)',
+        f'# Релиз {tag_str} (`{repo_str}`)',
         '',
         '## Изменения (CHANGELOG)',
         '',
         *changelog_items,
     ]
     if previous_tag:
+        prev_str = sanitize_git_ref(previous_tag)
         lines.extend([
             '',
-            f'Полный diff: https://github.com/{repo}/compare/{previous_tag}...{tag_str}',
+            f'Полный diff: https://github.com/{repo_str}/compare/{prev_str}...{tag_str}',
         ])
 
     lines.extend([
@@ -117,10 +155,11 @@ def main(argv=None):
     parser.add_argument('--output', type=Path)
     args = parser.parse_args(argv)
 
+    tag = sanitize_git_ref(args.tag)
     repo_root = args.repo_root.resolve()
-    prev_tag = find_previous_tag(repo_root, args.tag)
-    commits = collect_changelog_lines(repo_root, args.tag, prev_tag)
-    notes = render_release_notes(args.tag, previous_tag=prev_tag, commits=commits, repo=args.repo)
+    prev_tag = find_previous_tag(repo_root, tag)
+    commits = collect_changelog_lines(repo_root, tag, prev_tag)
+    notes = render_release_notes(tag, previous_tag=prev_tag, commits=commits, repo=args.repo)
     if args.output:
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_bytes(notes.encode('utf-8'))

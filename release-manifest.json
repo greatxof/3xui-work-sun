@@ -126,12 +126,12 @@
       "users"
     ]
   },
-  "generatedAtUtc": "2026-11-30T14:23:47Z",
+  "generatedAtUtc": "2026-11-30T14:42:55Z",
   "git": {
     "branch": "main",
-    "buildCommit": "838079ff461687b23d493a2604795a8ffb35c947",
+    "buildCommit": "432a7f651ed81d09c9a4514454bcf04042fe4848",
     "repository": "https://github.com/greatxof/3xui-work-sun",
-    "sourceCommit": "838079ff461687b23d493a2604795a8ffb35c947"
+    "sourceCommit": "432a7f651ed81d09c9a4514454bcf04042fe4848"
   },
   "project": "3xui-work-sun",
   "releaseFiles": {
@@ -173,7 +173,7 @@
     "release/xray_core_manager.py": "86d718b81e8912528292a4c6376875d30c642d5e22e51a2cafe2113d2dc9d0c3",
     "release/xray_preflight.py": "ba67a30b3c39e25a873ddb40e90572122b869fa5aa9d2acdb89854334d0d62f7",
     "scripts/generate_release_manifest.py": "a24c19a683e51ad58db07414917a04c2ebd0ced061f223d498a9abbdc526e44c",
-    "scripts/generate_release_notes.py": "fd6de84da469122a90eb42f0933a979fe25476ef9f54b8ce6ec97bf3552896db",
+    "scripts/generate_release_notes.py": "87e77f67ca64cc67080c1ab95e583e4205bb251ecddec0bdbbef539ef0d37471",
     "scripts/mtu_pqtls_matrix.py": "fbcca9cc4df83dc7db2893c7c2cf70f3c0d50491e8e8335fbd516ef79cdc2122",
     "scripts/secret_scan.py": "004c19a5dd706993a1456eed2cd2fd267caea4fbc6751d48ddcff4e42812e94c",
     "scripts/verify_release_consistency.py": "041eccf5c627ce5d55c9faa49b732383b7fe2458af1d0129cc28398300c4ac77",

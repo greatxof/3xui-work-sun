@@ -532,10 +532,10 @@ func extractXrayFromZip(zipFileName, destPath string) error {
 	}
 	defer rc.Close()
 
-	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(destPath), 0o750); err != nil {
 		return err
 	}
-	out, err := os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+	out, err := os.OpenFile(destPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o700)
 	if err != nil {
 		return err
 	}
@@ -553,7 +553,7 @@ func extractXrayFromZip(zipFileName, destPath string) error {
 		_ = os.Remove(destPath)
 		return fmt.Errorf("unexpected xray binary size: %d bytes", n)
 	}
-	return os.Chmod(destPath, 0o755)
+	return os.Chmod(destPath, 0o700)
 }
 
 func copyBinaryFile(src, dst string, mode os.FileMode) error {
@@ -648,7 +648,7 @@ func (s *ServerService) updateXrayWithDeps(version string, deps xrayUpdateDeps) 
 	}
 	defer os.Remove(zipFileName)
 
-	if err := os.MkdirAll(filepath.Dir(deps.targetBinary), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(deps.targetBinary), 0o750); err != nil {
 		return err
 	}
 	stagedFile, err := os.CreateTemp(filepath.Dir(deps.targetBinary), ".xray-stage-*")
@@ -671,7 +671,7 @@ func (s *ServerService) updateXrayWithDeps(version string, deps xrayUpdateDeps) 
 	backupPath := fmt.Sprintf("%s.bak-%d", deps.targetBinary, time.Now().UnixNano())
 	hasBackup := false
 	if _, statErr := os.Stat(deps.targetBinary); statErr == nil {
-		if err := copyBinaryFile(deps.targetBinary, backupPath, 0o755); err != nil {
+		if err := copyBinaryFile(deps.targetBinary, backupPath, 0o700); err != nil {
 			return fmt.Errorf("backup current xray binary: %w", err)
 		}
 		hasBackup = true
@@ -681,7 +681,7 @@ func (s *ServerService) updateXrayWithDeps(version string, deps xrayUpdateDeps) 
 		if !hasBackup {
 			return cause
 		}
-		if rbCopyErr := copyBinaryFile(backupPath, deps.targetBinary, 0o755); rbCopyErr != nil {
+		if rbCopyErr := copyBinaryFile(backupPath, deps.targetBinary, 0o700); rbCopyErr != nil {
 			return fmt.Errorf("xray update failed (%w) AND rollback failed (%v); backup kept at %s", cause, rbCopyErr, backupPath)
 		}
 		if rbStartErr := deps.restartFn(); rbStartErr != nil {

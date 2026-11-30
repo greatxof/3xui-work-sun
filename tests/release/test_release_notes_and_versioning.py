@@ -117,6 +117,10 @@ class ReleaseNotesTests(unittest.TestCase):
             self.assertIn(required, body)
 
     def test_cli_generates_output_file(self):
+        with self.assertRaises(ValueError):
+            rel_notes.sanitize_git_ref('--exec=bad')
+        with self.assertRaises(ValueError):
+            rel_notes.sanitize_git_ref('v1.2.0..v1.3.0')
         with tempfile.TemporaryDirectory() as td:
             out_path = Path(td) / 'notes.md'
             rc = rel_notes.main(['--tag', 'v1.2.0', '--out', str(out_path)])
