@@ -1,0 +1,324 @@
+#!/usr/bin/env python3
+"""Unified CLI for 3xui-work-sun Xray core management, h2Flow inbound preset, and preflight."""
+import argparse
+import json
+from pathlib import Path
+import sys
+
+try:
+    import inbound_h2flow as h2flow_mod
+    import xray_core_manager as core_mgr
+    import xray_preflight as preflight
+except ImportError:  # pragma: no cover
+    from release import inbound_h2flow as h2flow_mod
+    from release import xray_core_manager as core_mgr
+    from release import xray_preflight as preflight
+
+
+def _emit(payload, as_json: bool) -> None:
+    if as_json:
+        print(json.dumps(payload, indent=2, ensure_ascii=False))
+        return
+    if isinstance(payload, list):
+        for item in payload:
+            if isinstance(item, dict) and 'profile_id' in item:
+                feats = ', '.join(k for k, v in (item.get('features') or {}).items() if v)
+                print(f"{item['profile_id']:20s} {item['repo']:24s} [{feats}]")
+            else:
+                print(item)
+        return
+    if isinstance(payload, dict):
+        for key, val in payload.items():
+            if isinstance(val, (dict, list)):
+                print(f'{key}: {json.dumps(val, ensure_ascii=False)}')
+            else:
+                print(f'{key}: {val}')
+        return
+    print(payload)
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog='3xui-work-sun',
+        description='3xui-work-sun Xray core, h2Flow inbound, and preflight CLI',
+    )
+    sub_root = parser.add_subparsers(dest='section', required=True)
+
+    # --- core ---
+    core_p = sub_root.add_parser('core', help='Manage Xray core profiles (upstream vs Jolymmiles h2Flow)')
+    core_sub = core_p.add_subparsers(dest='action', required=True)
+
+    def add_core_paths(p):
+        p.add_argument('--bin-path', type=Path, help='Override target xray binary path')
+        p.add_argument('--config-path', type=Path, help='Override Xray config.json path')
+        p.add_argument('--service', help='Override systemd service name')
+        p.add_argument('--state-file', type=Path, default=core_mgr.DEFAULT_STATE_FILE)
+        p.add_argument('--json', action='store_true', help='Output JSON')
+
+    p_clist = core_sub.add_parser('list', help='List registered Xray core profiles')
+    p_clist.add_argument('--json', action='store_true', help='Output JSON')
+
+    p_cstatus = core_sub.add_parser('status', help='Show active Xray core binary, version, and features')
+    add_core_paths(p_cstatus)
+
+    p_cverify = core_sub.add_parser('verify', help='Verify an Xray binary (version + minimal/h2Flow/live test)')
+    add_core_paths(p_cverify)
+    p_cverify.add_argument('--expect-h2flow', action='store_true', help='Fail if h2Flow probe fails')
+
+    p_cswitch = core_sub.add_parser('switch', help='Download, verify, backup, and switch active Xray core')
+    p_cswitch.add_argument('profile_id', help='Profile ID (e.g. upstream, jolymmiles-h2flow)')
+    p_cswitch.add_argument('--tag', default='latest', help='Release tag (default: latest)')
+    p_cswitch.add_argument('--backup-root', type=Path, default=core_mgr.DEFAULT_BACKUP_ROOT)
+    p_cswitch.add_argument('--no-restart', action='store_true', help='Do not restart systemd service')
+    p_cswitch.add_argument('--dry-run', action='store_true', help='Download and test without replacing live binary')
+    add_core_paths(p_cswitch)
+
+    p_croll = core_sub.add_parser('rollback', help='Roll back to previous backed-up Xray binary')
+    p_croll.add_argument('--backup-root', type=Path, default=core_mgr.DEFAULT_BACKUP_ROOT)
+    p_croll.add_argument('--no-restart', action='store_true', help='Do not restart systemd service')
+    add_core_paths(p_croll)
+
+    # --- inbound ---
+    ib_p = sub_root.add_parser('inbound', help='Create and export xhttp-reality-encryption-xtls-h2Flow inbounds')
+    ib_sub = ib_p.add_subparsers(dest='action', required=True)
+
+    p_create = ib_sub.add_parser(
+        'create-h2flow',
+        help='Generate (and optionally apply to Panel API) xhttp-reality-encryption-xtls-h2Flow inbound',
+    )
+    p_create.add_argument('--port', type=int, required=True, help='TCP port for inbound')
+    p_create.add_argument('--server-host', required=True, help='Public domain or IP for client export')
+    p_create.add_argument('--listen', default='0.0.0.0', help='Bind IP address (default: 0.0.0.0)')
+    p_create.add_argument('--tag', default=h2flow_mod.DEFAULT_TAG)
+    p_create.add_argument('--remark', default=h2flow_mod.DEFAULT_TAG)
+    p_create.add_argument('--email', default='h2flow-client')
+    p_create.add_argument('--path', default=h2flow_mod.DEFAULT_XHTTP_PATH)
+    p_create.add_argument('--mode', default=h2flow_mod.DEFAULT_XHTTP_MODE, choices=('auto', 'packet-up', 'stream-up', 'stream-one'))
+    p_create.add_argument('--xhttp-host', default='')
+    p_create.add_argument('--target', default=h2flow_mod.DEFAULT_PRIMARY_TARGET, help='Primary REALITY target host:port')
+    p_create.add_argument('--fallback-target', action='append', dest='fallback_targets', help='Spare REALITY target host:port')
+    p_create.add_argument('--sni', dest='server_name', help='Override REALITY serverName (SNI)')
+    p_create.add_argument('--fp', dest='fingerprint', default='chrome', help='uTLS fingerprint (default: chrome)')
+    p_create.add_argument('--no-probe', action='store_true', help='Skip live TLS 1.3 probe of REALITY target')
+    p_create.add_argument('--bin-path', type=Path, help='Override Xray binary path')
+    p_create.add_argument('--config-path', type=Path, help='Override Xray config.json path')
+    p_create.add_argument('--state-file', type=Path, default=core_mgr.DEFAULT_STATE_FILE)
+    p_create.add_argument('--fallback-upstream', action='store_true', help='Strip h2Flow/muxKeepAlive if core is upstream')
+    p_create.add_argument('--auto-switch-core', action='store_true', help='Auto-switch core to jolymmiles-h2flow if needed')
+    p_create.add_argument('--apply-panel', action='store_true', help='Add inbound via 3x-ui Panel API and verify config.json')
+    p_create.add_argument('--panel-state-file', type=Path, default=h2flow_mod.DEFAULT_PANEL_STATE_FILE)
+    p_create.add_argument('--out-file', type=Path, help='Optional file path to write JSON output (0600)')
+    p_create.add_argument('--json', action='store_true', help='Output JSON')
+
+    p_probe = ib_sub.add_parser('probe-reality', help='Probe primary and spare REALITY targets (TLS 1.3 + ALPN)')
+    p_probe.add_argument('--target', default=h2flow_mod.DEFAULT_PRIMARY_TARGET)
+    p_probe.add_argument('--fallback-target', action='append', dest='fallback_targets')
+    p_probe.add_argument('--sni', dest='server_name')
+    p_probe.add_argument('--timeout', type=float, default=5.0)
+    p_probe.add_argument('--json', action='store_true')
+
+    p_vfy = ib_sub.add_parser(
+        'verify-h2flow',
+        help='Check (and optionally repair) h2Flow/muxKeepAlive/flow="" drift across Panel DB and config.json',
+    )
+    p_vfy.add_argument('--tag', default=h2flow_mod.DEFAULT_TAG)
+    p_vfy.add_argument('--inbound-id', type=int)
+    p_vfy.add_argument('--repair', action='store_true', help='Repair detected drift via Panel API and safer_apply_xray_config')
+    p_vfy.add_argument('--panel-state-file', type=Path, default=h2flow_mod.DEFAULT_PANEL_STATE_FILE)
+    p_vfy.add_argument('--db-path', type=Path, default=Path('/var/lib/3xui-pro-fork/x-ui.db'))
+    p_vfy.add_argument('--config-path', type=Path, default=Path('/opt/3xui-pro-fork/panel/bin/config.json'))
+    p_vfy.add_argument('--bin-path', type=Path, default=Path('/opt/3xui-pro-fork/panel/bin/xray-linux-amd64'))
+    p_vfy.add_argument('--service', default='3xui-pro-fork.service')
+    p_vfy.add_argument('--no-restart', action='store_true')
+    p_vfy.add_argument('--json', action='store_true')
+
+    # --- preflight ---
+    pf_p = sub_root.add_parser('preflight', help='Xray v26.11.9+ preflight checks and safer config apply')
+    pf_sub = pf_p.add_subparsers(dest='action', required=True)
+
+    p_chk = pf_sub.add_parser('check-config', help='Run Xray v26.11.9+ preflight validation on a config JSON')
+    p_chk.add_argument('--config', type=Path, required=True)
+    p_chk.add_argument('--bin-path', type=Path, help='Optional Xray binary to check core capabilities')
+    p_chk.add_argument('--state-file', type=Path, default=core_mgr.DEFAULT_STATE_FILE)
+    p_chk.add_argument('--auto-fix-freedom', action='store_true', help='Normalize deprecated freedom blockDelay in preview')
+    p_chk.add_argument('--json', action='store_true')
+
+    p_apply = pf_sub.add_parser('apply-config', help='Safely apply a candidate Xray config with port check, -test, and rollback')
+    p_apply.add_argument('--candidate', type=Path, required=True)
+    p_apply.add_argument('--config', type=Path, required=True)
+    p_apply.add_argument('--bin-path', type=Path, required=True)
+    p_apply.add_argument('--service', help='Systemd unit to restart after atomic replace')
+    p_apply.add_argument('--backup-dir', type=Path)
+    p_apply.add_argument('--no-restart', action='store_true')
+    p_apply.add_argument('--json', action='store_true')
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    try:
+        if args.section == 'core':
+            if args.action == 'list':
+                res = core_mgr.list_core_profiles()
+            elif args.action == 'status':
+                res = core_mgr.get_active_core_status(
+                    bin_path=args.bin_path,
+                    config_path=args.config_path,
+                    service=args.service,
+                    state_file=args.state_file,
+                )
+            elif args.action == 'verify':
+                bpath, cpath, _ = core_mgr.detect_live_layout(
+                    bin_path=args.bin_path,
+                    config_path=args.config_path,
+                    service=args.service,
+                )
+                expected = {'h2Flow': True} if args.expect_h2flow else None
+                res = core_mgr.verify_xray_binary(bpath, expected_features=expected, live_config_path=cpath)
+            elif args.action == 'switch':
+                res = core_mgr.switch_core(
+                    args.profile_id,
+                    tag=args.tag,
+                    bin_path=args.bin_path,
+                    config_path=args.config_path,
+                    service=args.service,
+                    state_file=args.state_file,
+                    backup_root=args.backup_root,
+                    restart=not args.no_restart,
+                    dry_run=args.dry_run,
+                )
+            elif args.action == 'rollback':
+                res = core_mgr.rollback_core(
+                    bin_path=args.bin_path,
+                    config_path=args.config_path,
+                    service=args.service,
+                    state_file=args.state_file,
+                    backup_root=args.backup_root,
+                    restart=not args.no_restart,
+                )
+            else:
+                parser.error(f'unsupported core action: {args.action}')
+                return 2
+
+        elif args.section == 'inbound':
+            if args.action == 'probe-reality':
+                fallbacks = tuple(args.fallback_targets) if args.fallback_targets else h2flow_mod.DEFAULT_FALLBACK_TARGETS
+                selected, audit = preflight.select_reality_target(
+                    args.target,
+                    fallbacks,
+                    server_name=args.server_name,
+                    timeout=args.timeout,
+                )
+                res = {'selected': selected, 'probes': audit}
+            elif args.action == 'create-h2flow':
+                compat = 'auto-switch' if args.auto_switch_core else ('fallback' if args.fallback_upstream else 'strict')
+                fallbacks = tuple(args.fallback_targets) if args.fallback_targets else h2flow_mod.DEFAULT_FALLBACK_TARGETS
+                bpath, cpath, svc = core_mgr.detect_live_layout(
+                    bin_path=args.bin_path,
+                    config_path=args.config_path,
+                )
+                status = core_mgr.get_active_core_status(
+                    bin_path=bpath,
+                    config_path=cpath,
+                    service=svc,
+                    state_file=args.state_file,
+                )
+                bundle = h2flow_mod.build_h2flow_inbound(
+                    port=args.port,
+                    server_host=args.server_host,
+                    listen=args.listen,
+                    xray_bin=bpath,
+                    core_status=status,
+                    compat_mode=compat,
+                    tag=args.tag,
+                    remark=args.remark,
+                    email=args.email,
+                    path=args.path,
+                    xhttp_host=args.xhttp_host,
+                    mode=args.mode,
+                    target=args.target,
+                    fallback_targets=fallbacks,
+                    server_name=args.server_name,
+                    probe_target=not args.no_probe,
+                    fingerprint=args.fingerprint,
+                )
+                if args.apply_panel:
+                    apply_res = h2flow_mod.apply_inbound_via_panel_api(
+                        bundle,
+                        panel_state_file=args.panel_state_file,
+                        config_path=cpath or Path('/opt/3xui-pro-fork/panel/bin/config.json'),
+                        xray_bin=bpath,
+                    )
+                    bundle['panelApply'] = apply_res
+                if args.out_file:
+                    preflight._atomic_write_json_file(args.out_file, bundle, mode=0o600)
+                res = bundle
+            elif args.action == 'verify-h2flow':
+                res = h2flow_mod.verify_h2flow_drift(
+                    tag=args.tag,
+                    inbound_id=args.inbound_id,
+                    repair=args.repair,
+                    panel_state_file=args.panel_state_file,
+                    db_path=args.db_path,
+                    config_path=args.config_path,
+                    xray_bin=args.bin_path,
+                    service=args.service,
+                    restart=not args.no_restart,
+                )
+                _emit(res, args.json)
+                return 0 if res.get('status') in ('OK', 'REPAIRED') else 1
+            else:
+                parser.error(f'unsupported inbound action: {args.action}')
+                return 2
+
+        elif args.section == 'preflight':
+            if args.action == 'check-config':
+                cfg = json.loads(args.config.read_text(encoding='utf-8'))
+                features = None
+                if args.bin_path or args.state_file.exists():
+                    st = core_mgr.get_active_core_status(bin_path=args.bin_path, state_file=args.state_file)
+                    features = st.get('features')
+                report = preflight.validate_xray_config(
+                    cfg,
+                    core_features=features,
+                    auto_fix_freedom=args.auto_fix_freedom,
+                )
+                res = {
+                    'ok': report.ok,
+                    'errors': report.errors,
+                    'warnings': report.warnings,
+                }
+                _emit(res, args.json)
+                return 0 if report.ok else 1
+            elif args.action == 'apply-config':
+                cand = json.loads(args.candidate.read_text(encoding='utf-8'))
+                res = preflight.safer_apply_xray_config(
+                    cand,
+                    config_path=args.config,
+                    xray_bin=args.bin_path,
+                    service=args.service,
+                    backup_dir=args.backup_dir,
+                    restart=not args.no_restart,
+                )
+            else:
+                parser.error(f'unsupported preflight action: {args.action}')
+                return 2
+        else:
+            parser.error(f'unsupported section: {args.section}')
+            return 2
+
+        _emit(res, args.json)
+        return 0
+    except (core_mgr.CoreManagerError, preflight.PreflightError, h2flow_mod.InboundH2FlowError, OSError, ValueError) as exc:
+        if getattr(args, 'json', False):
+            print(json.dumps({'status': 'ERROR', 'error': str(exc)}, ensure_ascii=False))
+        else:
+            print(f'ERROR: {exc}', file=sys.stderr)
+        return 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

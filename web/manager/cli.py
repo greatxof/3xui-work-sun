@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import sys
 
+from .admin_web import run_admin_server
 from .deployer import deploy_site, preview_site, status_report, verify_active
 from .nginx_integrator import map_domain, unmap_domain
 from .registry import list_sites
@@ -102,10 +103,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_unmap.add_argument('--no-nginx', action='store_true')
     add_common(p_unmap)
 
+    p_admin = web_sub.add_parser('admin', help='Run loopback Admin Web UI/API for Xray core & h2Flow')
+    p_admin.add_argument('--host', default='127.0.0.1')
+    p_admin.add_argument('--port', type=int, default=18090)
+    p_admin.add_argument('--check', action='store_true', help='Run self-check against loopback server and exit')
+    p_admin.add_argument('--json', action='store_true', help='Output JSON')
+
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if raw_argv and raw_argv[0] in ('core', 'inbound', 'preflight'):
+        from release.work_sun_cli import main as release_main
+        return release_main(raw_argv)
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.section != 'web':
@@ -204,6 +215,12 @@ def main(argv: list[str] | None = None) -> int:
                 state_file=args.state_file,
                 nginx_conf=args.nginx_conf,
                 apply_nginx=not args.no_nginx,
+            )
+        elif action == 'admin':
+            result = run_admin_server(
+                host=args.host,
+                port=args.port,
+                check=args.check,
             )
         else:
             parser.error(f'unsupported action: {action}')

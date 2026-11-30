@@ -77,8 +77,79 @@ sudo ./upgrade.sh --bundle-dir /path/to/verified-bundle
 
 Nginx обслуживает только `location = /`, `location ^~ /assets/` и `location = /favicon.ico` (`204 No Content`), не затрагивая ACME-валидацию, `/xhttp/`, `/sub/`, `/json/`, `/clash/` и закрытый путь панели. На домене подписок `/` строго возвращает `404`. Подробности: [docs/web/README.md](docs/web/README.md), [docs/web/NGINX_INTEGRATION.md](docs/web/NGINX_INTEGRATION.md), [docs/web/BROWSER_QA_REPORT.md](docs/web/BROWSER_QA_REPORT.md).
 
+## Менеджер ядер Xray (`upstream` и `Jolymmiles/Xray-core`)
+
+CLI `3xui-work-sun core` управляет переключением и откатом бинарника Xray без нарушения работы панели:
+
+- **`upstream`** (`XTLS/Xray-core`): официальное стабильное ядро (`v26.11.9+`).
+- **`jolymmiles-h2flow`** (`Jolymmiles/Xray-core`): форк с поддержкой `xhttpSettings.h2Flow` (HTTP/2 flow-control governor), `muxKeepAliveSecs` / `muxKeepAliveBytes`, `h2mux` / `sing-mux` и опциональным `requireMlkem: false` для REALITY.
+
+```bash
+# Список профилей и статус активного ядра
+3xui-work-sun core list
+3xui-work-sun core status --json
+3xui-work-sun core verify --expect-h2flow
+
+# Переключение на Jolymmiles/Xray-core (авто-определение amd64/arm64, проверка .dgst,
+# pre-swap прогон xray run -test, резервная копия и автооткат при сбое рестарта)
+sudo 3xui-work-sun core switch jolymmiles-h2flow
+
+# Быстрый откат к предыдущему бинарнику (fail-closed, если config.json использует h2Flow)
+sudo 3xui-work-sun core rollback
+```
+
+## Пресет `xhttp-reality-encryption-xtls-h2Flow` и Preflight-проверки
+
+Команда `3xui-work-sun inbound create-h2flow` генерирует ключи (`xray x25519`, `xray vlessenc` ML-KEM-768, `UUID`, `shortId`), проверяет доступность REALITY `target` по TLS 1.3 (`ALPN h2`) с автоматическим fallback на резервную цель и экспортирует клиентские конфиги (`VLESS URI`, Jolymmiles `h2Flow` + `h2mux` JSON, fallback JSON для официального Xray, `sing-box` и `Mihomo`).
+
+> [!IMPORTANT]
+> **`clients[].flow` в пресете `xhttp-reality-encryption-xtls-h2Flow` обязательно остаётся пустым (`""`, `disableFlow: true`)**: поток `xtls-rprx-vision` работает только поверх `raw`/`tcp` и несовместим с транспортом `xhttp`. Защиту от DPI и мультиплексирование обеспечивают `xhttp` + `REALITY` + `VLESS Encryption` (`mlkem768x25519plus`) + `h2Flow` + серверный `h2mux` / `Mux.Cool`.
+>
+> При управлении таким инбаундом используйте CLI (`3xui-work-sun inbound`) или Panel API: стандартная веб-форма `3x-ui v3.11.0` использует строгую Zod-схему и при пересохранении через браузер удаляет нестандартные поля `h2Flow`, `muxKeepAliveSecs` и `muxKeepAliveBytes`.
+
+```bash
+# Проверка REALITY-цели (TLS 1.3 + ALPN h2) с резервным списком
+3xui-work-sun inbound probe-reality --target www.microsoft.com:443 --fallback-target www.apple.com:443
+
+# Создание инбаунда на свободном порту (на ядре upstream можно добавить --auto-switch-core или --fallback-upstream)
+sudo 3xui-work-sun inbound create-h2flow \
+  --port 10443 \
+  --server-host vpn.example.com \
+  --apply-panel \
+  --out-file /root/h2flow-client-bundle.json
+
+# Защита от дрейфа параметров (если форму пересохранили в веб-панели 3x-ui)
+sudo 3xui-work-sun inbound verify-h2flow --repair --json
+
+# Preflight-валидация шаблонов по стандартам Xray v26.11.9+ и безопасное применение конфига
+3xui-work-sun preflight check-config --config /opt/3xui-pro-fork/panel/bin/config.json --json
+
+# Loopback Admin Web UI / API (127.0.0.1:18090, переключение ядер + экспорт h2Flow)
+3xui-work-sun web admin --port 18090
+```
+
+## Установка с нуля и обновление с предыдущей версии
+
+Подробное пошаговое руководство с примерами выводов вынесено в [docs/GUIDE_XRAY_CORE_AND_H2FLOW.md](docs/GUIDE_XRAY_CORE_AND_H2FLOW.md).
+
+### Установка новой версии с нуля (`Clean Install`)
+1. Подготовьте Debian 13 (`amd64`, `systemd`; для `core switch` поддерживаются `amd64`/`arm64`) с открытыми портами `80/tcp`, `443/tcp`, `8443/tcp`, `9443/tcp`, `10443/tcp`, `24443/udp`, `29177/udp`, `51820/udp`.
+2. Выполните `sudo ./install.sh --domain vpn.example.com --sub-domain sub.example.com --acme-email admin@example.com --web-placeholder xonix` и проверьте `3xui-work-sun --help`.
+3. Переключите ядро на кастомное `Jolymmiles/Xray-core`: `sudo 3xui-work-sun core switch jolymmiles-h2flow --json` (активирует `h2Flow`, `h2mux`/`sing-mux`, `Mux.Cool` KeepAlive, проверяет `.dgst` и валидирует `h2Flow`).
+4. Проверьте REALITY-цель (`3xui-work-sun inbound probe-reality`) и создайте пресет `xhttp-reality-encryption-xtls-h2Flow` (`sudo 3xui-work-sun inbound create-h2flow --port 10443 --server-host vpn.example.com --apply-panel --out-file /root/h2flow-client-bundle.json`).
+5. Проверьте здоровье (`preflight check-config`, `xray run -test`, `inbound verify-h2flow`, `systemctl is-active 3xui-pro-fork.service`) и экспортируйте клиентские профили (`VLESS URI`, Jolymmiles JSON, официальный Xray JSON, `sing-box`, `Mihomo`).
+
+### Обновление с предыдущей версии (`In-Place Upgrade`)
+1. Сделайте обязательный бэкап: онлайн-снапшот `/var/lib/3xui-pro-fork/x-ui.db` (`PRAGMA integrity_check`), бинарник `xray-linux-amd64`, `config.json`, unit `3xui-pro-fork.service`, `preview-panel.json`.
+2. Обновите репозиторий (`git pull --ff-only origin main`) и скопируйте обновлённые модули `release/` и `web/manager/` + `bin/3xui-work-sun` в `/opt/3xui-work-sun/` без изменения БД и существующих пользователей.
+3. Прогоните `3xui-work-sun preflight check-config --config /opt/3xui-pro-fork/panel/bin/config.json --auto-fix-freedom --json` (проверка незашифрованных outbound в `100.64.0.0/10` и `198.18.0.0/15`, секции `geodata` и `freedom` `blockDelay` → `delay`).
+4. Переключите ядро (`sudo 3xui-work-sun core switch jolymmiles-h2flow --json`) и убедитесь через `xray api lsi`, что все существующие инбаунды активны.
+5. Добавьте `xhttp-reality-encryption-xtls-h2Flow` на свободный порт и проверяйте отсутствие дрейфа командой `sudo 3xui-work-sun inbound verify-h2flow --repair --json` (для отката ядра используйте `sudo 3xui-work-sun core rollback`).
+
 ## Навигация по документации
 
+- **Руководство (Clean Install, In-Place Upgrade, Jolymmiles h2Flow/h2mux)**: [docs/GUIDE_XRAY_CORE_AND_H2FLOW.md](docs/GUIDE_XRAY_CORE_AND_H2FLOW.md)
+- **Аудит и живая верификация**: [AUDIT_REPORT.md](AUDIT_REPORT.md), [VERIFICATION_REPORT.md](VERIFICATION_REPORT.md)
 - **Итоговый отчёт миграции и квалификации**: [docs/FINAL_PROJECT_MIGRATION_REPORT.md](docs/FINAL_PROJECT_MIGRATION_REPORT.md)
 - **Архитектура и ADR**: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DECISIONS.md](docs/DECISIONS.md)
 - **Эксплуатация и тестирование**: [docs/OPERATIONS.md](docs/OPERATIONS.md), [docs/TESTING.md](docs/TESTING.md)
