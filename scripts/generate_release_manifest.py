@@ -17,6 +17,7 @@ RELEASE_DIR = REPO_ROOT / 'release'
 if str(RELEASE_DIR) not in sys.path:
     sys.path.insert(0, str(RELEASE_DIR))
 
+import path_safety
 import preview_nginx_packages as nginx_pkgs
 import recovery_journal
 import release_contract as contract
@@ -132,7 +133,13 @@ def collect_web_placeholders(repo_root):
 
 def collect_release_files(repo_root):
     candidates = []
-    for rel in ('install.sh', 'upgrade.sh', 'uninstall.sh', contract.DEFAULT_SIGNING_PUBKEY_REL):
+    for rel in (
+        'install.sh',
+        'upgrade.sh',
+        'uninstall.sh',
+        'quick-install.sh',
+        contract.DEFAULT_SIGNING_PUBKEY_REL,
+    ):
         path = repo_root / rel
         if path.is_file() and not path.is_symlink():
             candidates.append((rel, path))
@@ -152,15 +159,36 @@ def collect_release_files(repo_root):
     return {rel: contract.sha256_file(path) for rel, path in sorted(set(candidates))}
 
 
+_ELF64_COMPONENTS = frozenset({'panel/x-ui', 'panel/bin/xray-linux-amd64', 'awg/awg', 'awg/amneziawg-go'})
+_PINNED_UPSTREAM_COMPONENTS = frozenset({'panel/bin/xray-linux-amd64', 'awg/awg', 'awg/amneziawg-go'})
+
+
+def _apply_artifact_dir(artifact_dir, artifact_files):
+    """Validate and update artifactFiles digests from an extracted bundle directory."""
+    adir = Path(artifact_dir)
+    for rel in sorted(artifact_files):
+        fpath = adir / rel
+        if fpath.is_symlink() or not fpath.is_file():
+            raise contract.ManifestValidationError(f'missing artifact file in {adir}: {rel}')
+        if rel in _ELF64_COMPONENTS:
+            contract.check_elf64_amd64(fpath)
+        digest = contract.sha256_file(fpath)
+        if rel in _PINNED_UPSTREAM_COMPONENTS and digest != ownership.PINNED_FILES[rel]:
+            raise contract.ManifestValidationError(f'pinned artifact SHA256 mismatch for {rel}')
+        artifact_files[rel] = digest
+
+
 def build_manifest(
     repo_root,
     *,
     version='3.11.0-work-sun',
     release_status='CANDIDATE',
     branch=None,
+    release_tag=None,
     source_commit=None,
     build_commit=None,
     artifact_dir=None,
+    panel_binary=None,
     generated_at_utc=None,
     go_version=None,
     node_version=None,
@@ -177,18 +205,15 @@ def build_manifest(
     artifact_files.update(awg_members)
 
     if artifact_dir is not None:
-        adir = Path(artifact_dir)
-        for rel in sorted(artifact_files):
-            fpath = adir / rel
-            if fpath.is_symlink() or not fpath.is_file():
-                raise contract.ManifestValidationError(f'missing artifact file in {adir}: {rel}')
-            if rel in ('panel/x-ui', 'panel/bin/xray-linux-amd64', 'awg/awg', 'awg/amneziawg-go'):
-                contract.check_elf64_amd64(fpath)
-            digest = contract.sha256_file(fpath)
-            if rel in ('panel/bin/xray-linux-amd64', 'awg/awg', 'awg/amneziawg-go'):
-                if digest != ownership.PINNED_FILES[rel]:
-                    raise contract.ManifestValidationError(f'pinned artifact SHA256 mismatch for {rel}')
-            artifact_files[rel] = digest
+        _apply_artifact_dir(artifact_dir, artifact_files)
+
+    if panel_binary is not None:
+        panel_path = path_safety.safe_confined_path(
+            panel_binary,
+            allowed_roots=(*path_safety.default_allowed_roots(), repo_root),
+        )
+        contract.check_elf64_amd64(panel_path)
+        artifact_files['panel/x-ui'] = contract.sha256_file(panel_path)
 
     git_branch = branch or _git_output(repo_root, 'rev-parse', '--abbrev-ref', 'HEAD') or 'main'
     if git_branch == 'HEAD':
@@ -196,6 +221,14 @@ def build_manifest(
     head_sha = _git_output(repo_root, 'rev-parse', 'HEAD') or ('0' * 40)
     src_commit = source_commit or head_sha
     bld_commit = build_commit or head_sha
+    git_block = {
+        'repository': contract.GIT_REPOSITORY,
+        'sourceCommit': src_commit,
+        'buildCommit': bld_commit,
+        'branch': git_branch,
+    }
+    if release_tag:
+        git_block['releaseTag'] = str(release_tag).strip()
 
     nginx_packages = {
         pkg: {'arch': arch, 'sha256': sha}
@@ -208,12 +241,7 @@ def build_manifest(
         'version': version,
         'releaseStatus': release_status,
         'generatedAtUtc': generated_at_utc or recovery_journal.utc_now_iso(),
-        'git': {
-            'repository': contract.GIT_REPOSITORY,
-            'sourceCommit': src_commit,
-            'buildCommit': bld_commit,
-            'branch': git_branch,
-        },
+        'git': git_block,
         'compiler': _probe_compiler(repo_root, go_version, node_version, python_version),
         'components': {
             'x-ui': {
@@ -297,9 +325,11 @@ def main():
     parser.add_argument('--version', default='3.11.0-work-sun')
     parser.add_argument('--status', choices=('CANDIDATE', 'RELEASED'), default='CANDIDATE')
     parser.add_argument('--branch')
+    parser.add_argument('--release-tag')
     parser.add_argument('--source-commit')
     parser.add_argument('--build-commit')
     parser.add_argument('--artifact-dir', type=Path)
+    parser.add_argument('--panel-binary', type=Path)
     parser.add_argument('--sign-key', type=Path, help='external Ed25519 private key PEM outside repository')
     parser.add_argument('--timestamp', help='override generatedAtUtc for reproducible builds')
     args = parser.parse_args()
@@ -309,9 +339,11 @@ def main():
         version=args.version,
         release_status=args.status,
         branch=args.branch,
+        release_tag=args.release_tag,
         source_commit=args.source_commit,
         build_commit=args.build_commit,
         artifact_dir=args.artifact_dir.resolve() if args.artifact_dir else None,
+        panel_binary=args.panel_binary.resolve() if args.panel_binary else None,
         generated_at_utc=args.timestamp,
     )
     out_path, sig_path = write_and_sign_manifest(

@@ -55,7 +55,7 @@ sudo apt-get install -y --no-install-recommends wireguard-tools dnsutils iputils
 
 ## Установка из GitHub (публичный репозиторий)
 
-Репозиторий проекта: `https://github.com/greatxof/3xui-work-sun.git` (публичный репозиторий, ветка по умолчанию: `main`, релизный тег: `v1.0.0`). Авторизация GitHub (`GH_TOKEN`, PAT или SSH-ключи) **не требуется**.
+Репозиторий проекта: `https://github.com/greatxof/3xui-work-sun.git` (публичный репозиторий, ветка по умолчанию: `main`, релизный тег: `v1.1.0`). Авторизация GitHub (`GH_TOKEN`, PAT или SSH-ключи) **не требуется**.
 
 ### Установка в одну команду (`quick-install.sh`)
 
@@ -110,10 +110,10 @@ sudo ./install.sh \
 - **Требования**: Debian 13 (`trixie`) `amd64`, `Python >= 3.11`, `openssl`, `tar`, `sha256sum`, `curl` (или `gh`).
 
 ```bash
-# Публичная загрузка подписанного релиза v1.0.0 без авторизации и проверка контрольных сумм
-mkdir -p 3xui-work-sun-v1.0.0 && cd 3xui-work-sun-v1.0.0
-curl -fsSLO https://github.com/greatxof/3xui-work-sun/releases/download/v1.0.0/SHA256SUMS
-curl -fsSLO https://github.com/greatxof/3xui-work-sun/releases/download/v1.0.0/3xui-work-sun-installer.tar.gz
+# Публичная загрузка подписанного релиза v1.1.0 без авторизации и проверка контрольных сумм
+mkdir -p 3xui-work-sun-v1.1.0 && cd 3xui-work-sun-v1.1.0
+curl -fsSLO https://github.com/greatxof/3xui-work-sun/releases/download/v1.1.0/SHA256SUMS
+curl -fsSLO https://github.com/greatxof/3xui-work-sun/releases/download/v1.1.0/3xui-work-sun-installer.tar.gz
 sha256sum -c --ignore-missing SHA256SUMS
 
 # Распаковка инсталлятора, веб-заглушек и конфигурации и запуск установки
@@ -127,12 +127,12 @@ sudo ./install.sh \
 
 ### Установка конкретной версии (тега) или ветки
 
-- **Для какого сценария подходит**: фиксация тега (`v1.0.0`) — для воспроизводимых production-развёртываний; ветка `main` — для получения актуальных коммитов разработки и тестовых прогонов.
+- **Для какого сценария подходит**: фиксация тега (`v1.1.0`) — для воспроизводимых production-развёртываний; ветка `main` — для получения актуальных коммитов разработки и тестовых прогонов.
 - **Требования**: `git` или `curl` для загрузки архива релиза/среза.
 
 ```bash
-# Клонирование конкретного релизного тега (v1.0.0)
-git clone --branch v1.0.0 --depth 1 https://github.com/greatxof/3xui-work-sun.git
+# Клонирование конкретного релизного тега (v1.1.0)
+git clone --branch v1.1.0 --depth 1 https://github.com/greatxof/3xui-work-sun.git
 cd 3xui-work-sun
 
 # Либо клонирование конкретной ветки (main)
@@ -141,12 +141,12 @@ cd 3xui-work-sun
 
 # Переключение уже склонированного репозитория на тег или ветку
 git fetch --tags origin
-git checkout v1.0.0
+git checkout v1.1.0
 # или обновление ветки разработки:
 git checkout main && git pull --ff-only origin main
 ```
 
-Для скачивания конкретного тега/ветки в виде исходного архива без `git clone` можно использовать прямые публичные URL GitHub (`https://github.com/greatxof/3xui-work-sun/archive/refs/tags/v1.0.0.tar.gz` и `https://github.com/greatxof/3xui-work-sun/archive/refs/heads/main.tar.gz`) без токенов и авторизации.
+Для скачивания конкретного тега/ветки в виде исходного архива без `git clone` можно использовать прямые публичные URL GitHub (`https://github.com/greatxof/3xui-work-sun/archive/refs/tags/v1.1.0.tar.gz` и `https://github.com/greatxof/3xui-work-sun/archive/refs/heads/main.tar.gz`) без токенов и авторизации.
 
 ### Проверка установки
 
@@ -188,8 +188,8 @@ sudo ./install.sh \
 | `--wg-port` / `--wg-subnet` | `51820` / `10.89.8.0/24` | Порт и подсеть чистого WireGuard |
 | `--awg-port` / `--awg-subnet` | `29177` / `10.88.32.0/24` | Порт и подсеть embedded AmneziaWG 3.1 |
 | `--hy2-port` | `24443` | UDP-порт Hysteria2 v2 |
-| `--panel-binary` | *авто (`dist/` или GitHub Release `v1.0.0`)* | Путь к локальному бинарнику `x-ui-linux-amd64` (`H01`) |
-| `--release-tag` | `v1.0.0` | Тег GitHub Release для автозагрузки бинарника `H01` |
+| `--panel-binary` | *авто (`dist/` или GitHub Release `v1.1.0`)* | Путь к локальному бинарнику `x-ui-linux-amd64` (`H01`) |
+| `--release-tag` | `v1.1.0` | Тег GitHub Release для автозагрузки бинарника `H01` |
 | `--no-print-credentials` | выкл | Не выводить итоговый блок с учётными данными панели |
 | `--dry-run` | выкл | Проверка параметров и окружения без мутации системы |
 | `--vless-only` | выкл | Legacy opt-out режим (3 VLESS + standalone `awg.service` на `/30`) |

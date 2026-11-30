@@ -128,11 +128,11 @@ sudo 3xui-work-sun core rollback --json
   - **H04**: 9-этапный безопасный обновлятор (`CHECK → VERIFY → BACKUP → DRY_RUN → STAGING → TEST → DEPLOY → VERIFY_POST → COMPLETE`) с проверкой Ed25519-подписи манифеста, SHA256-хэшей, ELF64 amd64 и автоматическим откатом.
   - **H05**: Подписанный Ed25519 `release-manifest.json` + `.sig` и верификатор паритета `scripts/verify_release_consistency.py` (`--local`, `--artifact-dir`, `--installed`).
 
-## Закреплённый стек компонентов (`v1.0.0` / `3.11.0-work-sun`)
+## Закреплённый стек компонентов (`v1.1.0` / `3.11.0-work-sun`)
 
 | Компонент | Версия | SHA256 |
 |---|---|---|
-| `panel/x-ui` | `3.11.0-work-sun` | `528593fe3d117df91dd82fbd1ff5eb85676cad488e9f38f0b57b12f158b7ec6d` |
+| `panel/x-ui` | `3.11.0-work-sun` (`v1.1.0`) | `661a47a75bae7a661b53e574565718cb4f325dca721f74b87e45da9f64f7a4dc` |
 | `panel/bin/xray-linux-amd64` | `26.11.9` | `e87bce586acdb9136aa5b1f1d9c8db9f1ea1d145b6d86368c7f6f662f9f6a66d` |
 | `panel/bin/geoip.dat` | pinned | `a6271d3c96361d96156e6d3f7cf1550ef21b00d2f951deb772f464db91e89ac5` |
 | `panel/bin/geosite.dat` | pinned | `e16ee9af893247f9c8b15c5259e5c0a6ae491b85ee351c22f1954e696ebb8997` |

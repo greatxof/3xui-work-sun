@@ -16,8 +16,8 @@ if str(RELEASE_FILES) not in sys.path:
 import path_safety  # noqa: E402
 
 
-PANEL_URL = 'https://github.com/greatxof/3xui-work-sun/releases/download/v1.0.0/x-ui-linux-amd64'
-PANEL_BINARY = '528593fe3d117df91dd82fbd1ff5eb85676cad488e9f38f0b57b12f158b7ec6d'
+PANEL_URL = 'https://github.com/greatxof/3xui-work-sun/releases/download/v1.1.0/x-ui-linux-amd64'
+PANEL_BINARY = '661a47a75bae7a661b53e574565718cb4f325dca721f74b87e45da9f64f7a4dc'
 XRAY_URL = 'https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-64.zip'
 XRAY_ARCHIVE = 'b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82'
 AWG_BINARIES = {

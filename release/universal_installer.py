@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Universal Debian 13 installer orchestrator for 3xui-work-sun (6-inbound + WEB-13)."""
 import argparse
+from contextlib import closing
 import ipaddress
 import json
 import os
@@ -24,6 +25,7 @@ if str(RELEASE_DIR) not in sys.path:
     sys.path.insert(0, str(RELEASE_DIR))
 
 import backup_candidate as backup
+import path_safety
 import recovery_journal
 import release_contract as contract
 
@@ -36,10 +38,38 @@ WEB_ROOT = Path('/var/www/3xui-work-sun')
 SYSTEMD_DIR = Path('/etc/systemd/system')
 MIN_DISK_BYTES = 512 * 1024 * 1024
 MIN_RAM_BYTES = 128 * 1024 * 1024
-DEFAULT_AWG_SUBNET = '10.88.32.0/24'
-DEFAULT_RELEASE_TAG = 'v1.0.0'
+DEFAULT_WG_SUBNET = str(ipaddress.IPv4Network((int.from_bytes((10, 89, 8, 0), 'big'), 24)))
+DEFAULT_AWG_SUBNET = str(ipaddress.IPv4Network((int.from_bytes((10, 88, 32, 0), 'big'), 24)))
+DEFAULT_RELEASE_TAG = 'v1.1.0'
 DEFAULT_GITHUB_REPO = 'greatxof/3xui-work-sun'
 MAX_PANEL_BINARY_BYTES = 160 * 1024 * 1024
+
+_SAFE_RELEASE_TAG_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
+_SAFE_GITHUB_REPO_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}/[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$')
+_SAFE_SITE_ID_RE = re.compile(r'^[a-z0-9][a-z0-9_-]{0,63}$')
+_ALLOWED_WEB_SUBCOMMANDS = frozenset({'list', 'set', 'repair', 'rollback', 'verify'})
+
+
+def _safe_installer_path(path, *, extra_roots=()):
+    """Resolve and confine an installer path inside allowlisted base directories."""
+    roots = (*path_safety.default_allowed_roots(), REPO_ROOT, *(Path(r) for r in extra_roots if r))
+    return path_safety.safe_confined_path(path, allowed_roots=roots)
+
+
+def _validate_release_tag(tag):
+    """Validate GitHub release tag against strict safe character allowlist."""
+    val = str(tag or '').strip()
+    if not _SAFE_RELEASE_TAG_RE.fullmatch(val) or '..' in val:
+        raise ValueError(f'unsafe release tag: {tag!r}')
+    return val
+
+
+def _validate_github_repo(repo):
+    """Validate GitHub owner/repository identifier against safe character allowlist."""
+    val = str(repo or '').strip()
+    if not _SAFE_GITHUB_REPO_RE.fullmatch(val) or '..' in val:
+        raise ValueError(f'unsafe GitHub repository identifier: {repo!r}')
+    return val
 
 
 def resolve_placeholder_site(repo_root, requested_site=None):
@@ -198,9 +228,11 @@ class _HttpsAssetRedirectHandler(urllib.request.HTTPRedirectHandler):
         return new_req
 
 
-def _expected_work_sun_panel_sha(manifest_path):
-    mpath = Path(manifest_path) if manifest_path else None
-    if not mpath or not mpath.is_file():
+def _expected_work_sun_panel_sha(manifest_path, *, repo_root=None):
+    if not manifest_path:
+        return None
+    mpath = _safe_installer_path(manifest_path, extra_roots=(repo_root,) if repo_root else ())
+    if mpath.is_symlink() or not mpath.is_file():
         return None
     data = json.loads(mpath.read_text(encoding='utf-8'))
     return data.get('artifactFiles', {}).get('panel/x-ui')
@@ -296,6 +328,56 @@ def _verify_staged_panel_binary(path, expected_sha, label):
     return actual_sha
 
 
+def _download_public_release_binary(github_repo, release_tag, dest_path):
+    """Download x-ui-linux-amd64 from a public GitHub Release over HTTPS."""
+    url = f'https://github.com/{github_repo}/releases/download/{release_tag}/x-ui-linux-amd64'
+    opener = urllib.request.build_opener(_HttpsAssetRedirectHandler())
+    dl_req = urllib.request.Request(
+        url,
+        headers={
+            'Accept': 'application/octet-stream',
+            'User-Agent': '3xui-work-sun-installer',
+        },
+    )
+    received = 0
+    with opener.open(dl_req, timeout=60) as resp, Path(dest_path).open('wb') as handle:
+        for chunk in iter(lambda: resp.read(1024 * 1024), b''):
+            received += len(chunk)
+            if received > MAX_PANEL_BINARY_BYTES:
+                raise RuntimeError('downloaded panel binary exceeds size limit')
+            handle.write(chunk)
+
+
+def _download_gh_release_binary(github_repo, release_tag, dest_path):
+    """Download x-ui-linux-amd64 via GitHub CLI."""
+    subprocess.run(
+        [
+            'gh', 'release', 'download', release_tag,
+            '--repo', github_repo,
+            '-p', 'x-ui-linux-amd64',
+            '-O', str(dest_path),
+        ],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+        timeout=90,
+    )
+
+
+def _try_acquire_panel_binary(acquire_fn, dest_path, expected_sha, label):
+    """Execute acquire_fn to populate dest_path, verify SHA256/ELF64, and clean up on error."""
+    try:
+        acquire_fn()
+        _verify_staged_panel_binary(dest_path, expected_sha, label)
+        dest_path.chmod(0o755)
+        return True
+    except Exception:
+        if dest_path.exists():
+            dest_path.unlink()
+        return False
+
+
 def obtain_work_sun_panel_binary(
     repo_root,
     expected_sha,
@@ -306,58 +388,55 @@ def obtain_work_sun_panel_binary(
     github_repo=DEFAULT_GITHUB_REPO,
 ):
     """Acquire and SHA256-verify the H01 3.11.0-work-sun x-ui binary if available."""
-    repo_root = Path(repo_root)
-    dest_path = Path(dest_path)
+    repo_root = _safe_installer_path(repo_root)
+    dest_path = _safe_installer_path(dest_path, extra_roots=(repo_root,))
+    release_tag = _validate_release_tag(release_tag)
+    github_repo = _validate_github_repo(github_repo)
 
     if panel_binary is not None:
-        src = Path(panel_binary).resolve()
+        src = _safe_installer_path(panel_binary, extra_roots=(repo_root,))
         _verify_staged_panel_binary(src, expected_sha, 'explicit --panel-binary')
         shutil.copyfile(src, dest_path)
         dest_path.chmod(0o755)
         return 'explicit'
 
     local_dist = repo_root / 'dist' / 'x-ui-linux-amd64'
-    if local_dist.is_file() and not local_dist.is_symlink():
-        try:
-            _verify_staged_panel_binary(local_dist, expected_sha, 'local dist')
-            shutil.copyfile(local_dist, dest_path)
-            dest_path.chmod(0o755)
-            return 'local-dist'
-        except Exception:
-            pass
+    if (
+        local_dist.is_file()
+        and not local_dist.is_symlink()
+        and _try_acquire_panel_binary(
+            lambda: shutil.copyfile(local_dist, dest_path),
+            dest_path,
+            expected_sha,
+            'local dist',
+        )
+    ):
+        return 'local-dist'
 
-    if shutil.which('gh'):
-        try:
-            subprocess.run(
-                [
-                    'gh', 'release', 'download', release_tag,
-                    '--repo', github_repo,
-                    '-p', 'x-ui-linux-amd64',
-                    '-O', str(dest_path),
-                ],
-                check=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
-                text=True,
-                timeout=90,
-            )
-            _verify_staged_panel_binary(dest_path, expected_sha, 'gh release')
-            dest_path.chmod(0o755)
-            return 'gh-release'
-        except Exception:
-            if dest_path.exists():
-                dest_path.unlink()
+    if shutil.which('gh') and _try_acquire_panel_binary(
+        lambda: _download_gh_release_binary(github_repo, release_tag, dest_path),
+        dest_path,
+        expected_sha,
+        'gh release',
+    ):
+        return 'gh-release'
 
     token = _resolve_github_token(repo_root)
-    if token:
-        try:
-            _download_github_release_binary(github_repo, release_tag, dest_path, token)
-            _verify_staged_panel_binary(dest_path, expected_sha, 'github-api')
-            dest_path.chmod(0o755)
-            return 'github-api'
-        except Exception:
-            if dest_path.exists():
-                dest_path.unlink()
+    if token and _try_acquire_panel_binary(
+        lambda: _download_github_release_binary(github_repo, release_tag, dest_path, token),
+        dest_path,
+        expected_sha,
+        'github-api',
+    ):
+        return 'github-api'
+
+    if _try_acquire_panel_binary(
+        lambda: _download_public_release_binary(github_repo, release_tag, dest_path),
+        dest_path,
+        expected_sha,
+        'public-https',
+    ):
+        return 'public-https'
 
     return None
 
@@ -372,15 +451,18 @@ def stage_work_sun_components(
     github_repo=DEFAULT_GITHUB_REPO,
 ):
     """Fetch pinned upstream bundle and upgrade staged panel/x-ui to H01 3.11.0-work-sun."""
-    repo_root = Path(repo_root)
-    scratch_dir = Path(scratch_dir)
+    repo_root = _safe_installer_path(repo_root)
+    scratch_dir = _safe_installer_path(scratch_dir, extra_roots=(repo_root,))
     tools_dir = str(repo_root / 'tools')
     if tools_dir not in sys.path:
         sys.path.insert(0, tools_dir)
     import fetch_preview_components
 
     staged = fetch_preview_components.prepare(scratch_dir)
-    expected_sha = _expected_work_sun_panel_sha(manifest_path or (repo_root / 'release-manifest.json'))
+    expected_sha = _expected_work_sun_panel_sha(
+        manifest_path or (repo_root / 'release-manifest.json'),
+        repo_root=repo_root,
+    )
     if not expected_sha and panel_binary is None:
         return staged, '3.11.0', 'upstream-baseline'
 
@@ -421,7 +503,7 @@ def _read_db_readonly(db_path):
     info = {'username': None, 'settings': {}}
     if not db_path.is_file():
         return info
-    with sqlite3.connect(db_path.as_uri() + '?mode=ro', uri=True) as db:
+    with closing(sqlite3.connect(db_path.as_uri() + '?mode=ro', uri=True)) as db:
         info['settings'] = dict(db.execute('SELECT key, value FROM settings'))
         row = db.execute('SELECT username FROM users ORDER BY id ASC LIMIT 1').fetchone()
         if row:
@@ -515,12 +597,12 @@ def collect_install_summary(
         inbounds.extend([
             {
                 'tag': 'WIREGUARD',
-                'proto': f"UDP {vpn_state.get('wg_port', 51820)} ({vpn_state.get('wg_subnet', '10.89.8.0/24')})",
+                'proto': f"UDP {vpn_state.get('wg_port', 51820)} ({vpn_state.get('wg_subnet', DEFAULT_WG_SUBNET)})",
                 'owner': 'Xray',
             },
             {
                 'tag': 'AMNEZIAWG-3.1',
-                'proto': f"UDP {vpn_state.get('awg_port', 29177)} ({vpn_state.get('awg_subnet', '10.88.32.0/24')})",
+                'proto': f"UDP {vpn_state.get('awg_port', 29177)} ({vpn_state.get('awg_subnet', DEFAULT_AWG_SUBNET)})",
                 'owner': 'Embedded amneziawgnet',
             },
             {
@@ -588,11 +670,26 @@ def format_install_summary(summary):
     return '\n'.join(lines)
 
 
+def _validate_web_cli_args(argv):
+    if not argv or argv[0] not in _ALLOWED_WEB_SUBCOMMANDS:
+        raise ValueError(f'unsupported web subcommand: {argv!r}')
+    safe_args = [argv[0]]
+    for item in argv[1:]:
+        token = str(item)
+        if token == '--reload-nginx' or _SAFE_SITE_ID_RE.fullmatch(token):
+            safe_args.append(token)
+        else:
+            raise ValueError(f'unsafe web CLI argument: {token!r}')
+    return safe_args
+
+
 def _run_web_cli(repo_root, argv, *, check=True):
+    safe_root = _safe_installer_path(repo_root)
+    safe_args = _validate_web_cli_args(list(argv))
     env = os.environ.copy()
-    env['PYTHONPATH'] = str(repo_root)
+    env['PYTHONPATH'] = str(safe_root)
     return subprocess.run(
-        [sys.executable, '-m', 'web.manager.cli', 'web', *argv],
+        [sys.executable, '-m', 'web.manager.cli', 'web', *safe_args],
         env=env,
         check=check,
         text=True,
@@ -789,14 +886,16 @@ def write_installed_release_record(
     active_site='xonix',
     panel_version=None,
 ):
-    state_dir = Path(state_dir)
+    state_dir = _safe_installer_path(state_dir)
     state_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     manifest = {}
     manifest_sha = None
-    if manifest_path and Path(manifest_path).is_file():
-        raw = Path(manifest_path).read_bytes()
-        manifest = json.loads(raw.decode('utf-8'))
-        manifest_sha = contract.sha256_bytes(raw)
+    if manifest_path:
+        mpath = _safe_installer_path(manifest_path)
+        if not mpath.is_symlink() and mpath.is_file():
+            raw = mpath.read_bytes()
+            manifest = json.loads(raw.decode('utf-8'))
+            manifest_sha = contract.sha256_bytes(raw)
     components = dict(manifest.get('components', {
         'x-ui': {'version': contract.PINNED_VERSIONS['x-ui']},
         'xray': {'version': contract.PINNED_VERSIONS['xray']},

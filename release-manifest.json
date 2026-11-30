@@ -5,7 +5,7 @@
     "panel/bin/geoip.dat": "a6271d3c96361d96156e6d3f7cf1550ef21b00d2f951deb772f464db91e89ac5",
     "panel/bin/geosite.dat": "e16ee9af893247f9c8b15c5259e5c0a6ae491b85ee351c22f1954e696ebb8997",
     "panel/bin/xray-linux-amd64": "e87bce586acdb9136aa5b1f1d9c8db9f1ea1d145b6d86368c7f6f662f9f6a66d",
-    "panel/x-ui": "528593fe3d117df91dd82fbd1ff5eb85676cad488e9f38f0b57b12f158b7ec6d"
+    "panel/x-ui": "661a47a75bae7a661b53e574565718cb4f325dca721f74b87e45da9f64f7a4dc"
   },
   "compiler": {
     "go": "go1.27.3",
@@ -44,7 +44,7 @@
     },
     "x-ui": {
       "binaryPath": "panel/x-ui",
-      "sha256": "528593fe3d117df91dd82fbd1ff5eb85676cad488e9f38f0b57b12f158b7ec6d",
+      "sha256": "661a47a75bae7a661b53e574565718cb4f325dca721f74b87e45da9f64f7a4dc",
       "version": "3.11.0-work-sun"
     },
     "xray": {
@@ -115,12 +115,13 @@
       "users"
     ]
   },
-  "generatedAtUtc": "2026-11-25T09:01:21Z",
+  "generatedAtUtc": "2026-11-30T09:26:05Z",
   "git": {
     "branch": "main",
-    "buildCommit": "f7e22d8a0a1f5a1bc3bd9e360d6e208a237a56f9",
+    "buildCommit": "3a984d21ce1e5667ed3dd5801dbadb3e0069d946",
+    "releaseTag": "v1.1.0",
     "repository": "https://github.com/greatxof/3xui-work-sun",
-    "sourceCommit": "f7e22d8a0a1f5a1bc3bd9e360d6e208a237a56f9"
+    "sourceCommit": "3a984d21ce1e5667ed3dd5801dbadb3e0069d946"
   },
   "project": "3xui-work-sun",
   "releaseFiles": {
@@ -128,13 +129,16 @@
     "configs/systemd/3xui-work-sun-awg.service": "326e46917054d8351738d6c15937d012952959a691f9d7559fcfc2482ee65c8a",
     "configs/systemd/3xui-work-sun.service": "1f5ac0e018f5d2c1462ab3ea31b39dde6a6a4d93db809e6295c411fbc360b9dc",
     "install.sh": "b2c8d38b221fc1e03a0ac45063c91e114aaafc993faee768f61a8acbeb151729",
+    "quick-install.sh": "313404f0704bf8ff9f3dc3e30ca317c1675594556301af6f743810b21cc6319f",
     "release/3xui-pro-fork-awg.service": "42cd710c66589711a7464e251beb57dba3e495ba78b1aca50e8154638a8bdcd4",
     "release/3xui-pro-fork.service": "4dab75591a00295e56b10f2a96a65e585bbe78216c332123e96aad1cd4f5bea1",
     "release/awg_config_candidate.py": "db1c55707a0fcf1b3557a8a91ffab4dc9d4f900c1f6d4d63371320a733a06a7b",
     "release/awg_service.py": "2e9e06dbbcb1958cc04c30e12d033a56abe29fedffc85f266cf4440f6cc1e404",
     "release/backup_candidate.py": "e6d63bbf3221526ea2bddab1c43ebf26f2065bda6a4ec7c12b1bec6224e48ac9",
+    "release/inbound_h2flow.py": "f9226207a1b3caa6eaae1f6559fd35fe8dd2d204f3cceecf4240d89119d2e720",
     "release/install_candidate.py": "c826e33a2114ee27213f852b3ad53ce7b4182d9bf43ad294301444e302a2b75d",
     "release/panel-inbounds-state.schema.json": "a21b081e6ae887b2741d621100c10680221d9697478dd70bef37011615d5d6ff",
+    "release/path_safety.py": "c18ec382a5a3b0acca30a05b02048728bb388ab3c4147952c4a1133006691261",
     "release/prepare_candidate.py": "bf90110fffeefcd400749f24456972dece3bb8d37e68bd81928c6abd5741c03e",
     "release/preview_acme.py": "052a56b04652d11d0ad5076ed51f09d2606f471ba444178ce51c654ace459938",
     "release/preview_amneziawg31.py": "ee9ac07aa7361a7921ca6e6b05ed70eeb9688fabccb7262bd85cbee92688fc6a",
@@ -151,10 +155,13 @@
     "release/recovery_journal.py": "2fe1cf665a29b1c960e03ae384004156f3d26104e63924d40b255e30bdc15a46",
     "release/release_contract.py": "fc8f2fc8db4b7b4f8289923de6a3da96bfc5846a34fd4157a63381a80bb22d91",
     "release/safe_updater.py": "0ee73c5fa7fca1e6abc1f7c5f7be6014d01106f20f41dd5dc4c471f2becb7bf0",
-    "release/universal_installer.py": "87c9240838b1a6a281e3fdfe0ab768e0b722c34f03b599bb12f4b74a4b0c146c",
-    "release/upgrade_candidate.py": "9bef3bf85e4299dfd7ad680c77f56fd8219a68e6b53cfb7b54cf4a9e7a4afc44",
+    "release/universal_installer.py": "d5a9913c2c3274d06d9453388d11e353e3fee5ef9a0171f633340e3e9cb4a482",
+    "release/upgrade_candidate.py": "ca94f08eef511cc53c11ba67145db86f89adc96c63775fc94fede7b0dcff6a8a",
     "release/veth_guard.py": "f3307432829b3aa1a35ee4cfeae715a1a35d4fe7fbe22b1ee7db6e14360e8bc3",
-    "scripts/generate_release_manifest.py": "8cadeccb23b2144bdb08a4414030127ff595bf5fa7ab87a5a6e40565fd8739ac",
+    "release/work_sun_cli.py": "ba4eeed2972a60dd5bdb5a3ee3ea193d391e64c04b093c1ef3cdb298af81e98e",
+    "release/xray_core_manager.py": "8ac48409e1b9acbb916fc75d087e086a5926df45eaa3656e4801a0211ef56d36",
+    "release/xray_preflight.py": "ba67a30b3c39e25a873ddb40e90572122b869fa5aa9d2acdb89854334d0d62f7",
+    "scripts/generate_release_manifest.py": "767d54e05264efefe0aa626f0377cf703af08679c6f17f583c58cf3f61bc8615",
     "scripts/mtu_pqtls_matrix.py": "fbcca9cc4df83dc7db2893c7c2cf70f3c0d50491e8e8335fbd516ef79cdc2122",
     "scripts/secret_scan.py": "004c19a5dd706993a1456eed2cd2fd267caea4fbc6751d48ddcff4e42812e94c",
     "scripts/verify_release_consistency.py": "041eccf5c627ce5d55c9faa49b732383b7fe2458af1d0129cc28398300c4ac77",

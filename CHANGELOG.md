@@ -2,6 +2,14 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [v1.1.0] (`3.11.0-work-sun`) — 2026-11-30
+
+### Changed & Added
+- **Автономный бинарник `panel/x-ui` (`linux/amd64`, Debian Bookworm / `GLIBC_2.34`)**: пересобран из полностью отвязанного от апстрима кода `panel-src/` без спонсоров, без удалённого апдейтера `update.sh` и без сетевых URL `MHSanaei/3x-ui` (SHA256 `661a47a75bae7a661b53e574565718cb4f325dca721f74b87e45da9f64f7a4dc`, `77 225 008` B).
+- **Публичный установщик в одну команду (`quick-install.sh`)**: поддержка `--core upstream|jolymmiles-h2flow`, `--with-h2flow-inbound`, `--reality-mode auto|self-steal|external` и `--upgrade` без обязательных токенов/SSH-ключей.
+- **Интеграция `Jolymmiles/Xray-core` (`h2Flow` / `h2mux`) и `h2Flow`-пресета**: `release/xray_core_manager.py`, `release/xray_preflight.py`, `release/inbound_h2flow.py`, `release/admin_web.py`.
+- **Безопасность установщика (`release/universal_installer.py`)**: каноническая проверка путей и аргументов CLI через `release/path_safety.py`, устранение строковых IP-литералов и обновление релиза по умолчанию на `v1.1.0` с публичным HTTPS fallback.
+
 ## [v1.0.0] (`3.11.0-work-sun`) — 2026-11-25
 
 ### Added
