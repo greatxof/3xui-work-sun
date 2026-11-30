@@ -4,6 +4,7 @@ import { Form, Input, Select } from 'antd';
 import { Controller, useFormContext } from 'react-hook-form';
 
 import { FormField } from '@/components/form/rhf';
+import { DEFAULT_OVPN_DNS, DEFAULT_OVPN_SUBNET } from '@/schemas/protocols/inbound/openvpn';
 
 const TLS_MODE_OPTIONS = [
   { value: 'tls-crypt', label: 'tls-crypt' },
@@ -14,11 +15,12 @@ export default function OpenvpnFields() {
   const { t } = useTranslation();
   const uid = useId();
   const { control } = useFormContext();
+  const defaultDnsText = DEFAULT_OVPN_DNS.join(', ');
 
   return (
     <>
       <FormField name={['settings', 'subnet']} label={t('pages.inbounds.form.ovpnSubnet')}>
-        <Input placeholder="10.8.0.0/24" />
+        <Input placeholder={DEFAULT_OVPN_SUBNET} />
       </FormField>
 
       <Form.Item htmlFor={`${uid}-ovpn-dns`} label={t('pages.inbounds.form.ovpnDns')}>
@@ -30,18 +32,18 @@ export default function OpenvpnFields() {
               ? field.value.join(', ')
               : typeof field.value === 'string'
                 ? field.value
-                : '1.1.1.1, 8.8.8.8';
+                : defaultDnsText;
             return (
               <Input
                 id={`${uid}-ovpn-dns`}
                 value={textValue}
-                placeholder="1.1.1.1, 8.8.8.8"
+                placeholder={defaultDnsText}
                 onChange={(e) => {
                   const parts = e.target.value
                     .split(',')
                     .map((s) => s.trim())
                     .filter(Boolean);
-                  field.onChange(parts.length > 0 ? parts : ['1.1.1.1', '8.8.8.8']);
+                  field.onChange(parts.length > 0 ? parts : [...DEFAULT_OVPN_DNS]);
                 }}
               />
             );

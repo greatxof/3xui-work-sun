@@ -388,23 +388,16 @@ PY
   IFS='|' read -r release_tag asset_name expected_sha <<< "${meta}"
   [[ -n "${expected_sha}" ]] || die "No SHA-256 digest in signed manifest for ${asset_name}"
 
-  if [[ -x "${OVPN_BIN}" ]]; then
-    local current_sha
-    current_sha="$(sha256sum "${OVPN_BIN}" | awk '{print $1}')"
-    if [[ "${current_sha}" == "${expected_sha}" ]]; then
-      log_info "${OVPN_BIN} already matches signed ${release_tag} SHA-256."
-    fi
-  fi
-
   local need_dl=1
   if [[ -x "${OVPN_BIN}" ]] && [[ "$(sha256sum "${OVPN_BIN}" | awk '{print $1}')" == "${expected_sha}" ]]; then
+    log_info "${OVPN_BIN} already matches signed ${release_tag} SHA-256."
     need_dl=0
   fi
   if (( need_dl == 1 )); then
     local dl_url="https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/${release_tag}/${asset_name}"
     local tmp_bin="${WORKDIR}/${asset_name}"
     log_info "Downloading ${asset_name} (${release_tag})..."
-    curl -fsSL "${dl_url}" -o "${tmp_bin}" || die "Failed to download ${dl_url}"
+    curl --proto '=https' --tlsv1.2 -fsSL "${dl_url}" -o "${tmp_bin}" || die "Failed to download ${dl_url}"
     local actual_sha
     actual_sha="$(sha256sum "${tmp_bin}" | awk '{print $1}')"
     [[ "${actual_sha}" == "${expected_sha}" ]] || die "SHA-256 mismatch for ${asset_name}: expected ${expected_sha}, got ${actual_sha}"
@@ -461,7 +454,7 @@ PY
   local dl_url="https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/${release_tag}/x-ui-linux-amd64"
   local tmp_panel="${WORKDIR}/x-ui-linux-amd64"
   log_info "Downloading x-ui-linux-amd64 (${release_tag})..."
-  curl -fsSL "${dl_url}" -o "${tmp_panel}" || die "Failed to download ${dl_url}"
+  curl --proto '=https' --tlsv1.2 -fsSL "${dl_url}" -o "${tmp_panel}" || die "Failed to download ${dl_url}"
   PYTHONPATH="${src_repo}/release" python3 - "${tmp_panel}" "${expected_sha}" <<'PY'
 import sys, release_contract as contract
 contract.check_elf64_amd64(sys.argv[1])

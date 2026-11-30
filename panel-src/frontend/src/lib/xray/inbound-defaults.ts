@@ -16,7 +16,11 @@ import type {
 } from '@/schemas/protocols/inbound/shadowsocks';
 import type { TrojanClient, TrojanInboundSettings } from '@/schemas/protocols/inbound/trojan';
 import type { TuicClient, TuicInboundSettings } from '@/schemas/protocols/inbound/tuic';
-import type { OpenvpnInboundSettings } from '@/schemas/protocols/inbound/openvpn';
+import {
+  DEFAULT_OVPN_DNS,
+  DEFAULT_OVPN_SUBNET,
+  type OpenvpnInboundSettings,
+} from '@/schemas/protocols/inbound/openvpn';
 import type { TunInboundSettings } from '@/schemas/protocols/inbound/tun';
 import type { TunnelInboundSettings } from '@/schemas/protocols/inbound/tunnel';
 import type { VlessClient, VlessInboundSettings } from '@/schemas/protocols/inbound/vless';
@@ -374,8 +378,8 @@ export function createDefaultTuicInboundSettings(): TuicInboundSettings {
 // `getSettings(p)` + `.toJson()`.
 export function createDefaultOpenvpnInboundSettings(): OpenvpnInboundSettings {
   return {
-    subnet: '10.8.0.0/24',
-    dns: ['1.1.1.1', '8.8.8.8'],
+    subnet: DEFAULT_OVPN_SUBNET,
+    dns: [...DEFAULT_OVPN_DNS],
     tlsMode: 'tls-crypt',
     dataCiphers: 'AES-128-GCM:AES-256-GCM:CHACHA20-POLY1305',
     clients: [],

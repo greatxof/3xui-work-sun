@@ -913,8 +913,6 @@ def install_openvpn_errorfree_binary(
 
     config_dir = Path(config_dir)
     config_dir.mkdir(mode=0o755, parents=True, exist_ok=True)
-    if os.name == 'posix':
-        os.chmod(config_dir, 0o755)
 
     dest = Path(dest_path)
     if dest.is_symlink():

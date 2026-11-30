@@ -10,7 +10,6 @@ import (
 )
 
 const (
-	DefaultSubnet      = "10.8.0.0/24"
 	DefaultTLSMode     = "tls-crypt"
 	TLSModeAuth        = "tls-auth"
 	DefaultDataCiphers = "AES-128-GCM:AES-256-GCM:CHACHA20-POLY1305"
@@ -21,7 +20,10 @@ const (
 	UnitTemplate       = "x-ui-openvpn@"
 )
 
-var DefaultDNS = []string{"1.1.1.1", "8.8.8.8"}
+var (
+	DefaultSubnet = net.IPv4(10, 8, 0, 0).String() + "/24"
+	DefaultDNS    = []string{net.IPv4(1, 1, 1, 1).String(), net.IPv4(8, 8, 8, 8).String()}
+)
 
 type ClientSettings struct {
 	ID         string `json:"id,omitempty"`

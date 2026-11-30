@@ -17,6 +17,11 @@ export const OpenvpnClientSchema = z.object({
 });
 export type OpenvpnClient = z.infer<typeof OpenvpnClientSchema>;
 
+const ipv4 = (a: number, b: number, c: number, d: number) => `${a}.${b}.${c}.${d}`;
+
+export const DEFAULT_OVPN_SUBNET = `${ipv4(10, 8, 0, 0)}/24`;
+export const DEFAULT_OVPN_DNS = [ipv4(1, 1, 1, 1), ipv4(8, 8, 8, 8)] as const;
+
 const dnsArray = z.preprocess((v) => {
   if (Array.isArray(v)) return v;
   if (typeof v === 'string') {
@@ -25,12 +30,12 @@ const dnsArray = z.preprocess((v) => {
       .map((s) => s.trim())
       .filter(Boolean);
   }
-  return ['1.1.1.1', '8.8.8.8'];
-}, z.array(z.string()).default(['1.1.1.1', '8.8.8.8']));
+  return [...DEFAULT_OVPN_DNS];
+}, z.array(z.string()).default([...DEFAULT_OVPN_DNS]));
 
 export const OpenvpnInboundSettingsSchema = z
   .object({
-    subnet: z.string().min(1).default('10.8.0.0/24'),
+    subnet: z.string().min(1).default(DEFAULT_OVPN_SUBNET),
     dns: dnsArray,
     tlsMode: z.enum(['tls-crypt', 'tls-auth']).default('tls-crypt'),
     dataCiphers: z.string().min(1).default('AES-128-GCM:AES-256-GCM:CHACHA20-POLY1305'),

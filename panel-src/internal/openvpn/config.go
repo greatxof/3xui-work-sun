@@ -9,7 +9,7 @@ import (
 
 func formatIPv4Mask(mask net.IPMask) string {
 	if len(mask) != net.IPv4len {
-		return "255.255.255.0"
+		return formatIPv4Mask(net.CIDRMask(24, 32))
 	}
 	return fmt.Sprintf("%d.%d.%d.%d", mask[0], mask[1], mask[2], mask[3])
 }

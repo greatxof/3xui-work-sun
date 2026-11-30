@@ -12,7 +12,7 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build-openvpn-errorfree:
@@ -47,11 +47,11 @@ jobs:
           echo "Debian 13 OpenVPN version: ${VERSION}"
           mkdir -p /tmp/ovpn-src "${GITHUB_WORKSPACE}/out"
           echo "${VERSION}" > "${GITHUB_WORKSPACE}/out/openvpn-errorfree-version.txt"
-          curl -fsSL --connect-timeout 30 "https://build.openvpn.net/downloads/releases/openvpn-${VERSION}.tar.gz" -o /tmp/openvpn.tar.gz || \
-            curl -fsSL --connect-timeout 30 "https://github.com/OpenVPN/openvpn/releases/download/v${VERSION}/openvpn-${VERSION}.tar.gz" -o /tmp/openvpn.tar.gz
+          curl --proto '=https' --tlsv1.2 -fsSL --connect-timeout 30 "https://build.openvpn.net/downloads/releases/openvpn-${VERSION}.tar.gz" -o /tmp/openvpn.tar.gz || \
+            curl --proto '=https' --tlsv1.2 -fsSL --connect-timeout 30 "https://github.com/OpenVPN/openvpn/releases/download/v${VERSION}/openvpn-${VERSION}.tar.gz" -o /tmp/openvpn.tar.gz
           tar --strip-components=1 -xzf /tmp/openvpn.tar.gz -C /tmp/ovpn-src
 
-          curl -fsSL --connect-timeout 30 \
+          curl --proto '=https' --tlsv1.2 -fsSL --connect-timeout 30 \
             https://raw.githubusercontent.com/GubernievS/AntiZapret-VPN/main/setup/root/antizapret/patch-openvpn.sh \
             -o /tmp/patch-openvpn.sh
 
@@ -114,11 +114,17 @@ jobs:
             --disable-pkcs11 \
             --disable-selinux \
             --disable-plugin-down-root \
+            libsystemd_CFLAGS="-I/usr/include" \
+            libsystemd_LIBS="-lsystemd" \
             CFLAGS="-g -O2 -Wno-error=implicit-function-declaration -Wno-error=incompatible-pointer-types -Wno-error=int-conversion"
           make -j"$(nproc)"
           ./src/openvpn/openvpn --version
           if ldd ./src/openvpn/openvpn | grep -q 'libnl'; then
             echo "ERROR: unexpected libnl linkage" >&2
+            exit 1
+          fi
+          if ! ldd ./src/openvpn/openvpn | grep -q 'libsystemd'; then
+            echo "ERROR: missing libsystemd linkage" >&2
             exit 1
           fi
           mkdir -p "${GITHUB_WORKSPACE}/out"
@@ -163,8 +169,8 @@ jobs:
       - name: Build panel frontend and Go binary
         run: |
           set -euo pipefail
-          bash scripts/build_panel.sh dist
-          sha256sum dist/x-ui-linux-amd64 | awk '{print $1 "  x-ui-linux-amd64"}' > dist/x-ui-linux-amd64.sha256
+          bash scripts/build_panel.sh "${GITHUB_WORKSPACE}/dist"
+          sha256sum "${GITHUB_WORKSPACE}/dist/x-ui-linux-amd64" | awk '{print $1 "  x-ui-linux-amd64"}' > "${GITHUB_WORKSPACE}/dist/x-ui-linux-amd64.sha256"
 
       - name: Upload x-ui-linux-amd64 artifact
         uses: actions/upload-artifact@v4
