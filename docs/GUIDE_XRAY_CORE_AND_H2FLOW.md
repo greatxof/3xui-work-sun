@@ -86,15 +86,23 @@ sudo 3xui-work-sun core switch jolymmiles-h2flow --json
 
 ### 4. Создание готовых Inbounds и открытие портов
 
-#### 4.1. Пресет `xhttp-reality-encryption-xtls-h2Flow`
+#### 4.1. Пресет `xhttp-reality-encryption-xtls-h2Flow` и выбор `--reality-mode`
 
-Сначала проверьте доступность маскировочного REALITY-домена (TLS 1.3 + ALPN `h2`) с запасным списком:
+CLI поддерживает три режима маскировки REALITY (`--reality-mode`):
+- **`auto` (по умолчанию):** ищет действующий локальный Self-Steal в существующих REALITY-инбаундах (`x-ui.db` / `config.json` / Panel API) и локальной конфигурации Nginx-заглушки, проверяет доступность `dest`, TLS 1.3 + ALPN `h2` и соответствие сертификата `SNI` (включая PROXY protocol при `xver = 1` или `2`). Если локальный Self-Steal проходит проверку — выбирает его; если нет — переключается на проверенный внешний SNI с указанием `fallbackReason`.
+- **`self-steal`:** требует локальный Self-Steal (при необходимости с `--self-steal-dest`, `--self-steal-sni`, `--self-steal-xver`); при недоступности завершается с ошибкой без создания нерабочего инбаунда.
+- **`external`:** принудительно использует внешний SNI через `select_reality_target` (`--external-target`, `--external-sni`, `--fallback-target`).
+
+> **Почему в REALITY нельзя менять `serverNames` (SNI) отдельно от `dest`/`target`:**  
+> При неавторизованном или внешнем TLS-подключении Xray REALITY прозрачно проксирует рукопожатие на `target`/`dest` и ожидает, что тот предъявит валидный TLS 1.3 сертификат для запрошенного `SNI`. Если указать собственный домен в `serverNames`, оставив внешнюю цель (например, `www.microsoft.com:443`), сервер вернёт чужой сертификат, и маскировка немедленно раскроется (`preflight check-config` блокирует такую рассинхронизацию). Для своего домена используйте локальный Self-Steal (`127.0.0.1:<decoy_port>` + собственный домен с ACME-сертификатом).
+
+Сначала проверьте автоопределение Self-Steal и доступность целей:
 
 ```bash
 3xui-work-sun inbound probe-reality \
-  --target www.microsoft.com:443 \
+  --reality-mode auto \
+  --external-target www.microsoft.com:443 \
   --fallback-target www.apple.com:443 \
-  --fallback-target dl.google.com:443 \
   --json
 ```
 
@@ -105,8 +113,7 @@ sudo 3xui-work-sun inbound create-h2flow \
   --port 10443 \
   --listen <VPS_IP> \
   --server-host vpn.example.com \
-  --target www.microsoft.com:443 \
-  --fallback-target www.apple.com:443 \
+  --reality-mode auto \
   --apply-panel \
   --out-file /root/h2flow-client-bundle.json \
   --json
@@ -245,6 +252,13 @@ sudo 3xui-work-sun inbound create-h2flow \
 # Проверка дрейфа (и автовосстановление при --repair, если кто-то пересохранил форму в веб-панели):
 sudo 3xui-work-sun inbound verify-h2flow --repair --json
 ```
+
+##### Быстрый перевод существующего `h2Flow`-инбаунда на Self-Steal с ротацией ключей
+1. Сделайте резервный снапшот `/var/lib/3xui-pro-fork/x-ui.db` (`PRAGMA integrity_check`) и `config.json`.
+2. Узнайте локальный Self-Steal (`dest`, `serverNames`, `xver`) через `3xui-work-sun inbound probe-reality --reality-mode self-steal --json`.
+3. Сгенерируйте новую пару ключей (`/opt/3xui-pro-fork/panel/bin/xray-linux-amd64 x25519`) и новый `shortId` (`openssl rand -hex 8`).
+4. Обновите `realitySettings` инбаунда через Panel API (`inbounds/update/<id>`), перенеся `target`, `serverNames`, `xver` и новые ключи, не изменяя `clients[].id`, `clients[].flow=""`, `disableFlow: true`, `decryption` и `xhttpSettings.h2Flow`.
+5. Перезапустите службу и проверьте: `xray run -test -c /opt/3xui-pro-fork/panel/bin/config.json` и `3xui-work-sun inbound verify-h2flow --json`.
 
 ### 6. Процедура безопасного отката
 

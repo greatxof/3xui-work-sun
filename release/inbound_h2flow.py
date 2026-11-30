@@ -32,6 +32,13 @@ DEFAULT_XHTTP_MODE = 'stream-up'
 DEFAULT_PRIMARY_TARGET = 'www.microsoft.com:443'
 DEFAULT_FALLBACK_TARGETS = ('www.apple.com:443', 'dl.google.com:443')
 DEFAULT_PANEL_STATE_FILE = Path('/var/lib/3xui-pro-fork/preview-panel.json')
+DEFAULT_DB_FILE = Path('/var/lib/3xui-pro-fork/x-ui.db')
+DEFAULT_XRAY_CONFIG_FILE = Path('/opt/3xui-pro-fork/panel/bin/config.json')
+REALITY_MODES = ('auto', 'self-steal', 'external')
+DEFAULT_NGINX_DECOY_CONFS = (
+    Path('/etc/nginx/conf.d/3xui-pro-fork-preview.conf'),
+    Path('/etc/nginx/conf.d/3xui-work-sun-preview.conf'),
+)
 
 # Architecture invariant documented in UI/CLI hints:
 # xtls-rprx-vision only operates over raw/tcp and is incompatible with xhttp.
@@ -183,6 +190,415 @@ def generate_short_id(byte_len: int = 8) -> str:
     return secrets.token_hex(byte_len)
 
 
+def _extract_self_steal_candidate(inbound_obj: dict, source: str) -> dict | None:
+    """Extract a local Self-Steal REALITY candidate from an inbound dict if valid."""
+    if not isinstance(inbound_obj, dict):
+        return None
+    if inbound_obj.get('enable') is False:
+        return None
+    stream = inbound_obj.get('streamSettings')
+    if isinstance(stream, str):
+        try:
+            stream = json.loads(stream)
+        except ValueError:
+            return None
+    if not isinstance(stream, dict) or str(stream.get('security', '')).lower() != 'reality':
+        return None
+    rs = stream.get('realitySettings') or {}
+    if not isinstance(rs, dict):
+        return None
+    dest = str(rs.get('target') or rs.get('dest') or '').strip()
+    if not dest or not preflight.is_local_reality_dest(dest):
+        return None
+    server_names = [
+        str(sn).strip()
+        for sn in (rs.get('serverNames') or [])
+        if isinstance(sn, str) and preflight.is_valid_hostname(sn)
+    ]
+    if not server_names:
+        return None
+    xver = rs.get('xver', 0)
+    if type(xver) is not int or xver not in (0, 1, 2):
+        xver = 0
+    return {
+        'dest': dest,
+        'serverNames': server_names,
+        'serverName': server_names[0],
+        'xver': xver,
+        'source': source,
+    }
+
+
+def _parse_nginx_server_blocks(text: str) -> list[dict]:
+    """Parse Nginx server {} blocks linearly to locate local TLS decoy listeners."""
+    blocks: list[dict] = []
+    in_server = False
+    depth = 0
+    cur_lines: list[str] = []
+    for raw_line in (text or '').splitlines():
+        line = raw_line.split('#', 1)[0].strip()
+        if not line:
+            continue
+        if not in_server and line.startswith('server') and '{' in line:
+            in_server = True
+            depth = line.count('{') - line.count('}')
+            cur_lines = [line]
+            if depth <= 0:
+                blocks.append({'raw': '\n'.join(cur_lines)})
+                in_server = False
+            continue
+        if in_server:
+            cur_lines.append(line)
+            depth += line.count('{') - line.count('}')
+            if depth <= 0:
+                blocks.append({'raw': '\n'.join(cur_lines)})
+                in_server = False
+    return blocks
+
+
+def _candidate_from_nginx_block(raw_block: str, source: str) -> dict | None:
+    if 'ssl_reject_handshake' in raw_block:
+        return None
+    stmts = [s.strip() for s in raw_block.replace('{', ';').replace('}', ';').split(';') if s.strip()]
+    local_dest = None
+    has_ssl = False
+    has_proxy = False
+    has_tls13 = False
+    names: list[str] = []
+    for st in stmts:
+        toks = st.split()
+        if not toks:
+            continue
+        if toks[0] == 'listen' and len(toks) >= 2:
+            addr = toks[1]
+            opts = {t.lower() for t in toks[2:]}
+            if 'ssl' in opts and preflight.is_local_reality_dest(addr):
+                local_dest = addr[5:] if addr.startswith('unix:') else addr
+                has_ssl = True
+                has_proxy = 'proxy_protocol' in opts
+        elif toks[0] == 'server_name':
+            for nm in toks[1:]:
+                if preflight.is_valid_hostname(nm):
+                    names.append(nm)
+        elif toks[0] == 'ssl_protocols' and any('tlsv1.3' in t.lower() for t in toks[1:]):
+            has_tls13 = True
+    if not (has_ssl and local_dest and names):
+        return None
+    return {
+        'dest': local_dest,
+        'serverNames': names,
+        'serverName': names[0],
+        'xver': 1 if has_proxy else 0,
+        'tls13Explicit': has_tls13,
+        'source': source,
+    }
+
+
+def _discover_self_steal_from_nginx(conf_paths: tuple[Path, ...] | list[Path]) -> list[dict]:
+    found: list[dict] = []
+    for raw_path in conf_paths:
+        try:
+            cpath = path_safety.safe_confined_path(raw_path)
+        except ValueError:
+            continue
+        if not cpath.is_file() or cpath.is_symlink():
+            continue
+        try:
+            text = cpath.read_text(encoding='utf-8')
+        except OSError:
+            continue
+        for blk in _parse_nginx_server_blocks(text):
+            cand = _candidate_from_nginx_block(blk['raw'], f'nginx:{cpath.name}')
+            if cand is not None:
+                found.append(cand)
+    # Prefer explicit TLSv1.3 decoy servers (e.g. dedicated Self-Steal backend on 19444)
+    found.sort(key=lambda item: (0 if item.get('tls13Explicit') else 1, item['dest']))
+    return found
+
+
+def discover_self_steal_candidates(
+    *,
+    api_client=None,
+    panel_state_file: Path | None = None,
+    db_path: Path | None = None,
+    config_path: Path | None = None,
+    nginx_conf_paths: tuple[Path, ...] | list[Path] | None = None,
+) -> list[dict]:
+    """Discover local Self-Steal REALITY endpoints from Panel API, SQLite, config.json, and Nginx."""
+    candidates: list[dict] = []
+    seen: set[tuple[str, str, int]] = set()
+
+    def add_cand(cand: dict | None) -> None:
+        if not cand:
+            return
+        key = (cand['dest'], cand['serverName'], int(cand.get('xver', 0)))
+        if key not in seen:
+            seen.add(key)
+            candidates.append(cand)
+
+    client = api_client
+    if client is None and panel_state_file is not None:
+        try:
+            pstate = path_safety.safe_confined_path(panel_state_file)
+            if pstate.is_file():
+                client = panel_api_mod.PanelAPI(json.loads(pstate.read_text(encoding='utf-8')))
+        except Exception:
+            client = None
+
+    if client is not None:
+        try:
+            for row in client.call('inbounds/list') or []:
+                add_cand(_extract_self_steal_candidate(row, f'panel_api:{row.get("tag", row.get("id", ""))}'))
+        except Exception:
+            pass
+
+    if db_path is not None:
+        try:
+            import sqlite3
+            from contextlib import closing
+            dpath = path_safety.safe_confined_path(db_path)
+            if dpath.is_file():
+                with closing(sqlite3.connect(f'{dpath.as_uri()}?mode=ro', uri=True)) as conn:
+                    rows = conn.execute(
+                        'SELECT id, tag, enable, stream_settings FROM inbounds WHERE enable = 1 ORDER BY id'
+                    ).fetchall()
+                    for rid, rtag, _, rss in rows:
+                        add_cand(_extract_self_steal_candidate(
+                            {'enable': True, 'streamSettings': rss},
+                            f'sqlite:{rtag or rid}',
+                        ))
+        except Exception:
+            pass
+
+    if config_path is not None:
+        try:
+            cpath = path_safety.safe_confined_path(config_path)
+            if cpath.is_file() and not cpath.is_symlink():
+                cfg = json.loads(cpath.read_text(encoding='utf-8'))
+                for ib in cfg.get('inbounds') or []:
+                    add_cand(_extract_self_steal_candidate(ib, f'config:{ib.get("tag", "")}'))
+        except Exception:
+            pass
+
+    if nginx_conf_paths:
+        for cand in _discover_self_steal_from_nginx(nginx_conf_paths):
+            add_cand(cand)
+
+    return candidates
+
+
+def _run_self_steal_probe(prober, cand: dict, timeout: float) -> dict:
+    try:
+        return prober(
+            cand['dest'],
+            server_name=cand['serverName'],
+            xver=int(cand.get('xver', 0)),
+            timeout=timeout,
+            require_h2=True,
+        )
+    except TypeError:
+        return prober(cand['dest'], server_name=cand['serverName'], timeout=timeout)
+
+
+def resolve_reality_settings(
+    *,
+    reality_mode: str = 'auto',
+    self_steal_dest: str | None = None,
+    self_steal_sni: str | None = None,
+    self_steal_xver: int | None = None,
+    external_target: str = DEFAULT_PRIMARY_TARGET,
+    fallback_targets: tuple[str, ...] | list[str] = DEFAULT_FALLBACK_TARGETS,
+    external_sni: str | None = None,
+    probe_target: bool = True,
+    probe_fn=None,
+    api_client=None,
+    panel_state_file: Path | None = None,
+    db_path: Path | None = None,
+    config_path: Path | None = None,
+    nginx_conf_paths: tuple[Path, ...] | list[Path] | None = None,
+    timeout: float = 5.0,
+) -> dict:
+    """Resolve REALITY dest, serverNames, and xver across auto | self-steal | external modes."""
+    if reality_mode not in REALITY_MODES:
+        raise InboundH2FlowError(f'unsupported reality_mode: {reality_mode!r}')
+
+    if self_steal_xver is not None:
+        try:
+            preflight.validate_reality_xver(self_steal_xver)
+        except preflight.PreflightError as exc:
+            raise InboundH2FlowError(str(exc)) from exc
+
+    if reality_mode == 'external':
+        sni = external_sni or external_target.split(':', 1)[0]
+        if probe_target:
+            try:
+                selected, audit = preflight.select_reality_target(
+                    external_target,
+                    fallback_targets,
+                    server_name=external_sni,
+                    timeout=timeout,
+                    probe_fn=probe_fn,
+                )
+            except preflight.PreflightError as exc:
+                raise InboundH2FlowError(str(exc)) from exc
+            chosen_target = selected['target']
+            if not external_sni:
+                sni = selected['host']
+            return {
+                'realityMode': 'external',
+                'target': chosen_target,
+                'serverNames': [sni],
+                'xver': 0,
+                'source': 'external-probe',
+                'selected': selected,
+                'probes': audit,
+                'discoveredSelfSteal': [],
+                'fallbackReason': None,
+            }
+        return {
+            'realityMode': 'external',
+            'target': external_target,
+            'serverNames': [sni],
+            'xver': 0,
+            'source': 'external-unprobed',
+            'selected': {'target': external_target, 'host': sni, 'ok': True, 'alpn': 'h2'},
+            'probes': [],
+            'discoveredSelfSteal': [],
+            'fallbackReason': None,
+        }
+
+    # Build ordered Self-Steal candidates: explicit overrides first, then auto-discovered decoys
+    discovered = discover_self_steal_candidates(
+        api_client=api_client,
+        panel_state_file=panel_state_file,
+        db_path=db_path,
+        config_path=config_path,
+        nginx_conf_paths=nginx_conf_paths,
+    )
+    candidates: list[dict] = []
+    if self_steal_dest or self_steal_sni:
+        eff_dest = self_steal_dest or (discovered[0]['dest'] if discovered else '')
+        eff_sni = self_steal_sni or (discovered[0]['serverName'] if discovered else '')
+        eff_xver = self_steal_xver if self_steal_xver is not None else (discovered[0]['xver'] if discovered else 0)
+        if eff_dest and eff_sni:
+            try:
+                preflight.validate_reality_dest(eff_dest)
+            except (preflight.PreflightError, ValueError) as exc:
+                raise InboundH2FlowError(f'invalid self-steal dest {eff_dest!r}: {exc}') from exc
+            if not preflight.is_local_reality_dest(eff_dest):
+                raise InboundH2FlowError(f'--self-steal-dest must point to loopback TCP or local Unix socket: {eff_dest!r}')
+            if not preflight.is_valid_hostname(eff_sni):
+                raise InboundH2FlowError(f'invalid self-steal SNI hostname: {eff_sni!r}')
+            candidates.append({
+                'dest': eff_dest,
+                'serverNames': [eff_sni],
+                'serverName': eff_sni,
+                'xver': eff_xver,
+                'source': 'explicit-override',
+            })
+        elif reality_mode == 'self-steal':
+            raise InboundH2FlowError('self-steal requires both local dest and valid SNI hostname (none provided or discovered)')
+
+    for cand in discovered:
+        eff_xver = self_steal_xver if self_steal_xver is not None else cand['xver']
+        eff_sni = self_steal_sni or cand['serverName']
+        eff_dest = self_steal_dest or cand['dest']
+        candidates.append({
+            'dest': eff_dest,
+            'serverNames': [eff_sni] if self_steal_sni else list(cand['serverNames']),
+            'serverName': eff_sni,
+            'xver': eff_xver,
+            'source': cand['source'],
+        })
+
+    prober = probe_fn or preflight.probe_reality_target
+    ss_probes: list[dict] = []
+    if candidates:
+        if not probe_target:
+            chosen = candidates[0]
+            return {
+                'realityMode': 'self-steal',
+                'target': chosen['dest'],
+                'serverNames': list(chosen['serverNames']),
+                'xver': int(chosen['xver']),
+                'source': chosen['source'],
+                'selected': {
+                    'target': chosen['dest'],
+                    'host': chosen['serverName'],
+                    'serverName': chosen['serverName'],
+                    'xver': int(chosen['xver']),
+                    'isLocal': True,
+                    'ok': True,
+                    'alpn': 'h2',
+                },
+                'probes': [],
+                'discoveredSelfSteal': discovered,
+                'fallbackReason': None,
+            }
+        for cand in candidates:
+            probe_res = _run_self_steal_probe(prober, cand, timeout)
+            probe_res['source'] = cand['source']
+            ss_probes.append(probe_res)
+            if probe_res.get('ok'):
+                return {
+                    'realityMode': 'self-steal',
+                    'target': cand['dest'],
+                    'serverNames': list(cand['serverNames']),
+                    'xver': int(cand['xver']),
+                    'source': cand['source'],
+                    'selected': probe_res,
+                    'probes': ss_probes,
+                    'discoveredSelfSteal': discovered,
+                    'fallbackReason': None,
+                }
+
+    reason = (
+        '; '.join(f"{r.get('target')} ({r.get('serverName')}): {r.get('error')}" for r in ss_probes)
+        if ss_probes
+        else 'no local Self-Steal decoy configured or discovered'
+    )
+    if reality_mode == 'self-steal':
+        raise InboundH2FlowError(f'Self-Steal REALITY validation failed: {reason}')
+
+    # auto mode fallback to verified external target
+    ext_sni = external_sni or external_target.split(':', 1)[0]
+    if probe_target:
+        try:
+            selected, ext_probes = preflight.select_reality_target(
+                external_target,
+                fallback_targets,
+                server_name=external_sni,
+                timeout=timeout,
+                probe_fn=probe_fn,
+            )
+        except preflight.PreflightError as exc:
+            raise InboundH2FlowError(str(exc)) from exc
+        if not external_sni:
+            ext_sni = selected['host']
+        return {
+            'realityMode': 'external',
+            'target': selected['target'],
+            'serverNames': [ext_sni],
+            'xver': 0,
+            'source': 'external-fallback',
+            'selected': selected,
+            'probes': ss_probes + ext_probes,
+            'discoveredSelfSteal': discovered,
+            'fallbackReason': reason,
+        }
+    return {
+        'realityMode': 'external',
+        'target': external_target,
+        'serverNames': [ext_sni],
+        'xver': 0,
+        'source': 'external-fallback-unprobed',
+        'selected': {'target': external_target, 'host': ext_sni, 'ok': True, 'alpn': 'h2'},
+        'probes': ss_probes,
+        'discoveredSelfSteal': discovered,
+        'fallbackReason': reason,
+    }
+
+
 def build_h2flow_inbound(
     *,
     port: int,
@@ -204,6 +620,17 @@ def build_h2flow_inbound(
     target: str = DEFAULT_PRIMARY_TARGET,
     fallback_targets: tuple[str, ...] | list[str] = DEFAULT_FALLBACK_TARGETS,
     server_name: str | None = None,
+    reality_mode: str = 'auto',
+    self_steal_dest: str | None = None,
+    self_steal_sni: str | None = None,
+    self_steal_xver: int | None = None,
+    external_target: str | None = None,
+    external_sni: str | None = None,
+    panel_state_file: Path | None = None,
+    db_path: Path | None = None,
+    config_path: Path | None = None,
+    nginx_conf_paths: tuple[Path, ...] | list[Path] | None = None,
+    api_client=None,
     probe_target: bool = True,
     probe_fn=None,
     path: str = DEFAULT_XHTTP_PATH,
@@ -257,22 +684,36 @@ def build_h2flow_inbound(
                 'without h2Flow, muxKeepAliveSecs, or muxKeepAliveBytes.'
             )
 
-    # Probe REALITY cover target (with spare fallback support)
-    chosen_target = target
-    sni = server_name or target.split(':', 1)[0]
-    probe_audit = []
-    if probe_target:
-        selected, probe_audit = preflight.select_reality_target(
-            target,
-            fallback_targets,
-            server_name=server_name,
-            probe_fn=probe_fn,
+    # Resolve REALITY settings (`auto` prefers validated Self-Steal and falls back to external SNI)
+    eff_ext_target = external_target or target
+    eff_ext_sni = external_sni or server_name
+    reality_res = resolve_reality_settings(
+        reality_mode=reality_mode,
+        self_steal_dest=self_steal_dest,
+        self_steal_sni=self_steal_sni,
+        self_steal_xver=self_steal_xver,
+        external_target=eff_ext_target,
+        fallback_targets=fallback_targets,
+        external_sni=eff_ext_sni,
+        probe_target=probe_target,
+        probe_fn=probe_fn,
+        api_client=api_client,
+        panel_state_file=panel_state_file,
+        db_path=db_path,
+        config_path=config_path,
+        nginx_conf_paths=nginx_conf_paths,
+    )
+    chosen_target = reality_res['target']
+    server_names = list(reality_res['serverNames'])
+    sni = server_names[0]
+    chosen_xver = int(reality_res.get('xver', 0))
+    probe_audit = list(reality_res.get('probes') or [])
+    if reality_res['realityMode'] == 'external' and reality_res.get('fallbackReason'):
+        warnings.append(
+            f'Self-Steal unavailable ({reality_res["fallbackReason"]}); using external REALITY target {chosen_target}'
         )
-        chosen_target = selected['target']
-        if not server_name:
-            sni = selected['host']
-        if chosen_target != target:
-            warnings.append(f'Primary REALITY target {target} unreachable; fell back to {chosen_target}')
+    elif reality_res['realityMode'] == 'external' and chosen_target != eff_ext_target:
+        warnings.append(f'Primary REALITY target {eff_ext_target} unreachable; fell back to {chosen_target}')
 
     # Generate cryptographic material using the active Xray binary when omitted
     if not private_key or not public_key:
@@ -330,9 +771,9 @@ def build_h2flow_inbound(
             'security': 'reality',
             'realitySettings': {
                 'show': False,
-                'xver': 0,
+                'xver': chosen_xver,
                 'target': chosen_target,
-                'serverNames': [sni],
+                'serverNames': server_names,
                 'privateKey': private_key,
                 'shortIds': [sid],
                 'settings': {
@@ -410,6 +851,16 @@ def build_h2flow_inbound(
         'fallbackApplied': fallback_applied,
         'autoSwitchedCore': auto_switched,
         'coreProfile': 'jolymmiles-h2flow' if h2flow_supported and not fallback_applied else 'upstream',
+        'realityMode': reality_res['realityMode'],
+        'realityResolution': {
+            'mode': reality_res['realityMode'],
+            'source': reality_res['source'],
+            'target': chosen_target,
+            'serverNames': server_names,
+            'xver': chosen_xver,
+            'fallbackReason': reality_res.get('fallbackReason'),
+            'discoveredSelfSteal': reality_res.get('discoveredSelfSteal') or [],
+        },
         'targetProbe': probe_audit,
         'xrayInbound': xray_inbound,
         'panelPayload': panel_payload,
@@ -810,6 +1261,15 @@ def _inspect_inbound_h2flow_state(
         issues.append(f'{source_label}: streamSettings.network={net!r} (expected "xhttp")')
         return issues
 
+    if str(stream.get('security', '')).lower() == 'reality':
+        preflight._validate_reality_settings(
+            {
+                'tag': inbound_obj.get('tag', source_label),
+                'streamSettings': stream,
+            },
+            issues,
+        )
+
     xhttp = stream.get('xhttpSettings') or {}
     h2flow = xhttp.get('h2Flow')
     if not isinstance(h2flow, dict) or h2flow.get('enabled') is not True:
@@ -937,6 +1397,16 @@ def verify_h2flow_drift(
         c_xhttp = (cfg_inbound.get('streamSettings') or {}).get('xhttpSettings') or {}
         if p_xhttp.get('h2Flow') != c_xhttp.get('h2Flow'):
             issues.append('drift: panel_db and config.json disagree on xhttpSettings.h2Flow')
+        p_real = (p_stream or {}).get('realitySettings') or {}
+        c_real = (cfg_inbound.get('streamSettings') or {}).get('realitySettings') or {}
+        p_dest = p_real.get('target') or p_real.get('dest')
+        c_dest = c_real.get('target') or c_real.get('dest')
+        if (
+            p_dest != c_dest
+            or (p_real.get('serverNames') or []) != (c_real.get('serverNames') or [])
+            or int(p_real.get('xver', 0)) != int(c_real.get('xver', 0))
+        ):
+            issues.append('drift: panel_db and config.json disagree on realitySettings (target/serverNames/xver)')
 
     if not issues:
         return {
@@ -1001,6 +1471,18 @@ def verify_h2flow_drift(
                         cx['muxKeepAliveSecs'] = expected_mux_keepalive_secs
                     if not cx.get('muxKeepAliveBytes'):
                         cx['muxKeepAliveBytes'] = expected_mux_keepalive_bytes
+                if panel_row is not None:
+                    p_stream_raw = panel_row.get('streamSettings')
+                    p_stream_obj = json.loads(p_stream_raw) if isinstance(p_stream_raw, str) else (p_stream_raw or {})
+                    p_real_obj = p_stream_obj.get('realitySettings') or {}
+                    c_real_obj = ib.setdefault('streamSettings', {}).setdefault('realitySettings', {})
+                    if p_real_obj.get('target') or p_real_obj.get('dest'):
+                        c_real_obj['target'] = p_real_obj.get('target') or p_real_obj.get('dest')
+                        c_real_obj.pop('dest', None)
+                    if p_real_obj.get('serverNames'):
+                        c_real_obj['serverNames'] = copy.deepcopy(p_real_obj['serverNames'])
+                    if 'xver' in p_real_obj:
+                        c_real_obj['xver'] = int(p_real_obj['xver'])
         config_applied = preflight.safer_apply_xray_config(
             repaired_cfg,
             config_path=cpath,

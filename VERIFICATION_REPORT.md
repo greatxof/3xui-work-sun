@@ -208,3 +208,27 @@ vless://<REDACTED_UUID>@<REDACTED_DOMAIN>:10443?type=xhttp&security=reality&encr
   ]
 }
 ```
+
+---
+
+## 6. Self-Steal Migration, Key Rotation & Live Re-Verification (`ID 7`, `10443/tcp`)
+
+1. **Pre-Change Snapshot:**
+   - Online SQLite snapshot created under `/root/backups/3xui-work-sun-selfsteal-20261130T054655Z` (`PRAGMA integrity_check`: `ok`), plus `config.json` and `preview-panel.json`.
+2. **Self-Steal Alignment & REALITY Key Rotation (`ID 7`):**
+   - `realitySettings` migrated from external cover host to the same local Self-Steal backend used by native REALITY inbounds `ID 1` / `ID 3` (`target: 127.0.0.1:19444`, `serverNames: ["<SNI_SELF_STEAL>"]`, `xver: 0`, `fingerprint: "chrome"`, `spiderX: "/"`).
+   - Generated fresh X25519 key pair (`privateKey`/`publicKey`) and fresh 16-hex `shortId` (replaced previous keypair & `shortId`). Preserved client UUID, `decryption` (`vlessenc`), `disable_flow=1`, `clients[].flow=""`, `xhttpSettings.h2Flow`, `muxKeepAliveSecs`, and `muxKeepAliveBytes`.
+   - Service restart + checks: `systemctl is-active 3xui-pro-fork.service` = `active`, `xray run -test` = `Configuration OK.`, `3xui-work-sun inbound verify-h2flow --json` = `OK` (`issues: []`), all 7 inbounds (`VLESS-REALITY-XHTTP-H2`, `VLESS-TLS-XHTTP-H2`, `VLESS-REALITY-VISION`, `WIREGUARD`, `AMNEZIAWG-3.1`, `HYSTERIA2`, `XHTTP-REALITY-ENC-H2FLOW`) confirmed active via `xray api lsi`.
+3. **Self-Steal TLS 1.3 Probe (`openssl s_client -connect <VPS_IP>:10443 -servername <SNI_SELF_STEAL> -tls1_3 -alpn h2`):**
+   - `CONNECTED(00000003)`, `subject=CN=<SNI_SELF_STEAL>`, `Cipher is TLS_AES_256_GCM_SHA384`, `Protocol: TLSv1.3`, `ALPN protocol: h2`, `Verify return code: 0 (ok)`.
+4. **Live End-to-End Tunnel Tests (Self-Steal + Rotated Keys, `<VPS_IP>:10443`):**
+   - **Variant A (`Jolymmiles/Xray-core v26.11.10-1249`, `h2Flow` + `muxKeepAlive` + `h2mux` + `vlessenc`):** Egress IP match = `True`, Parallel burst = `6/6 HTTP 200`, latency `469.4 / 515.0 / 569.2 ms`.
+   - **Variant B (`XTLS/Xray-core v26.11.9` fallback, `xhttp` + `xmux` + `vlessenc`):** Egress IP match = `True`, Parallel burst = `6/6 HTTP 200`, latency `543.1 / 556.9 / 572.3 ms`.
+   - **Server `xray api statsquery` Proof:**
+     - `inbound>>>XHTTP-REALITY-ENC-H2FLOW>>>traffic>>>uplink`: `+39,147` bytes (`0` → `39,147`)
+     - `inbound>>>XHTTP-REALITY-ENC-H2FLOW>>>traffic>>>downlink`: `+71,602` bytes (`0` → `71,602`)
+     - `user>>>h2flow-client>>>traffic>>>uplink`: `+5,966` bytes (`0` → `5,966`)
+     - `user>>>h2flow-client>>>traffic>>>downlink`: `+45,977` bytes (`0` → `45,977`)
+   - **Auto-Discovery CLI Check (`3xui-work-sun inbound probe-reality --reality-mode auto --json`):**
+     - Automatically selected `"realityMode": "self-steal"` matching `127.0.0.1:19444`, `"serverNames": ["<SNI_SELF_STEAL>"]`, `"xver": 0`, TLS 1.3 + ALPN `h2`.
+

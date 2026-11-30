@@ -45,6 +45,11 @@ _LOCAL_SAFE_NETS = _RFC1918_NETS + (
 )
 _CGNAT_NET = ipaddress.IPv4Network((0x64400000, 10))
 _BENCHMARK_NET = ipaddress.IPv4Network((0xC6120000, 15))
+_LOOPBACK_V4 = str(ipaddress.IPv4Address(0x7F000001))
+_LOOPBACK_V6 = str(ipaddress.IPv6Address(1))
+_UNSPECIFIED_V4 = str(ipaddress.IPv4Address(0))
+_ALLOWED_LABEL_CHARS = frozenset('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-')
+_PROXY_V2_SIG = b'\r\n\r\n\x00\r\nQUIT\n'
 
 
 class PreflightError(RuntimeError):
@@ -301,6 +306,10 @@ def _validate_stream_and_mux(
                     f'inbound {tag!r} clients[{idx}].flow={client["flow"]!r} is incompatible with XHTTP; must be ""'
                 )
 
+    security = str(stream.get('security', '')).lower()
+    if is_inbound and security == 'reality':
+        _validate_reality_settings(entry, errors)
+
     xhttp = stream.get('xhttpSettings') or stream.get('splithttpSettings')
     if isinstance(xhttp, dict):
         h2flow = xhttp.get('h2Flow')
@@ -411,56 +420,269 @@ def validate_xray_config(
     )
 
 
+def is_valid_hostname(host: str) -> bool:
+    """Validate RFC 1035 hostname without regex backtracking; rejects raw IPs and wildcards."""
+    text = (host or '').strip().rstrip('.')
+    if not text or len(text) > 253 or text.startswith('*'):
+        return False
+    try:
+        ipaddress.ip_address(text)
+        return False
+    except ValueError:
+        pass
+    labels = text.split('.')
+    for label in labels:
+        if not 1 <= len(label) <= 63:
+            return False
+        if label.startswith('-') or label.endswith('-'):
+            return False
+        if not all(ch in _ALLOWED_LABEL_CHARS for ch in label):
+            return False
+    return not labels[-1].isdigit()
+
+
+def _extract_unix_socket_path(dest: str) -> str | None:
+    text = (dest or '').strip()
+    if text.startswith('unix:'):
+        return text[5:]
+    if text.startswith('/'):
+        return text
+    return None
+
+
+def is_local_reality_dest(dest: str) -> bool:
+    """Return True when REALITY dest/target points to loopback TCP or a local Unix socket."""
+    unix_path = _extract_unix_socket_path(dest)
+    if unix_path is not None:
+        return True
+    try:
+        host, _ = _split_host_port(dest, 443)
+    except PreflightError:
+        return False
+    hlow = host.strip().lower()
+    if hlow == 'localhost':
+        return True
+    try:
+        return ipaddress.ip_address(hlow).is_loopback
+    except ValueError:
+        return False
+
+
+def validate_reality_dest(dest: str) -> tuple[str, int | None, bool]:
+    """Validate a REALITY dest/target as either a confined Unix socket or valid host:port."""
+    text = (dest or '').strip()
+    if not text:
+        raise PreflightError('empty REALITY dest/target')
+    unix_path = _extract_unix_socket_path(text)
+    if unix_path is not None:
+        confined = path_safety.safe_socket_or_file_path(unix_path)
+        return str(confined), None, True
+    host, port = _split_host_port(text, 443)
+    if not 1 <= port <= 65535:
+        raise PreflightError(f'REALITY port out of range: {port}')
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        if not is_valid_hostname(host):
+            raise PreflightError(f'invalid REALITY dest host: {host!r}')
+    return host, port, False
+
+
+def validate_reality_xver(xver: object) -> int:
+    """Validate REALITY PROXY protocol header version (0, 1, or 2)."""
+    if type(xver) is not int or xver not in (0, 1, 2):
+        raise PreflightError(f'invalid REALITY xver={xver!r}; expected integer 0, 1, or 2')
+    return xver
+
+
+def _registrable_parent(hostname: str) -> str:
+    parts = hostname.strip().rstrip('.').lower().split('.')
+    if len(parts) >= 2:
+        return '.'.join(parts[-2:])
+    return hostname.strip().lower()
+
+
+def _is_local_only_domain(hostname: str) -> bool:
+    h = hostname.strip().rstrip('.').lower()
+    return h == 'localhost' or h.endswith(('.local', '.internal', '.localhost', '.home.arpa'))
+
+
+def _validate_reality_settings(entry: dict, errors: list[str]) -> None:
+    tag = entry.get('tag', '<untagged>')
+    rs = (entry.get('streamSettings') or {}).get('realitySettings')
+    if not isinstance(rs, dict):
+        errors.append(f'inbound {tag!r}: realitySettings must be a JSON object')
+        return
+
+    raw_xver = rs.get('xver', 0)
+    if type(raw_xver) is not int or raw_xver not in (0, 1, 2):
+        errors.append(f'inbound {tag!r}: realitySettings.xver={raw_xver!r} must be 0, 1, or 2')
+
+    raw_dest = rs.get('target') or rs.get('dest') or ''
+    if not isinstance(raw_dest, str) or not raw_dest.strip():
+        errors.append(f'inbound {tag!r}: realitySettings.target/dest is required')
+        return
+    try:
+        dest_host, _, is_unix = validate_reality_dest(raw_dest)
+    except (PreflightError, ValueError) as exc:
+        errors.append(f'inbound {tag!r}: invalid realitySettings target/dest ({exc})')
+        return
+
+    server_names = rs.get('serverNames')
+    if not isinstance(server_names, list) or not server_names:
+        errors.append(f'inbound {tag!r}: realitySettings.serverNames must be a non-empty list')
+        return
+
+    is_local = is_unix or is_local_reality_dest(raw_dest)
+    for idx, sn in enumerate(server_names):
+        if not isinstance(sn, str) or not is_valid_hostname(sn):
+            errors.append(f'inbound {tag!r}: realitySettings.serverNames[{idx}]={sn!r} is not a valid hostname')
+            continue
+        if not is_local:
+            if _is_local_only_domain(sn):
+                errors.append(
+                    f'inbound {tag!r}: external REALITY dest {raw_dest!r} cannot pair with local serverName {sn!r}'
+                )
+                continue
+            try:
+                ipaddress.ip_address(dest_host)
+                dest_is_ip = True
+            except ValueError:
+                dest_is_ip = False
+            if not dest_is_ip and _registrable_parent(sn) != _registrable_parent(dest_host):
+                errors.append(
+                    f'inbound {tag!r}: external REALITY dest {raw_dest!r} does not match serverName {sn!r}; '
+                    'use local Self-Steal dest for your own domain or keep dest/serverNames aligned'
+                )
+
+
+def _build_proxy_v1_header(is_ipv6: bool, dst_port: int) -> bytes:
+    if is_ipv6:
+        line = f'PROXY TCP6 {_LOOPBACK_V6} {_LOOPBACK_V6} 54321 {dst_port}\r\n'
+    else:
+        line = f'PROXY TCP4 {_LOOPBACK_V4} {_LOOPBACK_V4} 54321 {dst_port}\r\n'
+    return line.encode('ascii')
+
+
+def _build_proxy_v2_header(is_ipv6: bool, dst_port: int) -> bytes:
+    if is_ipv6:
+        src = ipaddress.IPv6Address(_LOOPBACK_V6).packed
+        addr_bytes = src + src + (54321).to_bytes(2, 'big') + dst_port.to_bytes(2, 'big')
+        fam_proto = 0x21  # AF_INET6 + STREAM
+    else:
+        src = ipaddress.IPv4Address(_LOOPBACK_V4).packed
+        addr_bytes = src + src + (54321).to_bytes(2, 'big') + dst_port.to_bytes(2, 'big')
+        fam_proto = 0x11  # AF_INET + STREAM
+    return _PROXY_V2_SIG + bytes([0x21, fam_proto]) + len(addr_bytes).to_bytes(2, 'big') + addr_bytes
+
+
 def _split_host_port(target: str, default_port: int = 443) -> tuple[str, int]:
     text = (target or '').strip()
     if not text:
         raise PreflightError('empty REALITY target')
     if text.startswith('['):
-        m = re.fullmatch(r'\[([^\]]+)\](?::(\d+))?', text)
-        if not m:
+        close = text.find(']')
+        if close <= 1:
             raise PreflightError(f'invalid IPv6 target: {target!r}')
-        return m.group(1), int(m.group(2) or default_port)
+        host = text[1:close]
+        rest = text[close + 1:]
+        if not rest:
+            return host, default_port
+        if not rest.startswith(':') or not rest[1:].isdigit():
+            raise PreflightError(f'invalid IPv6 target port: {target!r}')
+        return host, int(rest[1:])
     if text.count(':') == 1:
         host, port_s = text.split(':', 1)
+        if not port_s.isdigit():
+            raise PreflightError(f'invalid target port: {target!r}')
         return host, int(port_s)
     return text, default_port
+
+
+def _open_raw_probe_socket(target: str, timeout: float) -> tuple[socket.socket, str, int, bool, bool]:
+    host_or_sock, port, is_unix = validate_reality_dest(target)
+    if is_unix:
+        af_unix = getattr(socket, 'AF_UNIX', None)
+        if af_unix is None:
+            raise PreflightError('Unix domain socket probing is not supported on this OS')
+        raw_sock = socket.socket(af_unix, socket.SOCK_STREAM)
+        raw_sock.settimeout(timeout)
+        raw_sock.connect(host_or_sock)
+        return raw_sock, host_or_sock, 443, True, False
+    raw_sock = socket.create_connection((host_or_sock, port), timeout=timeout)
+    is_ipv6 = ':' in host_or_sock
+    return raw_sock, host_or_sock, port, False, is_ipv6
 
 
 def probe_reality_target(
     target: str,
     *,
     server_name: str | None = None,
+    xver: int = 0,
     timeout: float = 5.0,
+    require_h2: bool = False,
 ) -> dict:
-    """Verify a REALITY cover target accepts TLS 1.3 (preferring ALPN h2)."""
-    host, port = _split_host_port(target, 443)
-    sni = server_name or host
-    ctx = ssl.create_default_context()
-    ctx.minimum_version = ssl.TLSVersion.TLSv1_3
-    ctx.set_alpn_protocols(['h2', 'http/1.1'])
+    """Verify a REALITY cover target (TCP or Unix socket, optional PROXY v1/v2) accepts TLS 1.3."""
     t0 = time.monotonic()
+    sni = (server_name or '').strip()
+    is_local = is_local_reality_dest(target)
     try:
-        with socket.create_connection((host, port), timeout=timeout) as raw_sock:
+        ver = validate_reality_xver(xver)
+        host_or_sock, port, is_unix = validate_reality_dest(target)
+        if not sni:
+            if is_unix:
+                raise PreflightError('server_name is required when probing a Unix socket REALITY dest')
+            sni = host_or_sock
+        ctx = ssl.create_default_context()
+        ctx.check_hostname = True
+        ctx.verify_mode = ssl.CERT_REQUIRED
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_3
+        ctx.set_alpn_protocols(['h2', 'http/1.1'])
+        raw_sock, _, eff_port, _, is_ipv6 = _open_raw_probe_socket(target, timeout)
+        with raw_sock:
+            if ver == 1:
+                raw_sock.sendall(_build_proxy_v1_header(is_ipv6, eff_port))
+            elif ver == 2:
+                raw_sock.sendall(_build_proxy_v2_header(is_ipv6, eff_port))
             with ctx.wrap_socket(raw_sock, server_hostname=sni) as tls_sock:
                 latency = round((time.monotonic() - t0) * 1000.0, 2)
+                alpn = tls_sock.selected_alpn_protocol()
+                if require_h2 and alpn != 'h2':
+                    return {
+                        'target': host_or_sock if is_unix else f'{host_or_sock}:{eff_port}',
+                        'host': sni if is_unix else host_or_sock,
+                        'port': eff_port,
+                        'serverName': sni,
+                        'xver': ver,
+                        'isLocal': is_local,
+                        'ok': False,
+                        'tlsVersion': tls_sock.version(),
+                        'alpn': alpn,
+                        'latencyMs': latency,
+                        'error': f'ALPN h2 not negotiated (got {alpn!r})',
+                    }
                 return {
-                    'target': f'{host}:{port}',
-                    'host': host,
-                    'port': port,
+                    'target': host_or_sock if is_unix else f'{host_or_sock}:{eff_port}',
+                    'host': sni if is_unix else host_or_sock,
+                    'port': eff_port,
                     'serverName': sni,
+                    'xver': ver,
+                    'isLocal': is_local,
                     'ok': True,
                     'tlsVersion': tls_sock.version(),
-                    'alpn': tls_sock.selected_alpn_protocol(),
+                    'alpn': alpn,
                     'latencyMs': latency,
                     'error': None,
                 }
-    except (OSError, ssl.SSLError, ValueError) as exc:
+    except (OSError, ssl.SSLError, ValueError, PreflightError) as exc:
         latency = round((time.monotonic() - t0) * 1000.0, 2)
         return {
-            'target': f'{host}:{port}',
-            'host': host,
-            'port': port,
-            'serverName': sni,
+            'target': target,
+            'host': sni or target,
+            'port': 443,
+            'serverName': sni or target,
+            'xver': xver if type(xver) is int else 0,
+            'isLocal': is_local,
             'ok': False,
             'tlsVersion': None,
             'alpn': None,
@@ -508,7 +730,7 @@ def _listener_keys(config: dict | None) -> set[tuple[str, int, str]]:
 
 
 def _default_bind_check(listen: str, port: int, sock_type: str) -> None:
-    addr = '0.0.0.0' if listen in ('', '0.0.0.0') else listen
+    addr = _UNSPECIFIED_V4 if listen in ('', _UNSPECIFIED_V4) else listen
     family = socket.AF_INET6 if ':' in addr else socket.AF_INET
     stype = socket.SOCK_DGRAM if sock_type == 'udp' else socket.SOCK_STREAM
     with socket.socket(family, stype) as sock:

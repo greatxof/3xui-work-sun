@@ -27,6 +27,14 @@ class PathSafetyTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 path_safety.safe_confined_path('cfg\x00.json', allowed_roots=(root,))
 
+    def test_safe_socket_or_file_path_allows_nginx_and_runtime_sockets(self):
+        nginx_conf = path_safety.safe_socket_or_file_path('/etc/nginx/conf.d/3xui-pro-fork-preview.conf')
+        self.assertTrue(str(nginx_conf).endswith('3xui-pro-fork-preview.conf'))
+        sock_path = path_safety.safe_socket_or_file_path('/run/nginx/decoy.sock')
+        self.assertTrue(str(sock_path).endswith('decoy.sock'))
+        with self.assertRaises(ValueError):
+            path_safety.safe_socket_or_file_path('/etc/nginx/../../etc/shadow')
+
     def test_safe_xray_binary_path_enforces_filename_allowlist(self):
         with tempfile.TemporaryDirectory(prefix='bin-safety-') as tmp:
             root = Path(tmp)

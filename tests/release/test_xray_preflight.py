@@ -191,6 +191,79 @@ class XrayPreflightTests(unittest.TestCase):
                 )
             self.assertEqual(json.loads(cfg_path.read_text(encoding='utf-8')), old_cfg)
 
+    def test_reality_settings_consistency_and_xver_validation(self):
+        good_self_steal = {
+            'inbounds': [{
+                'tag': 'h2f-ss',
+                'protocol': 'vless',
+                'port': 10443,
+                'settings': {'clients': [{'id': '11111111-2222-4333-8444-555555555555', 'flow': ''}]},
+                'streamSettings': {
+                    'network': 'xhttp',
+                    'security': 'reality',
+                    'realitySettings': {
+                        'target': '127.0.0.1:19444',
+                        'serverNames': ['vpn.example.com'],
+                        'xver': 1,
+                    },
+                    'xhttpSettings': {'path': '/x/'},
+                },
+            }],
+        }
+        self.assertTrue(preflight.validate_xray_config(good_self_steal).ok)
+
+        bad_mismatch = {
+            'inbounds': [{
+                'tag': 'bad-ss',
+                'protocol': 'vless',
+                'port': 10443,
+                'settings': {'clients': [{'id': '11111111-2222-4333-8444-555555555555', 'flow': ''}]},
+                'streamSettings': {
+                    'network': 'xhttp',
+                    'security': 'reality',
+                    'realitySettings': {
+                        'target': 'www.microsoft.com:443',
+                        'serverNames': ['vpn.example.com'],
+                        'xver': 3,
+                    },
+                    'xhttpSettings': {'path': '/x/'},
+                },
+            }],
+        }
+        rep = preflight.validate_xray_config(bad_mismatch)
+        self.assertFalse(rep.ok)
+        self.assertTrue(any('xver' in e for e in rep.errors))
+        self.assertTrue(any('Self-Steal' in e or 'does not match' in e for e in rep.errors))
+
+        bad_bool_xver = {
+            'inbounds': [{
+                'tag': 'bad-bool',
+                'protocol': 'vless',
+                'port': 10444,
+                'settings': {'clients': [{'id': '11111111-2222-4333-8444-555555555555', 'flow': ''}]},
+                'streamSettings': {
+                    'network': 'xhttp',
+                    'security': 'reality',
+                    'realitySettings': {
+                        'target': '127.0.0.1:19444',
+                        'serverNames': ['vpn.example.com'],
+                        'xver': True,
+                    },
+                    'xhttpSettings': {'path': '/x/'},
+                },
+            }],
+        }
+        self.assertFalse(preflight.validate_xray_config(bad_bool_xver).ok)
+
+    def test_proxy_protocol_header_builders_and_dest_classification(self):
+        self.assertTrue(preflight.is_local_reality_dest('127.0.0.1:19444'))
+        self.assertTrue(preflight.is_local_reality_dest('/run/nginx/decoy.sock'))
+        self.assertFalse(preflight.is_local_reality_dest('www.microsoft.com:443'))
+        v1 = preflight._build_proxy_v1_header(False, 19444)
+        self.assertTrue(v1.startswith(b'PROXY TCP4 ') and v1.endswith(b' 19444\r\n'))
+        v2 = preflight._build_proxy_v2_header(True, 19444)
+        self.assertTrue(v2.startswith(b'\r\n\r\n\x00\r\nQUIT\n\x21\x21'))
+
 
 if __name__ == '__main__':
     unittest.main()

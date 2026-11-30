@@ -271,6 +271,144 @@ class InboundH2FlowTests(unittest.TestCase):
             self.assertTrue(repaired_stream['xhttpSettings']['h2Flow']['enabled'])
             self.assertEqual(json.loads(api.updates[0]['settings'])['clients'][0]['flow'], '')
 
+            # Repair must preserve Self-Steal realitySettings and fix config.json reality drift
+            cur_stream = json.loads(api.row['streamSettings'])
+            api.row['streamSettings'] = json.dumps({
+                **cur_stream,
+                'realitySettings': {
+                    **cur_stream['realitySettings'],
+                    'target': '127.0.0.1:19444',
+                    'serverNames': ['vpn.example.com'],
+                    'xver': 1,
+                },
+            })
+            cfg_now = json.loads(cfg_path.read_text(encoding='utf-8'))
+            cfg_now['inbounds'][0]['streamSettings']['realitySettings']['target'] = 'www.microsoft.com:443'
+            cfg_now['inbounds'][0]['streamSettings']['realitySettings']['serverNames'] = ['www.microsoft.com']
+            cfg_now['inbounds'][0]['streamSettings']['realitySettings']['xver'] = 0
+            cfg_path.write_text(json.dumps(cfg_now), encoding='utf-8')
+
+            ss_repaired = h2f.verify_h2flow_drift(
+                tag=h2f.DEFAULT_TAG,
+                inbound_id=7,
+                repair=True,
+                config_path=cfg_path,
+                xray_bin=xray_bin,
+                service=None,
+                restart=False,
+                api_client=api,
+                db_path=tdir / 'missing.db',
+                run_cmd_fn=lambda args, timeout=30: _CmdResult('Configuration OK.'),
+                check_bind_fn=lambda l, p, s: None,
+            )
+            self.assertEqual(ss_repaired['status'], 'REPAIRED')
+            fixed_cfg_rs = json.loads(cfg_path.read_text(encoding='utf-8'))['inbounds'][0]['streamSettings']['realitySettings']
+            self.assertEqual(fixed_cfg_rs['target'], '127.0.0.1:19444')
+            self.assertEqual(fixed_cfg_rs['serverNames'], ['vpn.example.com'])
+            self.assertEqual(fixed_cfg_rs['xver'], 1)
+
+    def test_reality_mode_auto_self_steal_external_and_fallback(self):
+        status = {
+            'binaryPath': '/opt/3xui-pro-fork/panel/bin/xray-linux-amd64',
+            'version': '26.11.10-1249',
+            'h2flowSupported': True,
+            'features': {'h2Flow': True, 'h2mux': True, 'muxKeepAlive': True},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            nginx_conf = Path(tmp) / 'decoy.conf'
+            nginx_conf.write_text(
+                'server {\n'
+                '    listen 127.0.0.1:19444 ssl proxy_protocol;\n'
+                '    server_name vpn.example.com;\n'
+                '    ssl_protocols TLSv1.3;\n'
+                '}\n',
+                encoding='utf-8',
+            )
+
+            def probe_ss_ok(target, server_name=None, xver=0, timeout=5.0, require_h2=False):
+                if target == '127.0.0.1:19444':
+                    return {
+                        'target': target, 'host': server_name, 'serverName': server_name,
+                        'xver': xver, 'isLocal': True, 'ok': True, 'tlsVersion': 'TLSv1.3', 'alpn': 'h2',
+                    }
+                return {'target': target, 'host': target.split(':')[0], 'ok': True, 'tlsVersion': 'TLSv1.3', 'alpn': 'h2'}
+
+            bundle_auto = h2f.build_h2flow_inbound(
+                port=10443,
+                server_host='vpn.example.com',
+                core_status=status,
+                reality_mode='auto',
+                nginx_conf_paths=(nginx_conf,),
+                probe_target=True,
+                probe_fn=probe_ss_ok,
+                run_cmd_fn=_fake_xray_runner,
+            )
+            self.assertEqual(bundle_auto['realityMode'], 'self-steal')
+            rs_auto = bundle_auto['xrayInbound']['streamSettings']['realitySettings']
+            self.assertEqual(rs_auto['target'], '127.0.0.1:19444')
+            self.assertEqual(rs_auto['serverNames'], ['vpn.example.com'])
+            self.assertEqual(rs_auto['xver'], 1)
+
+            # Force external even when local Self-Steal exists
+            bundle_ext = h2f.build_h2flow_inbound(
+                port=10443,
+                server_host='vpn.example.com',
+                core_status=status,
+                reality_mode='external',
+                nginx_conf_paths=(nginx_conf,),
+                probe_target=True,
+                probe_fn=probe_ss_ok,
+                run_cmd_fn=_fake_xray_runner,
+            )
+            self.assertEqual(bundle_ext['realityMode'], 'external')
+            self.assertEqual(bundle_ext['xrayInbound']['streamSettings']['realitySettings']['target'], 'www.microsoft.com:443')
+
+            # auto falls back to external with fallbackReason if local decoy fails
+            def probe_ss_fail(target, server_name=None, xver=0, timeout=5.0, require_h2=False):
+                if target == '127.0.0.1:19444':
+                    return {'target': target, 'serverName': server_name, 'ok': False, 'error': 'conn refused'}
+                return {'target': target, 'host': 'www.microsoft.com', 'ok': True, 'tlsVersion': 'TLSv1.3', 'alpn': 'h2'}
+
+            bundle_fb = h2f.build_h2flow_inbound(
+                port=10443,
+                server_host='vpn.example.com',
+                core_status=status,
+                reality_mode='auto',
+                nginx_conf_paths=(nginx_conf,),
+                probe_target=True,
+                probe_fn=probe_ss_fail,
+                run_cmd_fn=_fake_xray_runner,
+            )
+            self.assertEqual(bundle_fb['realityMode'], 'external')
+            self.assertIn('conn refused', bundle_fb['realityResolution']['fallbackReason'])
+
+            # explicit self-steal fails closed if decoy is unreachable
+            with self.assertRaises(h2f.InboundH2FlowError):
+                h2f.build_h2flow_inbound(
+                    port=10443,
+                    server_host='vpn.example.com',
+                    core_status=status,
+                    reality_mode='self-steal',
+                    nginx_conf_paths=(nginx_conf,),
+                    probe_target=True,
+                    probe_fn=probe_ss_fail,
+                    run_cmd_fn=_fake_xray_runner,
+                )
+
+    def test_cli_parser_reality_mode_flags(self):
+        parser = cli.build_parser()
+        a = parser.parse_args([
+            'inbound', 'create-h2flow',
+            '--port', '10443', '--server-host', 'vpn.example.com',
+            '--reality-mode', 'self-steal',
+            '--self-steal-dest', '127.0.0.1:19444',
+            '--self-steal-sni', 'vpn.example.com',
+            '--self-steal-xver', '1',
+        ])
+        self.assertEqual((a.reality_mode, a.self_steal_dest, a.self_steal_sni, a.self_steal_xver), ('self-steal', '127.0.0.1:19444', 'vpn.example.com', 1))
+        p = parser.parse_args(['inbound', 'probe-reality', '--reality-mode', 'auto', '--json'])
+        self.assertEqual((p.action, p.reality_mode, p.json), ('probe-reality', 'auto', True))
+
 
 if __name__ == '__main__':
     unittest.main()

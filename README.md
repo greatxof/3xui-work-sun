@@ -108,17 +108,18 @@ sudo 3xui-work-sun core rollback
 > При управлении таким инбаундом используйте CLI (`3xui-work-sun inbound`) или Panel API: стандартная веб-форма `3x-ui v3.11.0` использует строгую Zod-схему и при пересохранении через браузер удаляет нестандартные поля `h2Flow`, `muxKeepAliveSecs` и `muxKeepAliveBytes`.
 
 ```bash
-# Проверка REALITY-цели (TLS 1.3 + ALPN h2) с резервным списком
-3xui-work-sun inbound probe-reality --target www.microsoft.com:443 --fallback-target www.apple.com:443
+# Проверка REALITY-режима (`auto` предпочитает локальный Self-Steal и откатывается на внешний SNI с резервом)
+3xui-work-sun inbound probe-reality --reality-mode auto --json
 
-# Создание инбаунда на свободном порту (на ядре upstream можно добавить --auto-switch-core или --fallback-upstream)
+# Создание инбаунда на свободном порту (режим --reality-mode auto|self-steal|external)
 sudo 3xui-work-sun inbound create-h2flow \
   --port 10443 \
   --server-host vpn.example.com \
+  --reality-mode auto \
   --apply-panel \
   --out-file /root/h2flow-client-bundle.json
 
-# Защита от дрейфа параметров (если форму пересохранили в веб-панели 3x-ui)
+# Защита от дрейфа параметров (если форму пересохранили в веб-панели 3x-ui; сохраняет и REALITY target/serverNames/xver)
 sudo 3xui-work-sun inbound verify-h2flow --repair --json
 
 # Preflight-валидация шаблонов по стандартам Xray v26.11.9+ и безопасное применение конфига

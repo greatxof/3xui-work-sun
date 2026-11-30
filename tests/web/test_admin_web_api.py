@@ -63,8 +63,10 @@ class _FakeH2Flow:
 
     def __init__(self):
         self.verify_calls = []
+        self.create_calls = []
 
     def build_h2flow_inbound(self, **kwargs):
+        self.create_calls.append(kwargs)
         exports = h2flow_real.export_client_configs(
             server_host=kwargs['server_host'],
             port=kwargs['port'],
@@ -114,6 +116,8 @@ class AdminWebApiTests(unittest.TestCase):
                 self.assertIn("object-src 'none'", resp.headers.get('Content-Security-Policy', ''))
                 html = resp.read().decode('utf-8')
                 self.assertIn('xhttp-reality-encryption-xtls-h2Flow', html)
+                self.assertIn('ib-reality-mode', html)
+                self.assertNotIn('innerHTML', html)
                 self.assertIsNone(re.search(r'https?://', html))
 
             with urllib.request.urlopen(f'{base}/api/core/profiles', timeout=5) as resp:
@@ -159,8 +163,16 @@ class AdminWebApiTests(unittest.TestCase):
             st_code, probe_res = post_json('/api/inbound/probe-reality', {'target': 'www.microsoft.com:443'})
             self.assertEqual((st_code, probe_res['selected']['alpn']), (200, 'h2'))
 
-            st_code, create_res = post_json('/api/inbound/create-h2flow', {'port': 10443, 'server_host': 'vpn.example.com'})
+            st_code, create_res = post_json('/api/inbound/create-h2flow', {
+                'port': 10443,
+                'server_host': 'vpn.example.com',
+                'reality_mode': 'self-steal',
+                'self_steal_dest': '127.0.0.1:19444',
+                'self_steal_sni': 'vpn.example.com',
+                'self_steal_xver': 0,
+            })
             self.assertEqual(st_code, 200)
+            self.assertEqual(fake_h2.create_calls[-1]['reality_mode'], 'self-steal')
             self.assertEqual(
                 set(create_res['clientExports']),
                 {'vlessUri', 'xrayJolymmilesClient', 'xrayOfficialClient', 'singboxOutbound', 'mihomoProxy'},

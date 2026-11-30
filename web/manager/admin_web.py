@@ -104,7 +104,17 @@ pre{{background:#070b14;border:1px solid var(--border);border-radius:8px;padding
       <label>TCP Port <input id="ib-port" type="number" value="10443"></label>
       <label>Server Host / Domain <input id="ib-host" placeholder="vpn.example.com"></label>
       <label>Listen IP <input id="ib-listen" value="0.0.0.0"></label>
-      <label>REALITY Target <input id="ib-target" value="www.microsoft.com:443"></label>
+      <label>REALITY Mode
+        <select id="ib-reality-mode">
+          <option value="auto">auto (prefer Self-Steal)</option>
+          <option value="self-steal">self-steal (local decoy only)</option>
+          <option value="external">external (public SNI)</option>
+        </select>
+      </label>
+      <label>External Target <input id="ib-target" value="www.microsoft.com:443"></label>
+      <label>Self-Steal Dest (optional) <input id="ib-ss-dest" placeholder="auto-detected"></label>
+      <label>Self-Steal SNI (optional) <input id="ib-ss-sni" placeholder="auto-detected"></label>
+      <label>Self-Steal xver (optional) <input id="ib-ss-xver" type="number" min="0" max="2" placeholder="0"></label>
       <label>Compat Mode
         <select id="ib-compat">
           <option value="strict">strict (require Jolymmiles)</option>
@@ -113,6 +123,7 @@ pre{{background:#070b14;border:1px solid var(--border);border-radius:8px;padding
         </select>
       </label>
     </div>
+    <div id="reality-preview" class="row" style="margin-bottom:12px;"></div>
     <div class="row" style="margin-bottom:12px;">
       <button id="btn-probe" class="secondary">Probe REALITY Target</button>
       <button id="btn-create">Generate + Export Preset</button>
@@ -147,7 +158,7 @@ async function api(path, method='GET', body=null) {{
 async function loadCore() {{
   const [profs, st] = await Promise.all([api('/api/core/profiles'), api('/api/core/status')]);
   const sel = document.getElementById('core-profile');
-  sel.innerHTML = '';
+  sel.replaceChildren();
   for (const p of profs.profiles) {{
     const opt = document.createElement('option');
     opt.value = p.profile_id;
@@ -182,23 +193,73 @@ document.getElementById('btn-rollback').onclick = async () => {{
     await loadCore();
   }} catch (e) {{ document.getElementById('core-log').textContent = 'ERROR: ' + e.message; }}
 }};
+function renderRealityPreview(res) {{
+  const box = document.getElementById('reality-preview');
+  const nodes = [];
+  const modeBadge = document.createElement('span');
+  modeBadge.className = 'badge ' + (res.realityMode === 'self-steal' ? 'ok' : 'warn');
+  modeBadge.textContent = 'REALITY: ' + (res.realityMode || 'external');
+  nodes.push(modeBadge);
+  const tgt = res.target || (res.selected && res.selected.target) || '';
+  if (tgt) {{
+    const tBadge = document.createElement('span');
+    tBadge.className = 'badge';
+    tBadge.textContent = 'dest: ' + tgt;
+    nodes.push(tBadge);
+  }}
+  const sni = (res.serverNames && res.serverNames[0]) || (res.selected && (res.selected.serverName || res.selected.host)) || '';
+  if (sni) {{
+    const sBadge = document.createElement('span');
+    sBadge.className = 'badge';
+    sBadge.textContent = 'SNI: ' + sni;
+    nodes.push(sBadge);
+  }}
+  if (typeof res.xver === 'number') {{
+    const xBadge = document.createElement('span');
+    xBadge.className = 'badge';
+    xBadge.textContent = 'xver: ' + res.xver;
+    nodes.push(xBadge);
+  }}
+  if (res.fallbackReason) {{
+    const fBadge = document.createElement('span');
+    fBadge.className = 'badge warn';
+    fBadge.textContent = 'fallback: ' + res.fallbackReason;
+    nodes.push(fBadge);
+  }}
+  box.replaceChildren(...nodes);
+}}
+function realityPayload() {{
+  const xverRaw = document.getElementById('ib-ss-xver').value.trim();
+  const payload = {{
+    reality_mode: document.getElementById('ib-reality-mode').value,
+    target: document.getElementById('ib-target').value || 'www.microsoft.com:443',
+  }};
+  const ssDest = document.getElementById('ib-ss-dest').value.trim();
+  const ssSni = document.getElementById('ib-ss-sni').value.trim();
+  if (ssDest) payload.self_steal_dest = ssDest;
+  if (ssSni) payload.self_steal_sni = ssSni;
+  if (xverRaw !== '') payload.self_steal_xver = Number(xverRaw);
+  return payload;
+}}
 document.getElementById('btn-probe').onclick = async () => {{
   try {{
-    const res = await api('/api/inbound/probe-reality', 'POST', {{target: document.getElementById('ib-target').value}});
+    const res = await api('/api/inbound/probe-reality', 'POST', realityPayload());
+    renderRealityPreview(res);
     document.getElementById('ib-out').textContent = JSON.stringify(res, null, 2);
   }} catch (e) {{ document.getElementById('ib-out').textContent = 'ERROR: ' + e.message; }}
 }};
 async function runCreate(applyPanel) {{
   try {{
-    const res = await api('/api/inbound/create-h2flow', 'POST', {{
+    const rp = realityPayload();
+    const res = await api('/api/inbound/create-h2flow', 'POST', Object.assign({{
       port: Number(document.getElementById('ib-port').value),
       server_host: document.getElementById('ib-host').value || 'vpn.example.com',
       listen: document.getElementById('ib-listen').value || '0.0.0.0',
-      target: document.getElementById('ib-target').value || 'www.microsoft.com:443',
       compat_mode: document.getElementById('ib-compat').value,
       apply_panel: applyPanel,
-    }});
+    }}, rp));
     lastExports = res.clientExports || null;
+    if (res.realityResolution) renderRealityPreview(res.realityResolution);
     document.getElementById('ib-out').textContent = JSON.stringify(res, null, 2);
   }} catch (e) {{ document.getElementById('ib-out').textContent = 'ERROR: ' + e.message; }}
 }}
@@ -361,14 +422,37 @@ def create_admin_server(
                     self._write_json(200, core_mgr.rollback_core(**kw))
                     return
                 if path == '/api/inbound/probe-reality':
-                    target = str(body.get('target') or h2flow.DEFAULT_PRIMARY_TARGET)
+                    target = str(body.get('external_target') or body.get('target') or h2flow.DEFAULT_PRIMARY_TARGET)
                     fallbacks = tuple(body.get('fallback_targets') or h2flow.DEFAULT_FALLBACK_TARGETS)
-                    selected, audit = preflight.select_reality_target(
-                        target,
-                        fallbacks,
-                        server_name=body.get('server_name'),
-                    )
-                    self._write_json(200, {'status': 'OK', 'selected': selected, 'probes': audit})
+                    ext_sni = body.get('external_sni') or body.get('server_name')
+                    rmode = str(body.get('reality_mode') or 'auto')
+                    xver_val = body.get('self_steal_xver')
+                    if xver_val is not None and type(xver_val) is not int:
+                        self._write_json(400, {'status': 'ERROR', 'error': 'integer self_steal_xver is required'})
+                        return
+                    if hasattr(h2flow, 'resolve_reality_settings') and preflight_mod is None:
+                        res = h2flow.resolve_reality_settings(
+                            reality_mode=rmode,
+                            self_steal_dest=body.get('self_steal_dest'),
+                            self_steal_sni=body.get('self_steal_sni'),
+                            self_steal_xver=xver_val,
+                            external_target=target,
+                            fallback_targets=fallbacks,
+                            external_sni=ext_sni,
+                            panel_state_file=panel_state_file,
+                            db_path=db_path,
+                            config_path=config_path,
+                            nginx_conf_paths=getattr(h2flow, 'DEFAULT_NGINX_DECOY_CONFS', None),
+                        )
+                        res['status'] = 'OK'
+                        self._write_json(200, res)
+                    else:
+                        selected, audit = preflight.select_reality_target(
+                            target,
+                            fallbacks,
+                            server_name=ext_sni,
+                        )
+                        self._write_json(200, {'status': 'OK', 'realityMode': 'external', 'selected': selected, 'probes': audit})
                     return
                 if path == '/api/inbound/create-h2flow':
                     port_val = body.get('port')
@@ -383,10 +467,30 @@ def create_admin_server(
                         'port': port_val,
                         'server_host': server_host,
                         'listen': str(body.get('listen') or '0.0.0.0'),
-                        'target': str(body.get('target') or h2flow.DEFAULT_PRIMARY_TARGET),
+                        'target': str(body.get('external_target') or body.get('target') or h2flow.DEFAULT_PRIMARY_TARGET),
                         'compat_mode': str(body.get('compat_mode') or 'strict'),
                         'probe_target': bool(body.get('probe_target', True)),
                     }
+                    if body.get('reality_mode'):
+                        kw['reality_mode'] = str(body['reality_mode'])
+                    if body.get('self_steal_dest'):
+                        kw['self_steal_dest'] = str(body['self_steal_dest'])
+                    if body.get('self_steal_sni'):
+                        kw['self_steal_sni'] = str(body['self_steal_sni'])
+                    if body.get('self_steal_xver') is not None:
+                        if type(body['self_steal_xver']) is not int:
+                            self._write_json(400, {'status': 'ERROR', 'error': 'integer self_steal_xver is required'})
+                            return
+                        kw['self_steal_xver'] = body['self_steal_xver']
+                    if body.get('external_sni') or body.get('server_name'):
+                        kw['external_sni'] = str(body.get('external_sni') or body.get('server_name'))
+                    if hasattr(h2flow, 'resolve_reality_settings'):
+                        if panel_state_file is not None:
+                            kw['panel_state_file'] = panel_state_file
+                        if db_path is not None:
+                            kw['db_path'] = db_path
+                        if config_path is not None:
+                            kw['config_path'] = config_path
                     if bin_path is not None:
                         kw['xray_bin'] = bin_path
                     bundle = h2flow.build_h2flow_inbound(**kw)
@@ -421,7 +525,7 @@ def create_admin_server(
                     self._write_json(200, h2flow.verify_h2flow_drift(**kw))
                     return
                 self._write_json(404, {'status': 'ERROR', 'error': 'not found'})
-            except (WebManagerError, ValueError) as exc:
+            except (WebManagerError, ValueError, getattr(h2flow, 'InboundH2FlowError', ValueError)) as exc:
                 self._write_json(400, {'status': 'ERROR', 'error': str(exc)})
             except Exception as exc:
                 self._write_json(500, {'status': 'ERROR', 'error': str(exc)})

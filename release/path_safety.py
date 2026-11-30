@@ -18,10 +18,13 @@ _STATIC_ALLOWED_ROOTS = (
     '/opt/3xui-work-sun',
     '/usr/local/x-ui',
     '/etc/x-ui',
+    '/etc/nginx',
     '/var/lib/3xui-work-sun',
     '/var/lib/3xui-pro-fork',
     '/var/backups/3xui-pro-fork',
     '/var/backups/3xui-work-sun',
+    '/run',
+    '/var/run',
     '/root/backups',
 )
 
@@ -59,6 +62,15 @@ def safe_confined_path(
         if res_cmp == base_cmp or res_cmp.startswith(prefix):
             return Path(resolved)
     raise ValueError(f'path {raw!r} is outside allowed directories')
+
+
+def safe_socket_or_file_path(
+    path: Path | str,
+    *,
+    allowed_roots: tuple[Path | str, ...] | None = None,
+) -> Path:
+    """Confine a Unix domain socket or regular config file path under allowlisted roots."""
+    return safe_confined_path(path, allowed_roots=allowed_roots)
 
 
 def safe_xray_binary_path(

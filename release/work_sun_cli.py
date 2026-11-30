@@ -97,13 +97,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_create.add_argument('--path', default=h2flow_mod.DEFAULT_XHTTP_PATH)
     p_create.add_argument('--mode', default=h2flow_mod.DEFAULT_XHTTP_MODE, choices=('auto', 'packet-up', 'stream-up', 'stream-one'))
     p_create.add_argument('--xhttp-host', default='')
-    p_create.add_argument('--target', default=h2flow_mod.DEFAULT_PRIMARY_TARGET, help='Primary REALITY target host:port')
+    p_create.add_argument('--target', default=h2flow_mod.DEFAULT_PRIMARY_TARGET, help='Primary external REALITY target host:port')
     p_create.add_argument('--fallback-target', action='append', dest='fallback_targets', help='Spare REALITY target host:port')
     p_create.add_argument('--sni', dest='server_name', help='Override REALITY serverName (SNI)')
+    p_create.add_argument('--reality-mode', default='auto', choices=('auto', 'self-steal', 'external'), help='REALITY camouflage mode (default: auto)')
+    p_create.add_argument('--self-steal-dest', help='Override local Self-Steal target (loopback host:port or Unix socket)')
+    p_create.add_argument('--self-steal-sni', help='Override local Self-Steal TLS certificate domain (SNI)')
+    p_create.add_argument('--self-steal-xver', type=int, help='Override Self-Steal PROXY protocol version (0, 1, or 2)')
+    p_create.add_argument('--external-target', help='Explicit external REALITY target host:port')
+    p_create.add_argument('--external-sni', help='Explicit external REALITY serverName (SNI)')
     p_create.add_argument('--fp', dest='fingerprint', default='chrome', help='uTLS fingerprint (default: chrome)')
     p_create.add_argument('--no-probe', action='store_true', help='Skip live TLS 1.3 probe of REALITY target')
     p_create.add_argument('--bin-path', type=Path, help='Override Xray binary path')
     p_create.add_argument('--config-path', type=Path, help='Override Xray config.json path')
+    p_create.add_argument('--db-path', type=Path, default=h2flow_mod.DEFAULT_DB_FILE, help='Panel SQLite path for Self-Steal auto-discovery')
     p_create.add_argument('--state-file', type=Path, default=core_mgr.DEFAULT_STATE_FILE)
     p_create.add_argument('--fallback-upstream', action='store_true', help='Strip h2Flow/muxKeepAlive if core is upstream')
     p_create.add_argument('--auto-switch-core', action='store_true', help='Auto-switch core to jolymmiles-h2flow if needed')
@@ -112,10 +119,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_create.add_argument('--out-file', type=Path, help='Optional file path to write JSON output (0600)')
     p_create.add_argument('--json', action='store_true', help='Output JSON')
 
-    p_probe = ib_sub.add_parser('probe-reality', help='Probe primary and spare REALITY targets (TLS 1.3 + ALPN)')
+    p_probe = ib_sub.add_parser('probe-reality', help='Resolve and probe Self-Steal or external REALITY targets (TLS 1.3 + ALPN)')
     p_probe.add_argument('--target', default=h2flow_mod.DEFAULT_PRIMARY_TARGET)
     p_probe.add_argument('--fallback-target', action='append', dest='fallback_targets')
     p_probe.add_argument('--sni', dest='server_name')
+    p_probe.add_argument('--reality-mode', default='auto', choices=('auto', 'self-steal', 'external'))
+    p_probe.add_argument('--self-steal-dest')
+    p_probe.add_argument('--self-steal-sni')
+    p_probe.add_argument('--self-steal-xver', type=int)
+    p_probe.add_argument('--external-target')
+    p_probe.add_argument('--external-sni')
+    p_probe.add_argument('--panel-state-file', type=Path, default=h2flow_mod.DEFAULT_PANEL_STATE_FILE)
+    p_probe.add_argument('--db-path', type=Path, default=h2flow_mod.DEFAULT_DB_FILE)
+    p_probe.add_argument('--config-path', type=Path, default=h2flow_mod.DEFAULT_XRAY_CONFIG_FILE)
     p_probe.add_argument('--timeout', type=float, default=5.0)
     p_probe.add_argument('--json', action='store_true')
 
@@ -165,6 +181,18 @@ def _opt_bin(val: Path | str | None) -> Path | None:
     return path_safety.safe_xray_binary_path(val) if val is not None else None
 
 
+def _sanitize_self_steal_dest(dest: str | None) -> str | None:
+    if dest is None:
+        return None
+    text = dest.strip()
+    if text.startswith('unix:'):
+        return f'unix:{path_safety.safe_socket_or_file_path(text[5:])}'
+    if text.startswith('/'):
+        return str(path_safety.safe_socket_or_file_path(text))
+    preflight.validate_reality_dest(text)
+    return text
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -175,6 +203,8 @@ def main(argv: list[str] | None = None) -> int:
                 setattr(args, attr, _opt_path(getattr(args, attr)))
         if hasattr(args, 'bin_path'):
             args.bin_path = _opt_bin(args.bin_path)
+        if hasattr(args, 'self_steal_dest'):
+            args.self_steal_dest = _sanitize_self_steal_dest(args.self_steal_dest)
 
         if args.section == 'core':
             if args.action == 'list':
@@ -222,13 +252,21 @@ def main(argv: list[str] | None = None) -> int:
         elif args.section == 'inbound':
             if args.action == 'probe-reality':
                 fallbacks = tuple(args.fallback_targets) if args.fallback_targets else h2flow_mod.DEFAULT_FALLBACK_TARGETS
-                selected, audit = preflight.select_reality_target(
-                    args.target,
-                    fallbacks,
-                    server_name=args.server_name,
+                res = h2flow_mod.resolve_reality_settings(
+                    reality_mode=args.reality_mode,
+                    self_steal_dest=args.self_steal_dest,
+                    self_steal_sni=args.self_steal_sni,
+                    self_steal_xver=args.self_steal_xver,
+                    external_target=args.external_target or args.target,
+                    fallback_targets=fallbacks,
+                    external_sni=args.external_sni or args.server_name,
+                    probe_target=True,
+                    panel_state_file=args.panel_state_file,
+                    db_path=args.db_path,
+                    config_path=args.config_path,
+                    nginx_conf_paths=h2flow_mod.DEFAULT_NGINX_DECOY_CONFS,
                     timeout=args.timeout,
                 )
-                res = {'selected': selected, 'probes': audit}
             elif args.action == 'create-h2flow':
                 compat = 'auto-switch' if args.auto_switch_core else ('fallback' if args.fallback_upstream else 'strict')
                 fallbacks = tuple(args.fallback_targets) if args.fallback_targets else h2flow_mod.DEFAULT_FALLBACK_TARGETS
@@ -258,6 +296,16 @@ def main(argv: list[str] | None = None) -> int:
                     target=args.target,
                     fallback_targets=fallbacks,
                     server_name=args.server_name,
+                    reality_mode=args.reality_mode,
+                    self_steal_dest=args.self_steal_dest,
+                    self_steal_sni=args.self_steal_sni,
+                    self_steal_xver=args.self_steal_xver,
+                    external_target=args.external_target,
+                    external_sni=args.external_sni,
+                    panel_state_file=args.panel_state_file,
+                    db_path=args.db_path,
+                    config_path=cpath or h2flow_mod.DEFAULT_XRAY_CONFIG_FILE,
+                    nginx_conf_paths=h2flow_mod.DEFAULT_NGINX_DECOY_CONFS,
                     probe_target=not args.no_probe,
                     fingerprint=args.fingerprint,
                 )
