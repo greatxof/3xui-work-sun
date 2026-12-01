@@ -76,8 +76,8 @@ def validate_inbound_payload(payload):
         raise ValueError('inbound payload must be a dict')
     if payload.get('protocol') != PROTOCOL:
         raise ValueError('inbound protocol must be hysteria')
-    if payload.get('tag') != TAG or payload.get('remark') != TAG:
-        raise ValueError('inbound tag and remark must be HYSTERIA2')
+    if payload.get('tag') != TAG or not isinstance(payload.get('remark'), str) or not payload.get('remark', '').strip():
+        raise ValueError('inbound tag must be HYSTERIA2 with a non-empty remark')
     _validate_port(payload.get('port'))
     try:
         ipaddress.ip_address(str(payload.get('listen', '')))
@@ -129,6 +129,7 @@ def build_inbound_payload(
     key_path=DEFAULT_KEY,
     udp_idle_timeout=DEFAULT_UDP_IDLE_TIMEOUT,
     enable=False,
+    remark=None,
 ):
     """Build and validate a 3x-ui 3.11.0 Hysteria2 v2 inbound payload."""
     try:
@@ -142,9 +143,10 @@ def build_inbound_payload(
     if type(udp_idle_timeout) is not int or udp_idle_timeout <= 0:
         raise ValueError('udp_idle_timeout must be a positive integer')
 
+    resolved_remark = remark.strip() if isinstance(remark, str) and remark.strip() else TAG
     payload = {
         'tag': TAG,
-        'remark': TAG,
+        'remark': resolved_remark,
         'enable': bool(enable),
         'listen': listen_addr,
         'port': port,

@@ -364,7 +364,7 @@ def build_server_settings(subnet_str, private_key, public_key, header_protection
     return settings
 
 
-def build_inbound_payload(listen_ip, port, domain, server_settings, enable=False):
+def build_inbound_payload(listen_ip, port, domain, server_settings, enable=False, remark=None):
     """Build 3x-ui 3.11.0 inbounds/add JSON payload for embedded AMNEZIAWG-3.1."""
     if not isinstance(listen_ip, str):
         raise ValueError('listen_ip must be a string')
@@ -397,9 +397,10 @@ def build_inbound_payload(listen_ip, port, domain, server_settings, enable=False
         **obfs_subset,
     )
 
+    resolved_remark = remark.strip() if isinstance(remark, str) and remark.strip() else 'AMNEZIAWG-3.1'
     return {
         'tag': 'AMNEZIAWG-3.1',
-        'remark': 'AMNEZIAWG-3.1',
+        'remark': resolved_remark,
         'enable': enable,
         'listen': listen_ip,
         'port': port,

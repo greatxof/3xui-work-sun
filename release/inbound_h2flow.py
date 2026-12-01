@@ -17,12 +17,14 @@ try:
     import preview_two_domain as two_domain
     import xray_core_manager as core_mgr
     import xray_preflight as preflight
+    import vps_geo_remark
 except ImportError:  # pragma: no cover
     from release import path_safety
     from release import preview_panel_api as panel_api_mod
     from release import preview_two_domain as two_domain
     from release import xray_core_manager as core_mgr
     from release import xray_preflight as preflight
+    from release import vps_geo_remark
 
 
 PRESET_NAME = 'xhttp-reality-encryption-xtls-h2Flow'
@@ -608,7 +610,7 @@ def build_h2flow_inbound(
     core_status: dict | None = None,
     compat_mode: str = 'strict',
     tag: str = DEFAULT_TAG,
-    remark: str = DEFAULT_TAG,
+    remark: str | None = None,
     email: str = 'h2flow-client',
     client_uuid: str | None = None,
     private_key: str | None = None,
@@ -803,9 +805,13 @@ def build_h2flow_inbound(
     if not report.ok:
         raise InboundH2FlowError('generated inbound failed preflight: ' + '; '.join(report.errors))
 
+    resolved_remark = (remark or '').strip() if remark is not None else ''
+    if not resolved_remark:
+        resolved_remark = vps_geo_remark.format_inbound_remark(DEFAULT_TAG)
+
     panel_payload = {
         'tag': tag,
-        'remark': remark,
+        'remark': resolved_remark,
         'enable': True,
         'listen': listen,
         'port': port,

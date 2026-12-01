@@ -10,7 +10,7 @@ import (
 )
 
 func TestGeneratePKIAndClientCertAndCRL(t *testing.T) {
-	bundle, err := GeneratePKI("de126-ovpn")
+	bundle, err := GeneratePKI("node-01-ovpn")
 	if err != nil {
 		t.Fatalf("GeneratePKI failed: %v", err)
 	}

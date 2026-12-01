@@ -1,10 +1,17 @@
-# 3XUI-WORK-SUN
+# 🚀 3XUI-WORK-SUN
 
-Самостоятельный, защищённый (production-hardened) серверный стек на базе Debian 13 (amd64, `systemd`), объединяющий модифицированную панель `3x-ui` (`3.11.0-work-sun`), ядро `Xray` (`26.11.9`), строгий двухдоменный `Nginx` + ACME TLS, систему управляемых автономных веб-сайтов-заглушек и **шесть независимых нативных inbound-протоколов**.
+Самостоятельный, защищённый (production-hardened) серверный стек на базе Debian 13 (amd64, `systemd`), объединяющий модифицированную панель `3x-ui` (с динамической версией из тега сборки), ядро `Xray` (`upstream` или форк `Jolymmiles/Xray-core`), строгий двухдоменный `Nginx` + ACME TLS, систему управляемых автономных веб-сайтов-заглушек, автоопределение флага страны VPS в названиях инбаундов и **семь независимых нативных/host-управляемых транспортов и протоколов**:
+
+- **⚡ VLESS REALITY Vision** (`VLESS-REALITY-VISION`, P3, TCP `9443`)
+- **🚀 VLESS XHTTP REALITY / TLS / h2Flow** (`VLESS-REALITY-XHTTP-H2` P0 TCP `8443`, `VLESS-TLS-XHTTP-H2` P1 за Nginx TLS `443`, `XHTTP-REALITY-ENC-H2FLOW` TCP `10443`)
+- **🔐 WireGuard** (`WIREGUARD`, UDP `51820`, `noKernelTun: true`, чистый RFC1918, Xray)
+- **🕶️ AmneziaWG 3.1** (`AMNEZIAWG-3.1`, UDP `29177`, `amneziawg-go 3.1.20260828` + `awg 3.1.20260812` + `HeaderProtectionKey`)
+- **🌀 Hysteria2** (`HYSTERIA2`, UDP `24443`, QUIC/TLS ALPN `h3`)
+- **🛡️ OpenVPN (Error-Free)** (`openvpn`, патченный `openvpn-errorfree` + ECDSA P-256 PKI + `.ovpn`-профили в подписке)
 
 Репозиторий: `https://github.com/greatxof/3xui-work-sun` (публичный независимый репозиторий, без обязательного `GH_TOKEN` и SSH-ключей).
 
-## Быстрая установка в одну команду
+## ⚡ Быстрая установка и обновление в одну команду
 
 Репозиторий публичный — для установки, обновления и скачивания релизов **не требуются** `GH_TOKEN`, Personal Access Token (PAT) или SSH-ключи.
 
@@ -50,11 +57,14 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
   --core jolymmiles-h2flow --with-h2flow-inbound --reality-mode external
 ```
 
-### Вариант 3 — Обновление с предыдущей версии в одну команду
+### 🔄 Вариант 3 — Обновление или выбор конкретной версии (`--version`)
 
 ```bash
-# Безопасное обновление модулей, CLI и веб-админки с бэкапом и preflight (пользователи и БД не затрагиваются):
+# Безопасное обновление модулей, CLI, openvpn-errorfree и веб-админки на latest с бэкапом (БД и клиенты сохраняются):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade
+
+# Установка / обновление / откат конкретной подписанной версии с проверкой Ed25519 + SHA-256:
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade --version v1.2.1
 
 # Обновление с одновременным переключением ядра на Jolymmiles/Xray-core и проверкой дрейфа h2Flow:
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
@@ -82,6 +92,7 @@ sudo bash quick-install.sh --domain vpn.example.com --sub-domain sub.example.com
 | `--with-h2flow-inbound` | выкл | Автоматически создать и применить в Panel API инбаунд `xhttp-reality-encryption-xtls-h2Flow` |
 | `--reality-mode <mode>` | `auto` | Режим REALITY: `auto` (Self-Steal → fallback `external`), `self-steal` или `external` |
 | `--h2flow-port <port>` | `10443` | TCP-порт для `h2Flow`-инбаунда |
+| `--version <tag>` | `latest` | Конкретный тег релиза (например `v1.2.1`), поддержка установки, обновления и отката; или `XUI_VERSION` |
 | `--upgrade` | выкл | Безопасное обновление поверх установленного узла (бэкап SQLite/конфигов + обновление CLI + `preflight` + `verify-h2flow --repair`) |
 | `--branch <ref>` | `main` | Ветка или тег публичного репозитория |
 | `--domain` / `--sub-domain` | — | Основной домен (decoy/P1/панель) и домен подписок (для clean install) |
@@ -111,16 +122,18 @@ sudo 3xui-work-sun inbound verify-h2flow --json
 sudo 3xui-work-sun core rollback --json
 ```
 
-## Ключевые особенности
+## ✨ Ключевые особенности
 
-- **Шесть независимых нативных Inbounds**:
-  - `VLESS-REALITY-XHTTP-H2` (P0, TCP `8443`, Xray)
-  - `VLESS-TLS-XHTTP-H2` (P1, публичный TCP `443` за Nginx TLS → `127.0.0.1:19441`, Xray)
-  - `VLESS-REALITY-VISION` (P3, TCP `9443`, raw/`tcp` + `xtls-rprx-vision`, Xray)
-  - `WIREGUARD` (UDP `51820`, `10.89.8.0/24`, `noKernelTun: true`, MTU `1420`, чистый WireGuard без AWG-полей, Xray)
-  - `AMNEZIAWG-3.1` (UDP `29177`, `10.88.32.0/24`, встроенный `amneziawgnet` + `amneziawg-go 3.1.20260828` + `awg 3.1.20260812` + `HeaderProtectionKey`, `kernelMode: false`, MTU `1420`)
-  - `HYSTERIA2` (UDP `24443`, Hysteria v2 QUIC/TLS ALPN `h3`, строгая проверка сертификата CA, Xray)
-- **Строгая изоляция WireGuard и AmneziaWG 3.1**: отдельные runtime-владельцы, UDP-порты, ключи, подсети, клиенты и наборы тестов.
+- **Шесть независимых нативных Inbounds + host-инбаунд `OpenVPN (Error-Free)`** с автоопределением флага страны VPS (`🌐` по умолчанию при недоступности гео-API):
+  - ⚡ `VLESS-REALITY-VISION` (P3, TCP `9443`, raw/`tcp` + `xtls-rprx-vision`, Xray)
+  - 🚀 `VLESS-REALITY-XHTTP-H2` (P0, TCP `8443`, Xray)
+  - 🚀 `VLESS-TLS-XHTTP-H2` (P1, публичный TCP `443` за Nginx TLS → `127.0.0.1:19441`, Xray)
+  - 🔐 `WIREGUARD` (UDP `51820`, `10.89.8.0/24`, `noKernelTun: true`, MTU `1420`, чистый WireGuard без AWG-полей, Xray)
+  - 🕶️ `AMNEZIAWG-3.1` (UDP `29177`, `10.88.32.0/24`, встроенный `amneziawgnet` + `amneziawg-go 3.1.20260828` + `awg 3.1.20260812` + `HeaderProtectionKey`, `kernelMode: false`, MTU `1420`)
+  - 🌀 `HYSTERIA2` (UDP `24443`, Hysteria v2 QUIC/TLS ALPN `h3`, строгая проверка сертификата CA, Xray)
+  - 🛡️ `OpenVPN (Error-Free)` (host-сервис `x-ui-openvpn@.service`, обфускация UDP AntiZapret `Error-Free`, ECDSA P-256 PKI, `.ovpn` в подписке)
+- **🔒 Строгая изоляция WireGuard и AmneziaWG 3.1**: отдельные runtime-владельцы, UDP-порты, ключи, подсети, клиенты и наборы тестов.
+- **🏷️ Автоверсия панели & проверка форка Xray**: версия панели задаётся при сборке через `-ldflags` от тега релиза; UI и CLI умеют проверять обновления и безопасно обновлять `Jolymmiles/Xray-core` с проверкой `.dgst` и автоматическим откатом.
 - **Пять направлений Production Hardening (`H01–H05`)**:
   - **H01**: Zero-downtime CRUD пиров `AMNEZIAWG-3.1` (hot gRPC reconcile, `0` перезапусков Xray, `0` обрывов действующих подключений, сходимость `< 1 с`).
   - **H02**: Crash-safe атомарные JSON-журналы (`O_CREAT|O_EXCL|O_NOFOLLOW`, `fsync` + directory `fsync` + sidecar SHA256), fail-closed `RECOVERY_REQUIRED`, проверка `SQLite PRAGMA integrity_check`, `veth` TOCTOU/ABA guard (`CAP_NET_ADMIN`) и подтверждённое восстановление после жёсткого отключения питания.
@@ -159,7 +172,7 @@ sudo ./upgrade.sh --bundle-dir /path/to/verified-bundle
 
 Подробности: [Установка](docs/INSTALLATION.md), [Установка из GitHub](docs/INSTALLATION.md#установка-из-github), [Обновление и откат](docs/UPGRADE_AND_ROLLBACK.md), [Аварийное восстановление](docs/RECOVERY.md).
 
-## Веб-сайты-заглушки
+## 🌐 Веб-сайты-заглушки
 
 Система управления статическими веб-заглушками (`web/manager/`, CLI `3xui-work-sun web`) поддерживает пять полностью автономных однофайловых HTML5-сайтов без внешних сетевых зависимостей, с атомарным переключением через symlink `/var/www/3xui-work-sun/active` и без перезапуска `Xray` или разрыва VPN-сессий.
 
@@ -184,21 +197,23 @@ sudo ./upgrade.sh --bundle-dir /path/to/verified-bundle
 
 Nginx обслуживает только `location = /`, `location ^~ /assets/` и `location = /favicon.ico` (`204 No Content`), не затрагивая ACME-валидацию, `/xhttp/`, `/sub/`, `/json/`, `/clash/` и закрытый путь панели. На домене подписок `/` строго возвращает `404`. Подробности: [docs/web/README.md](docs/web/README.md), [docs/web/NGINX_INTEGRATION.md](docs/web/NGINX_INTEGRATION.md), [docs/web/BROWSER_QA_REPORT.md](docs/web/BROWSER_QA_REPORT.md).
 
-## Менеджер ядер Xray (`upstream` и `Jolymmiles/Xray-core`)
+## 🔧 Менеджер ядер Xray (`upstream` и `Jolymmiles/Xray-core`)
 
-CLI `3xui-work-sun core` управляет переключением и откатом бинарника Xray без нарушения работы панели:
+CLI `3xui-work-sun core` управляет переключением, проверкой обновлений и откатом бинарника Xray без нарушения работы панели:
 
 - **`upstream`** (`XTLS/Xray-core`): официальное стабильное ядро (`v26.11.9+`).
 - **`jolymmiles-h2flow`** (`Jolymmiles/Xray-core`): форк с поддержкой `xhttpSettings.h2Flow` (HTTP/2 flow-control governor), `muxKeepAliveSecs` / `muxKeepAliveBytes`, `h2mux` / `sing-mux` и опциональным `requireMlkem: false` для REALITY.
 
 ```bash
-# Список профилей и статус активного ядра
+# Список профилей, статус и проверка доступных обновлений Xray-форка
 3xui-work-sun core list
 3xui-work-sun core status --json
+3xui-work-sun core check-update --json
 3xui-work-sun core verify --expect-h2flow
 
-# Переключение на Jolymmiles/Xray-core (авто-определение amd64/arm64, проверка .dgst,
-# pre-swap прогон xray run -test, резервная копия и автооткат при сбое рестарта)
+# Безопасное обновление активного форка или переключение на Jolymmiles/Xray-core
+# (авто-определение amd64/arm64, проверка .dgst, pre-swap прогон xray run -test, бэкап и автооткат)
+sudo 3xui-work-sun core update --json
 sudo 3xui-work-sun core switch jolymmiles-h2flow
 
 # Быстрый откат к предыдущему бинарнику (fail-closed, если config.json использует h2Flow)
@@ -254,7 +269,7 @@ sudo 3xui-work-sun inbound verify-h2flow --repair --json
 4. Переключите ядро (`sudo 3xui-work-sun core switch jolymmiles-h2flow --json`) и убедитесь через `xray api lsi`, что все существующие инбаунды активны.
 5. Добавьте `xhttp-reality-encryption-xtls-h2Flow` на свободный порт и проверяйте отсутствие дрейфа командой `sudo 3xui-work-sun inbound verify-h2flow --repair --json` (для отката ядра используйте `sudo 3xui-work-sun core rollback`).
 
-## Навигация по документации
+## 📚 Навигация по документации
 
 - **Руководство (Clean Install, In-Place Upgrade, Jolymmiles h2Flow/h2mux)**: [docs/GUIDE_XRAY_CORE_AND_H2FLOW.md](docs/GUIDE_XRAY_CORE_AND_H2FLOW.md)
 - **Аудит и живая верификация**: [AUDIT_REPORT.md](AUDIT_REPORT.md), [VERIFICATION_REPORT.md](VERIFICATION_REPORT.md)

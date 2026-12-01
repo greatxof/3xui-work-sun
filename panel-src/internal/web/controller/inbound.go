@@ -165,12 +165,33 @@ func (a *InboundController) exportOpenVPNProfile(c *gin.Context) {
 		c.String(status, err.Error())
 		return
 	}
-	safeName := strings.NewReplacer("/", "_", "\\", "_", "\"", "_", "\r", "", "\n", "").Replace(resolvedEmail)
-	if safeName == "" {
-		safeName = "client"
-	}
+	safeName := asciiSafeOpenVPNFilename(resolvedEmail)
 	c.Header("Content-Disposition", `attachment; filename="`+safeName+`.ovpn"`)
 	c.Data(status, "application/x-openvpn-profile", []byte(profile))
+}
+
+func asciiSafeOpenVPNFilename(raw string) string {
+	var b strings.Builder
+	b.Grow(len(raw))
+	lastSep := true
+	for _, r := range strings.TrimSpace(raw) {
+		isAlnum := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
+		isAllowedPunct := r == '.' || r == '_' || r == '-' || r == '@'
+		if isAlnum || isAllowedPunct {
+			b.WriteRune(r)
+			lastSep = false
+			continue
+		}
+		if !lastSep {
+			b.WriteByte('_')
+			lastSep = true
+		}
+	}
+	cleaned := strings.Trim(b.String(), "_.- ")
+	if cleaned == "" {
+		return "client"
+	}
+	return cleaned
 }
 
 // getInbound retrieves a specific inbound by its ID.
@@ -202,6 +223,9 @@ func (a *InboundController) addInbound(c *gin.Context) {
 	// load Node id=0 and surface "record not found".
 	if inbound.NodeID != nil && *inbound.NodeID == 0 {
 		inbound.NodeID = nil
+	}
+	if strings.TrimSpace(inbound.Remark) == "" {
+		inbound.Remark = service.DefaultInboundRemark(inbound)
 	}
 
 	inbound, needRestart, err := a.inboundServiceFor(c).AddInbound(inbound)
@@ -283,6 +307,9 @@ func (a *InboundController) updateInbound(c *gin.Context) {
 	// keeps the wire shape consistent.
 	if inbound.NodeID != nil && *inbound.NodeID == 0 {
 		inbound.NodeID = nil
+	}
+	if strings.TrimSpace(inbound.Remark) == "" {
+		inbound.Remark = service.DefaultInboundRemark(inbound)
 	}
 	inbound, needRestart, err := a.inboundServiceFor(c).UpdateInbound(inbound)
 	if err != nil {

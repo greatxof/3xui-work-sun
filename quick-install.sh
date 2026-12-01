@@ -338,7 +338,7 @@ sync_runtime_modules() {
   local src_repo="$1"
   install -d -m 0755 "${OPT_WORK_SUN}/release" "${OPT_WORK_SUN}/web/manager" "${OPT_WORK_SUN}/bin" "${OPT_WORK_SUN}/scripts" "${OPT_WORK_SUN}/configs/release" "${OPT_WORK_SUN}/configs/systemd"
   local rel_mod
-  for rel_mod in path_safety.py xray_core_manager.py xray_preflight.py inbound_h2flow.py work_sun_cli.py preview_panel_api.py preview_two_domain.py recovery_journal.py release_contract.py; do
+  for rel_mod in path_safety.py xray_core_manager.py xray_preflight.py inbound_h2flow.py work_sun_cli.py preview_panel_api.py preview_two_domain.py recovery_journal.py release_contract.py safe_updater.py universal_installer.py vps_geo_remark.py; do
     if [[ -f "${src_repo}/release/${rel_mod}" ]]; then
       cp -f "${src_repo}/release/${rel_mod}" "${OPT_WORK_SUN}/release/${rel_mod}"
     fi

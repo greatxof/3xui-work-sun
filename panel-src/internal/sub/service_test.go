@@ -3,6 +3,7 @@ package sub
 import (
 	"encoding/base64"
 	"encoding/json"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
@@ -38,6 +39,31 @@ func TestGenRemarkOmitsNodeName(t *testing.T) {
 	ib := &model.Inbound{Remark: "vless-tcp", NodeID: &nodeID}
 	if got := s.genRemark(ib, "", "", ""); got != "vless-tcp" {
 		t.Fatalf("remark = %q, want %q (node name must not leak into client-visible remarks)", got, "vless-tcp")
+	}
+}
+
+func TestGenRemarkPreservesUnicodeFlagAndEmojiInLinkEncoding(t *testing.T) {
+	s := &SubService{}
+	for _, remark := range []string{
+		"🇩🇪 🚀 VLESS XHTTP REALITY",
+		"🇩🇪 🕶️ AmneziaWG 3.1",
+		"🇩🇪 🌀 Hysteria2",
+		"🌐 🛡️ OpenVPN (Error-Free)",
+	} {
+		ib := &model.Inbound{Remark: remark}
+		got := s.genRemark(ib, "alice", "", "")
+		want := remark + "-alice"
+		if got != want {
+			t.Fatalf("genRemark(%q) = %q, want %q", remark, got, want)
+		}
+		encoded := encodeURIComponent(got)
+		if strings.Contains(encoded, " ") || strings.Contains(encoded, "+") {
+			t.Fatalf("encodeURIComponent(%q) left unsafe characters: %q", got, encoded)
+		}
+		decoded, err := url.PathUnescape(encoded)
+		if err != nil || decoded != got {
+			t.Fatalf("round-trip decode(%q) = %q, err=%v; want %q", encoded, decoded, err, got)
+		}
 	}
 }
 

@@ -88,9 +88,16 @@ def render_release_notes(tag, *, previous_tag=None, commits=(), repo=DEFAULT_REP
     changelog_items = list(commits) if commits else ['- См. историю коммитов в ветке `main`.']
 
     lines = [
-        f'# Релиз {tag_str} (`{repo_str}`)',
+        f'# 🚀 Релиз {tag_str} (`{repo_str}`)',
         '',
-        '## Изменения (CHANGELOG)',
+        '## ✨ Поддерживаемые протоколы и возможности',
+        '',
+        '- ⚡ **VLESS REALITY Vision** / 🚀 **VLESS XHTTP** (`h2Flow`, Self-Steal)',
+        '- 🔐 **WireGuard** · 🕶️ **AmneziaWG 3.1** (zero-downtime hot reconcile)',
+        '- 🌀 **Hysteria2** (QUIC/TLS) · 🛡️ **OpenVPN (Error-Free)** (ECDSA PKI + `.ovpn`)',
+        '- 🏷️ Динамическая версия панели из тега сборки и апдейтер `Jolymmiles/Xray-core` с откатом',
+        '',
+        '## 📋 Изменения (CHANGELOG)',
         '',
         *changelog_items,
     ]
@@ -98,12 +105,12 @@ def render_release_notes(tag, *, previous_tag=None, commits=(), repo=DEFAULT_REP
         prev_str = sanitize_git_ref(previous_tag)
         lines.extend([
             '',
-            f'Полный diff: https://github.com/{repo_str}/compare/{prev_str}...{tag_str}',
+            f'🔍 Полный diff: https://github.com/{repo_str}/compare/{prev_str}...{tag_str}',
         ])
 
     lines.extend([
         '',
-        '## Установка с нуля',
+        '## ⚡ Установка с нуля',
         '',
         'Чистая установка на Debian 13 (x86_64) с проверкой Ed25519-подписи манифеста и SHA-256:',
         '',
@@ -114,7 +121,7 @@ def render_release_notes(tag, *, previous_tag=None, commits=(), repo=DEFAULT_REP
         '  --acme-email admin@example.com',
         '```',
         '',
-        '## Обновление существующего сервера',
+        '## 🔄 Обновление существующего сервера',
         '',
         'Через `quick-install.sh` (по умолчанию устанавливает `latest`, сохраняет БД и ключи, создаёт бэкап):',
         '',
@@ -128,7 +135,7 @@ def render_release_notes(tag, *, previous_tag=None, commits=(), repo=DEFAULT_REP
         'sudo python3 /opt/3xui-work-sun/release/safe_updater.py --version latest',
         '```',
         '',
-        '## Установка конкретной версии',
+        '## 📌 Установка конкретной версии',
         '',
         f'Для фиксации версии или отката на конкретный тег (например `{tag_str}`) используйте `--version <tag>` или переменную `XUI_VERSION`:',
         '',

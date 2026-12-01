@@ -12,7 +12,7 @@ func TestRenderServerConfigAndClientProfile(t *testing.T) {
 		TLSMode:     "tls-crypt",
 		DataCiphers: DefaultDataCiphers,
 		Clients: []ClientSettings{
-			{Email: "de126-ovpn-main", Enable: true, SubID: "subtok123"},
+			{Email: "node-01-ovpn-main", Enable: true, SubID: "subtok123"},
 		},
 	}
 	if _, err := EnsureInboundPKI(&settings, "ovpn-41194"); err != nil {
@@ -22,7 +22,7 @@ func TestRenderServerConfigAndClientProfile(t *testing.T) {
 	inst := Instance{
 		Id:       8,
 		Tag:      "in-41194-udp",
-		Remark:   "DE-de126 | OpenVPN (Error-Free)",
+		Remark:   "🇩🇪 🛡️ OpenVPN (Error-Free)",
 		Port:     41194,
 		Enable:   true,
 		Settings: settings,
@@ -60,12 +60,13 @@ func TestRenderServerConfigAndClientProfile(t *testing.T) {
 		}
 	}
 
-	profile, err := RenderClientProfile(inst, settings.Clients[0], "de126.alexsun55.ru")
+	profile, err := RenderClientProfile(inst, settings.Clients[0], "vpn.example.com")
 	if err != nil {
 		t.Fatalf("RenderClientProfile(tls-crypt) failed: %v", err)
 	}
 	for _, want := range []string{
-		"remote de126.alexsun55.ru 41194",
+		"# 🇩🇪 🛡️ OpenVPN (Error-Free) - node-01-ovpn-main",
+		"remote vpn.example.com 41194",
 		"proto udp",
 		"remote-cert-tls server",
 		"<ca>",
@@ -86,7 +87,7 @@ func TestRenderServerConfigAndClientProfile(t *testing.T) {
 	if !strings.Contains(authConf, "tls-auth /etc/x-ui/openvpn/ta-8.key 0") {
 		t.Fatalf("expected tls-auth directive, got:\n%s", authConf)
 	}
-	authProfile, err := RenderClientProfile(inst, settings.Clients[0], "de126.alexsun55.ru")
+	authProfile, err := RenderClientProfile(inst, settings.Clients[0], "vpn.example.com")
 	if err != nil {
 		t.Fatalf("RenderClientProfile(tls-auth) failed: %v", err)
 	}

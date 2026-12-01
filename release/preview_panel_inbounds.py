@@ -18,6 +18,7 @@ import preview_two_domain as two
 from preview_panel_api import PanelAPI, PanelAPIError
 import recovery_journal
 import upgrade_candidate as ownership
+import vps_geo_remark
 
 DATA=Path('/var/lib/3xui-pro-fork')
 STATE=DATA/'preview-panel-inbounds.json'
@@ -91,6 +92,7 @@ def blueprints(config,clients,domain):
     if len({i.get('port') for i in inbounds})!=3:
         raise RuntimeError('duplicate standalone listener refused')
     result={};people={}
+    vps_flag=vps_geo_remark.detect_vps_flag()
     for original in inbounds:
         profile=original['tag'];stream=copy.deepcopy(original['streamSettings'])
         if original['protocol']!='vless' or original['settings'].get('decryption')!='none':
@@ -106,7 +108,8 @@ def blueprints(config,clients,domain):
         else:
             if stream.get('security')!='none' or original.get('listen')!='127.0.0.1':raise RuntimeError('P1 must remain loopback H2 behind TLS Nginx')
             stream['externalProxy']=[{'forceTls':'tls','dest':domain,'port':443,'sni':domain,'alpn':['h2'],'fingerprint':'chrome'}]
-        result[profile]={'tag':TAGS[profile],'remark':TAGS[profile],'enable':False,'listen':original['listen'],'port':original['port'],'protocol':'vless','settings':{'clients':[],'decryption':'none'},'streamSettings':stream,'sniffing':{'enabled':False,'destOverride':[]},'shareAddrStrategy':'custom','shareAddr':domain,'disableFlow':False,'expiryTime':0,'up':0,'down':0,'total':0}
+        remark=vps_geo_remark.format_inbound_remark(profile,flag=vps_flag)
+        result[profile]={'tag':TAGS[profile],'remark':remark,'enable':False,'listen':original['listen'],'port':original['port'],'protocol':'vless','settings':{'clients':[],'decryption':'none'},'streamSettings':stream,'sniffing':{'enabled':False,'destOverride':[]},'shareAddrStrategy':'custom','shareAddr':domain,'disableFlow':False,'expiryTime':0,'up':0,'down':0,'total':0}
         for user in original['settings']['clients']:
             if not user.get('id') or not user.get('email'):raise RuntimeError('standalone client identity missing')
             email=user['email'];entry=people.get(email)

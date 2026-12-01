@@ -297,7 +297,7 @@ def _normalize_client_cidr(client_ip):
 
 
 def build_inbound_payload(listen_ip, port, domain, subnet_str, server_private_key,
-                          mtu=WG_DEFAULT_MTU, enable=True):
+                          mtu=WG_DEFAULT_MTU, enable=True, remark=None):
     """Build the 3x-ui 3.11.0 native WireGuard inbound payload."""
     if not isinstance(listen_ip, str):
         raise ValueError('listen_ip must be an IP address string')
@@ -313,9 +313,10 @@ def build_inbound_payload(listen_ip, port, domain, subnet_str, server_private_ke
     if type(enable) is not bool:
         raise ValueError('enable must be a bool')
 
+    resolved_remark = remark.strip() if isinstance(remark, str) and remark.strip() else WG_REMARK
     return {
         'tag': WG_TAG,
-        'remark': WG_REMARK,
+        'remark': resolved_remark,
         'enable': enable,
         'listen': listen_addr,
         'port': port,

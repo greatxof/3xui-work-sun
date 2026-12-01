@@ -787,10 +787,7 @@ func (a *SUBController) serveOpenVPNProfile(c *gin.Context) {
 		c.Status(status)
 		return
 	}
-	safeName := strings.NewReplacer("/", "_", "\\", "_", "\"", "_", "\r", "", "\n", "").Replace(email)
-	if safeName == "" {
-		safeName = "client"
-	}
+	safeName := asciiSafeFilename(email)
 	c.Header("Content-Disposition", `attachment; filename="`+safeName+`.ovpn"`)
 	c.Header("Content-Type", "application/x-openvpn-profile")
 	if c.Request.Method == http.MethodHead {
@@ -798,6 +795,30 @@ func (a *SUBController) serveOpenVPNProfile(c *gin.Context) {
 		return
 	}
 	c.String(http.StatusOK, profile)
+}
+
+func asciiSafeFilename(raw string) string {
+	var b strings.Builder
+	b.Grow(len(raw))
+	lastSep := true
+	for _, r := range strings.TrimSpace(raw) {
+		isAlnum := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
+		isAllowedPunct := r == '.' || r == '_' || r == '-' || r == '@'
+		if isAlnum || isAllowedPunct {
+			b.WriteRune(r)
+			lastSep = false
+			continue
+		}
+		if !lastSep {
+			b.WriteByte('_')
+			lastSep = true
+		}
+	}
+	cleaned := strings.Trim(b.String(), "_.- ")
+	if cleaned == "" {
+		return "client"
+	}
+	return cleaned
 }
 
 // hwidStatus serves read-only device-slot counters for a subscription. It

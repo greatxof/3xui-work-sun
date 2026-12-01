@@ -37,10 +37,11 @@ func TestOpenVPNExcludedFromXraySubscriptionsAndServedOnOvpnEndpoint(t *testing.
 		TLSMode:     "tls-crypt",
 		DataCiphers: openvpn.DefaultDataCiphers,
 		Clients: []openvpn.ClientSettings{
-			{Email: "de126-ovpn-main", Enable: true, SubID: "subovpn01"},
+			{Email: "node-01-ovpn-main", Enable: true, SubID: "subovpn01"},
 			{Email: "disabled-user", Enable: false, SubID: "subovpn02"},
 			{Email: "expired-user", Enable: true, SubID: "subovpn03", ExpiryTime: time.Now().Add(-time.Hour).UnixMilli()},
 			{Email: "depleted-user", Enable: true, SubID: "subovpn04", TotalGB: 1000},
+			{Email: "🛡️ vpn-emoji", Enable: true, SubID: "subovpn05"},
 		},
 	}
 	if _, err := openvpn.EnsureInboundPKI(&settings, "in-41194-udp"); err != nil {
@@ -57,9 +58,9 @@ func TestOpenVPNExcludedFromXraySubscriptionsAndServedOnOvpnEndpoint(t *testing.
 		Protocol:          model.OpenVPN,
 		Port:              41194,
 		Tag:               "in-41194-udp",
-		Remark:            "DE-de126 | OpenVPN (Error-Free)",
+		Remark:            "🇩🇪 🛡️ OpenVPN (Error-Free)",
 		ShareAddrStrategy: "custom",
-		ShareAddr:         "de126.alexsun55.ru",
+		ShareAddr:         "vpn.example.com",
 		Settings:          string(rawSettings),
 	}
 	if err := db.Create(ib).Error; err != nil {
@@ -87,7 +88,7 @@ func TestOpenVPNExcludedFromXraySubscriptionsAndServedOnOvpnEndpoint(t *testing.
 
 	// Verify Xray subscription paths (raw, json, clash) do NOT emit OpenVPN entries
 	subSvc := NewSubService("")
-	subs, _, _, _, err := subSvc.GetSubs("subovpn01", "de126-sub.alexsun55.ru")
+	subs, _, _, _, err := subSvc.GetSubs("subovpn01", "sub.example.com")
 	if err != nil {
 		t.Fatalf("GetSubs: %v", err)
 	}
@@ -95,7 +96,7 @@ func TestOpenVPNExcludedFromXraySubscriptionsAndServedOnOvpnEndpoint(t *testing.
 		t.Fatalf("expected 0 Xray sub links for OpenVPN-only subId, got %v", subs)
 	}
 	jsonSvc := NewSubJsonService("", "", "", "", subSvc)
-	jsonOut, _, err := jsonSvc.GetJson("subovpn01", "de126-sub.alexsun55.ru", false)
+	jsonOut, _, err := jsonSvc.GetJson("subovpn01", "sub.example.com", false)
 	if err != nil {
 		t.Fatalf("GetJson: %v", err)
 	}
@@ -103,7 +104,7 @@ func TestOpenVPNExcludedFromXraySubscriptionsAndServedOnOvpnEndpoint(t *testing.
 		t.Fatalf("GetJson leaked OpenVPN: %s", jsonOut)
 	}
 	clashSvc := NewSubClashService(false, "", false, subSvc)
-	clashOut, _, err := clashSvc.GetClash("subovpn01", "de126-sub.alexsun55.ru")
+	clashOut, _, err := clashSvc.GetClash("subovpn01", "sub.example.com")
 	if err != nil {
 		t.Fatalf("GetClash: %v", err)
 	}
@@ -119,7 +120,7 @@ func TestOpenVPNExcludedFromXraySubscriptionsAndServedOnOvpnEndpoint(t *testing.
 	// Active profile -> 200 + headers + inline .ovpn
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/sub/ovpn/subovpn01.ovpn", nil)
-	req.Host = "de126-sub.alexsun55.ru"
+	req.Host = "sub.example.com"
 	router.ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
 		t.Fatalf("GET active .ovpn status = %d, want 200", w.Code)
@@ -127,14 +128,26 @@ func TestOpenVPNExcludedFromXraySubscriptionsAndServedOnOvpnEndpoint(t *testing.
 	if ct := w.Header().Get("Content-Type"); !strings.Contains(ct, "application/x-openvpn-profile") {
 		t.Fatalf("Content-Type = %q", ct)
 	}
-	if cd := w.Header().Get("Content-Disposition"); cd != `attachment; filename="de126-ovpn-main.ovpn"` {
+	if cd := w.Header().Get("Content-Disposition"); cd != `attachment; filename="node-01-ovpn-main.ovpn"` {
 		t.Fatalf("Content-Disposition = %q", cd)
 	}
 	body := w.Body.String()
-	for _, want := range []string{"remote de126.alexsun55.ru 41194", "<ca>", "<cert>", "<key>", "<tls-crypt>"} {
+	for _, want := range []string{"# 🇩🇪 🛡️ OpenVPN (Error-Free) - node-01-ovpn-main", "remote vpn.example.com 41194", "<ca>", "<cert>", "<key>", "<tls-crypt>"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("profile missing %q", want)
 		}
+	}
+
+	// Emoji email -> ASCII-safe .ovpn filename in Content-Disposition, UTF-8 preserved in body
+	emojiRec := httptest.NewRecorder()
+	emojiReq := httptest.NewRequest(http.MethodGet, "/sub/ovpn/subovpn05.ovpn", nil)
+	emojiReq.Host = "sub.example.com"
+	router.ServeHTTP(emojiRec, emojiReq)
+	if emojiRec.Code != http.StatusOK {
+		t.Fatalf("GET emoji .ovpn status = %d, want 200", emojiRec.Code)
+	}
+	if cd := emojiRec.Header().Get("Content-Disposition"); cd != `attachment; filename="vpn-emoji.ovpn"` {
+		t.Fatalf("emoji Content-Disposition = %q", cd)
 	}
 
 	// Disabled / expired / depleted -> 403, unknown -> 404
@@ -155,15 +168,16 @@ func TestOpenVPNExcludedFromXraySubscriptionsAndServedOnOvpnEndpoint(t *testing.
 		}
 	}
 
-	// HTML info JSON includes openvpnProfiles even when Xray links are empty
+	// HTML info JSON includes openvpnProfiles with flag+emoji remark
 	infoRec := httptest.NewRecorder()
 	infoReq := httptest.NewRequest(http.MethodGet, "/sub/subovpn01?format=info", nil)
-	infoReq.Host = "de126-sub.alexsun55.ru"
+	infoReq.Host = "sub.example.com"
 	router.ServeHTTP(infoRec, infoReq)
 	if infoRec.Code != http.StatusOK {
 		t.Fatalf("GET ?format=info status = %d, want 200", infoRec.Code)
 	}
-	if !strings.Contains(infoRec.Body.String(), "subovpn01.ovpn") {
-		t.Fatalf("expected openvpnProfiles in info JSON, got: %s", infoRec.Body.String())
+	infoBody := infoRec.Body.String()
+	if !strings.Contains(infoBody, "subovpn01.ovpn") || !strings.Contains(infoBody, "🇩🇪 🛡️ OpenVPN (Error-Free)") {
+		t.Fatalf("expected openvpnProfiles with emoji remark in info JSON, got: %s", infoBody)
 	}
 }

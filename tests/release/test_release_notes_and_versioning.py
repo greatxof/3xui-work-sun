@@ -104,13 +104,13 @@ class ReleaseNotesTests(unittest.TestCase):
             repo='greatxof/3xui-work-sun',
         )
         for required in (
-            '# Релиз v1.3.0 (`greatxof/3xui-work-sun`)',
-            '## Изменения (CHANGELOG)',
+            '# 🚀 Релиз v1.3.0 (`greatxof/3xui-work-sun`)',
+            '## 📋 Изменения (CHANGELOG)',
             '- feat: dynamic version (abc1234)',
             'https://github.com/greatxof/3xui-work-sun/compare/v1.2.0...v1.3.0',
-            '## Установка с нуля',
-            '## Обновление существующего сервера',
-            '## Установка конкретной версии',
+            '## ⚡ Установка с нуля',
+            '## 🔄 Обновление существующего сервера',
+            '## 📌 Установка конкретной версии',
             '--version v1.3.0',
             'XUI_VERSION=v1.3.0',
         ):
@@ -126,8 +126,8 @@ class ReleaseNotesTests(unittest.TestCase):
             rc = rel_notes.main(['--tag', 'v1.2.0', '--out', str(out_path)])
             self.assertEqual(rc, 0)
             content = out_path.read_text(encoding='utf-8')
-            self.assertIn('# Релиз v1.2.0', content)
-            self.assertIn('## Установка конкретной версии', content)
+            self.assertIn('# 🚀 Релиз v1.2.0', content)
+            self.assertIn('## 📌 Установка конкретной версии', content)
 
 
 class VersionSelectionTests(unittest.TestCase):

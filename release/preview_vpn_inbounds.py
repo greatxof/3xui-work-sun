@@ -25,6 +25,7 @@ import preview_panel_inbounds as native
 import preview_wireguard as wg
 import recovery_journal
 import upgrade_candidate as ownership
+import vps_geo_remark
 
 DATA = native.DATA
 STATE = DATA / 'preview-vpn-inbounds.json'
@@ -411,6 +412,7 @@ def provision_vpn_inbounds(api, web_state, *, wg_port, awg_port, hy2_port,
             raise RuntimeError(f'starter VPN client identity already exists: {email}')
 
     # Build strictly independent identities for each VPN protocol.
+    vps_flag = vps_geo_remark.detect_vps_flag()
     wg_server_priv, _ = wg.generate_keypair()
     wg_client_ip = wg.allocate_client_ip(spec['wg_subnet'], reserved_subnets=(spec['awg_subnet'],))
     wg_client = wg.build_client_payload(
@@ -427,6 +429,7 @@ def provision_vpn_inbounds(api, web_state, *, wg_port, awg_port, hy2_port,
         wg_server_priv,
         mtu=wg.WG_DEFAULT_MTU,
         enable=False,
+        remark=vps_geo_remark.format_inbound_remark('WIREGUARD', flag=vps_flag),
     )
 
     awg_server_priv, awg_server_pub = awg31.generate_keypair()
@@ -454,6 +457,7 @@ def provision_vpn_inbounds(api, web_state, *, wg_port, awg_port, hy2_port,
         web_state['domain'],
         awg_server_settings,
         enable=False,
+        remark=vps_geo_remark.format_inbound_remark('AMNEZIAWG-3.1', flag=vps_flag),
     )
 
     hy2_client = hy2.build_client_payload(email=starter_emails['HYSTERIA2'], enable=True)
@@ -464,6 +468,7 @@ def provision_vpn_inbounds(api, web_state, *, wg_port, awg_port, hy2_port,
         cert_path=hy2.DEFAULT_CERT,
         key_path=hy2.DEFAULT_KEY,
         enable=False,
+        remark=vps_geo_remark.format_inbound_remark('HYSTERIA2', flag=vps_flag),
     )
 
     # Assert strict WireGuard vs AmneziaWG 3.1 identity isolation.

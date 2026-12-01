@@ -1330,6 +1330,10 @@ func (s *InboundService) AddInbound(inbound *model.Inbound) (*model.Inbound, boo
 		return inbound, false, err
 	}
 
+	if strings.TrimSpace(inbound.Remark) == "" && strings.TrimSpace(inbound.Tag) == "" {
+		inbound.Remark = DefaultInboundRemark(inbound)
+	}
+
 	tag, err := s.resolveInboundTag(inbound, 0)
 	if err != nil {
 		return inbound, false, err
