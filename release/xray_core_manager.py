@@ -29,7 +29,7 @@ except ImportError:  # pragma: no cover
 
 
 DEFAULT_STATE_FILE = Path('/var/lib/3xui-work-sun/xray-core-state.json')
-DEFAULT_BACKUP_ROOT = Path('/root/backups')
+DEFAULT_BACKUP_ROOT = Path('/root/backups/3xui-work-sun')
 MAX_ARCHIVE_BYTES = 128 * 1024 * 1024
 MAX_BINARY_BYTES = 160 * 1024 * 1024
 DEFAULT_TIMEOUT = 30
@@ -303,7 +303,9 @@ def check_elf64_arch(path: Path, expected_e_machine: int) -> bool:
 
 def _extract_xray_from_zip(zip_path: Path, dest_path: Path) -> Path:
     """Safely extract the `xray` binary from an Xray-linux-*.zip archive."""
-    with zipfile.ZipFile(zip_path, 'r') as zf:
+    safe_zip = path_safety.safe_confined_path(zip_path)
+    safe_dest = path_safety.safe_confined_path(dest_path)
+    with zipfile.ZipFile(safe_zip, 'r') as zf:
         candidates = []
         for info in zf.infolist():
             name = info.filename
@@ -321,11 +323,67 @@ def _extract_xray_from_zip(zip_path: Path, dest_path: Path) -> Path:
         member = candidates[0]
         if member.file_size <= 0 or member.file_size > MAX_BINARY_BYTES:
             raise CoreManagerError(f'unexpected xray binary size in archive: {member.file_size}')
-        dest_path.parent.mkdir(parents=True, exist_ok=True)
-        with zf.open(member, 'r') as src, dest_path.open('wb') as dst:
+        safe_dest.parent.mkdir(parents=True, exist_ok=True)
+        with zf.open(member, 'r') as src, safe_dest.open('wb') as dst:
             shutil.copyfileobj(src, dst, length=1024 * 1024)
-    os.chmod(dest_path, 0o700)
-    return dest_path
+    os.chmod(safe_dest, 0o700)
+    return safe_dest
+
+
+def _verify_archive_checksums(
+    *,
+    profile: CoreProfile,
+    release_tag: str,
+    asset_name: str,
+    zip_bytes: bytes,
+    assets_meta: dict[str, dict],
+    token: str | None,
+    opener,
+    require_checksum: bool,
+) -> dict[str, str]:
+    actual_sha256 = hashlib.sha256(zip_bytes).hexdigest()
+    actual_sha512 = hashlib.sha512(zip_bytes).hexdigest()
+    verified_digests: dict[str, str] = {}
+
+    dgst_name = f'{asset_name}.dgst'
+    sha256_name = f'{asset_name}.sha256'
+    if dgst_name in assets_meta:
+        dgst_bytes = _http_get_bytes(assets_meta[dgst_name]['browser_download_url'], token=token, opener=opener, max_bytes=1024 * 1024)
+        parsed = parse_dgst_checksums(dgst_bytes.decode('utf-8', errors='replace'))
+        if not parsed:
+            raise CoreManagerError(f'could not parse any digests from {dgst_name}')
+        if 'sha256' in parsed and parsed['sha256'] != actual_sha256:
+            raise CoreManagerError(f'SHA256 mismatch for {asset_name}: expected {parsed["sha256"]}, got {actual_sha256}')
+        if 'sha512' in parsed and parsed['sha512'] != actual_sha512:
+            raise CoreManagerError(f'SHA512 mismatch for {asset_name}: expected {parsed["sha512"]}, got {actual_sha512}')
+        if 'sha256' not in parsed and 'sha512' not in parsed:
+            raise CoreManagerError(f'no SHA256 or SHA512 entry found in {dgst_name}')
+        verified_digests.update(parsed)
+    elif sha256_name in assets_meta:
+        sha_bytes = _http_get_bytes(assets_meta[sha256_name]['browser_download_url'], token=token, opener=opener, max_bytes=1024 * 1024)
+        parsed = parse_dgst_checksums(sha_bytes.decode('utf-8', errors='replace'))
+        if 'sha256' not in parsed:
+            raise CoreManagerError(f'no SHA256 entry found in {sha256_name}')
+        if parsed['sha256'] != actual_sha256:
+            raise CoreManagerError(f'SHA256 mismatch for {asset_name}: expected {parsed["sha256"]}, got {actual_sha256}')
+        verified_digests['sha256'] = parsed['sha256']
+
+    raw_digest = str(assets_meta[asset_name].get('digest') or '').strip().lower()
+    if raw_digest.startswith('sha256:'):
+        expected_asset_sha = raw_digest.split(':', 1)[1].strip()
+        if not re.fullmatch(r'[0-9a-f]{64}', expected_asset_sha):
+            raise CoreManagerError(f'malformed GitHub asset SHA256 digest for {asset_name}')
+        if expected_asset_sha != actual_sha256:
+            raise CoreManagerError(
+                f'SHA256 mismatch for {asset_name} release digest: expected {expected_asset_sha}, got {actual_sha256}'
+            )
+        verified_digests.setdefault('sha256', expected_asset_sha)
+
+    if require_checksum and 'sha256' not in verified_digests:
+        raise CoreManagerError(
+            f'release {profile.repo}@{release_tag} missing SHA256/.dgst checksum for {asset_name}; refusing unverified download'
+        )
+    return verified_digests
 
 
 def download_and_verify_release(
@@ -336,43 +394,38 @@ def download_and_verify_release(
     machine: str | None = None,
     token: str | None = None,
     opener=None,
+    require_checksum: bool = True,
 ) -> dict:
-    """Fetch, verify checksum (.dgst), extract, and ELF-check the Xray binary for profile."""
+    """Fetch, verify checksum (.dgst/.sha256/digest), extract, and ELF-check the Xray binary for profile."""
     arch_name, asset_name, elf_machine = detect_arch(machine)
     release = fetch_github_release(profile.repo, tag=tag, token=token, opener=opener)
     release_tag = release['tag_name']
-    assets = {a['name']: a['browser_download_url'] for a in release.get('assets', []) if 'name' in a and 'browser_download_url' in a}
-    if asset_name not in assets:
+    assets_meta = {
+        a['name']: a
+        for a in release.get('assets', [])
+        if isinstance(a, dict) and 'name' in a and 'browser_download_url' in a
+    }
+    if asset_name not in assets_meta:
         raise CoreManagerError(f'release {profile.repo}@{release_tag} missing asset {asset_name}')
 
-    dest_dir = Path(dest_dir)
-    dest_dir.mkdir(parents=True, exist_ok=True)
-    zip_path = dest_dir / asset_name
-    zip_bytes = _http_get_bytes(assets[asset_name], token=token, opener=opener, max_bytes=MAX_ARCHIVE_BYTES)
+    safe_dest_dir = path_safety.safe_confined_path(dest_dir)
+    safe_dest_dir.mkdir(parents=True, exist_ok=True)
+    zip_path = path_safety.safe_confined_path(safe_dest_dir / asset_name)
+    zip_bytes = _http_get_bytes(assets_meta[asset_name]['browser_download_url'], token=token, opener=opener, max_bytes=MAX_ARCHIVE_BYTES)
     zip_path.write_bytes(zip_bytes)
 
-    dgst_name = f'{asset_name}.dgst'
-    verified_digests: dict[str, str] = {}
-    if dgst_name in assets:
-        dgst_bytes = _http_get_bytes(assets[dgst_name], token=token, opener=opener, max_bytes=1024 * 1024)
-        parsed = parse_dgst_checksums(dgst_bytes.decode('utf-8', errors='replace'))
-        if not parsed:
-            raise CoreManagerError(f'could not parse any digests from {dgst_name}')
-        actual_sha256 = hashlib.sha256(zip_bytes).hexdigest()
-        actual_sha512 = hashlib.sha512(zip_bytes).hexdigest()
-        if 'sha256' in parsed and parsed['sha256'] != actual_sha256:
-            raise CoreManagerError(
-                f'SHA256 mismatch for {asset_name}: expected {parsed["sha256"]}, got {actual_sha256}'
-            )
-        if 'sha512' in parsed and parsed['sha512'] != actual_sha512:
-            raise CoreManagerError(
-                f'SHA512 mismatch for {asset_name}: expected {parsed["sha512"]}, got {actual_sha512}'
-            )
-        if 'sha256' not in parsed and 'sha512' not in parsed:
-            raise CoreManagerError(f'no SHA256 or SHA512 entry found in {dgst_name}')
-        verified_digests = parsed
+    verified_digests = _verify_archive_checksums(
+        profile=profile,
+        release_tag=release_tag,
+        asset_name=asset_name,
+        zip_bytes=zip_bytes,
+        assets_meta=assets_meta,
+        token=token,
+        opener=opener,
+        require_checksum=require_checksum,
+    )
 
-    binary_path = dest_dir / 'xray'
+    binary_path = path_safety.safe_confined_path(safe_dest_dir / 'xray')
     _extract_xray_from_zip(zip_path, binary_path)
     check_elf64_arch(binary_path, elf_machine)
     return {
@@ -616,6 +669,48 @@ def _restart_and_verify_service(service: str, run_cmd_fn) -> None:
     run_cmd_fn(['systemctl', 'is-active', '--quiet', service])
 
 
+def _verify_post_restart_health(
+    bpath: Path,
+    cpath: Path | None,
+    svc: str | None,
+    run_cmd_fn,
+    post_restart_check_fn=None,
+) -> dict:
+    if post_restart_check_fn is not None:
+        result = post_restart_check_fn(bpath, cpath, svc)
+        return result if isinstance(result, dict) else {'ok': True}
+
+    info: dict = {'activeInbounds': 0}
+    if cpath is not None and cpath.is_file():
+        cfg = json.loads(cpath.read_text(encoding='utf-8'))
+        inbounds = cfg.get('inbounds') or []
+        info['activeInbounds'] = len(inbounds)
+        if run_cmd_fn is _default_run_cmd:
+            try:
+                import inbound_h2flow as h2flow_mod
+            except ImportError:
+                from release import inbound_h2flow as h2flow_mod
+            has_h2flow = any(
+                isinstance(ib, dict)
+                and (
+                    ib.get('tag') == h2flow_mod.DEFAULT_TAG
+                    or isinstance(((ib.get('streamSettings') or {}).get('xhttpSettings') or {}).get('h2Flow'), dict)
+                )
+                for ib in inbounds
+            )
+            if has_h2flow and h2flow_mod.DEFAULT_DB_FILE.is_file():
+                drift = h2flow_mod.verify_h2flow_drift(
+                    config_path=cpath,
+                    xray_bin=bpath,
+                    service=svc or '3xui-pro-fork.service',
+                    restart=False,
+                )
+                info['h2flowStatus'] = drift.get('status')
+                if drift.get('status') not in ('OK', 'REPAIRED'):
+                    raise CoreManagerError(f'post-restart verify-h2flow failed: {drift}')
+    return info
+
+
 def get_active_core_status(
     *,
     bin_path: Path | None = None,
@@ -676,6 +771,7 @@ def switch_core(
     restart: bool = True,
     dry_run: bool = False,
     run_cmd_fn=None,
+    post_restart_check_fn=None,
 ) -> dict:
     """Download, verify, backup, atomically install, and activate the requested Xray core profile."""
     profile = get_core_profile(profile_id)
@@ -729,7 +825,7 @@ def switch_core(
 
         # Create pre-switch backup before mutating live binary
         bkp_dir = path_safety.safe_confined_path(
-            broot / f'xray-core-{time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())}-{secrets.token_hex(4)}'
+            broot / f'xray-{time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())}-{secrets.token_hex(4)}'
         )
         bkp_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         bkp_bin = bkp_dir / bpath.name
@@ -746,6 +842,7 @@ def switch_core(
             meta_file.write_text(json.dumps(bkp_meta, indent=2) + '\n', encoding='utf-8')
             os.chmod(meta_file, 0o600)
 
+        post_health = {}
         try:
             _atomic_install_file(new_bin, bpath, mode=0o700)
             live_probe = verify_xray_binary(
@@ -756,6 +853,13 @@ def switch_core(
             )
             if restart and svc:
                 _restart_and_verify_service(svc, runner)
+                post_health = _verify_post_restart_health(
+                    bpath,
+                    cpath,
+                    svc,
+                    runner,
+                    post_restart_check_fn=post_restart_check_fn,
+                )
         except Exception as exc:
             # Fail-closed automatic rollback to previous binary
             if bkp_bin.is_file():
@@ -820,6 +924,7 @@ def switch_core(
         'sha256': downloaded['binary_sha256'],
         'dgstVerified': downloaded['dgst_verified'],
         'features': features,
+        'postHealth': post_health,
         'backupBinary': str(bkp_bin) if bkp_bin.is_file() else None,
         'stateFile': str(sfile),
     }
@@ -1046,6 +1151,7 @@ def update_core(
     dry_run: bool = False,
     force: bool = False,
     run_cmd_fn=None,
+    post_restart_check_fn=None,
 ) -> dict:
     """Update the active (or specified) Xray core safely with verification, backup, and rollback."""
     target_profile = profile_id
@@ -1062,7 +1168,7 @@ def update_core(
         )
         target_profile = check['profileId']
         if not check['updateAvailable']:
-            return {'status': 'UP_TO_DATE', **check}
+            return {'status': 'UP_TO_DATE', 'dryRun': dry_run, **check}
         target_tag = check['latestTag'] or 'latest'
     else:
         if not target_profile:
@@ -1090,4 +1196,5 @@ def update_core(
         restart=restart,
         dry_run=dry_run,
         run_cmd_fn=run_cmd_fn,
+        post_restart_check_fn=post_restart_check_fn,
     )

@@ -27,6 +27,8 @@ H2FLOW_PORT="${DEFAULT_H2FLOW_PORT}"
 BRANCH="main"
 TARGET_VERSION="${XUI_VERSION:-latest}"
 RESOLVED_RELEASE_TAG=""
+ROLLBACK_TARGET=""
+ASSUME_YES=0
 DRY_RUN=0
 
 DOMAIN=""
@@ -53,7 +55,10 @@ Usage:
 
 Core modes:
   --upgrade                        Upgrade modules/CLI (and optionally Xray core) in-place over an existing host
-  --version <tag|latest>           Target release tag to install/upgrade/rollback (default: XUI_VERSION or latest)
+  --rollback [backup-id]           Safely roll back panel binary and SQLite DB to latest (or specified) backup
+  --list-backups                   List discovered backups under /root/backups/3xui-work-sun and legacy paths
+  --version <tag|latest>           Target release tag to install/upgrade (default: XUI_VERSION or latest)
+  --yes, -y                        Skip interactive confirmation prompts (e.g., on --rollback)
   --core <upstream|jolymmiles-h2flow>
                                    Select Xray core profile (default: upstream; use jolymmiles-h2flow for h2Flow/h2mux)
   --with-h2flow-inbound            Provision xhttp-reality-encryption-xtls-h2Flow inbound after install/upgrade
@@ -137,6 +142,24 @@ parse_args() {
     case "$1" in
       --upgrade)
         MODE="upgrade"
+        shift
+        ;;
+      --rollback)
+        MODE="rollback"
+        if (( $# >= 2 )) && [[ "$2" != -* ]]; then
+          validate_version_tag "$2"
+          ROLLBACK_TARGET="$2"
+          shift 2
+        else
+          shift
+        fi
+        ;;
+      --list-backups)
+        MODE="list-backups"
+        shift
+        ;;
+      --yes|-y)
+        ASSUME_YES=1
         shift
         ;;
       --version)
@@ -338,7 +361,7 @@ sync_runtime_modules() {
   local src_repo="$1"
   install -d -m 0755 "${OPT_WORK_SUN}/release" "${OPT_WORK_SUN}/web/manager" "${OPT_WORK_SUN}/bin" "${OPT_WORK_SUN}/scripts" "${OPT_WORK_SUN}/configs/release" "${OPT_WORK_SUN}/configs/systemd"
   local rel_mod
-  for rel_mod in path_safety.py xray_core_manager.py xray_preflight.py inbound_h2flow.py work_sun_cli.py preview_panel_api.py preview_two_domain.py recovery_journal.py release_contract.py safe_updater.py universal_installer.py vps_geo_remark.py; do
+  for rel_mod in path_safety.py panel_rollback.py xray_core_manager.py xray_preflight.py inbound_h2flow.py work_sun_cli.py preview_panel_api.py preview_two_domain.py recovery_journal.py release_contract.py safe_updater.py universal_installer.py vps_geo_remark.py; do
     if [[ -f "${src_repo}/release/${rel_mod}" ]]; then
       cp -f "${src_repo}/release/${rel_mod}" "${OPT_WORK_SUN}/release/${rel_mod}"
     fi
@@ -509,19 +532,27 @@ upgrade_panel_binary_if_needed() {
   local meta_dir="${WORKDIR}/release-meta"
   local mf="${meta_dir}/release-manifest.json"
   local sig="${meta_dir}/release-manifest.json.sig"
-  [[ "$(uname -m)" == "x86_64" ]] || return 0
+  local arch="amd64"
+  if [[ "$(uname -m)" == "aarch64" ]]; then
+    arch="arm64"
+  fi
   verify_manifest_files "${src_repo}" "${mf}" "${sig}"
   local meta
-  meta="$(python3 - "${mf}" "${RESOLVED_RELEASE_TAG}" <<'PY'
+  meta="$(python3 - "${mf}" "${arch}" "${RESOLVED_RELEASE_TAG}" <<'PY'
 import json, pathlib, sys
 m = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))
-sha = (m.get('artifactFiles') or {}).get('panel/x-ui', '')
-tag = sys.argv[2] or (m.get('git') or {}).get('releaseTag') or 'v1.2.0'
-print(f'{tag}|{sha}')
+arch = sys.argv[2]
+tag = sys.argv[3] or (m.get('git') or {}).get('releaseTag') or 'v1.2.0'
+asset_name = f'x-ui-linux-{arch}'
+xui_comp = (m.get('components') or {}).get('x-ui') or {}
+sha = (xui_comp.get('assets') or {}).get(asset_name)
+if not sha and arch == 'amd64':
+    sha = (m.get('artifactFiles') or {}).get('panel/x-ui', '')
+print(f'{tag}|{asset_name}|{sha or ""}')
 PY
 )"
-  local release_tag expected_sha
-  IFS='|' read -r release_tag expected_sha <<< "${meta}"
+  local release_tag asset_name expected_sha
+  IFS='|' read -r release_tag asset_name expected_sha <<< "${meta}"
   [[ -n "${expected_sha}" ]] || return 0
 
   local targets=()
@@ -542,16 +573,16 @@ PY
   done
   (( needs_update == 1 )) || return 0
 
-  local dl_url="https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/${release_tag}/x-ui-linux-amd64"
-  local tmp_panel="${WORKDIR}/x-ui-linux-amd64"
-  log_info "Downloading x-ui-linux-amd64 (${release_tag})..."
+  local dl_url="https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/${release_tag}/${asset_name}"
+  local tmp_panel="${WORKDIR}/${asset_name}"
+  log_info "Downloading ${asset_name} (${release_tag})..."
   curl --proto '=https' --tlsv1.2 -fsSL "${dl_url}" -o "${tmp_panel}" || die "Failed to download ${dl_url}"
-  PYTHONPATH="${src_repo}/release" python3 - "${tmp_panel}" "${expected_sha}" <<'PY'
+  PYTHONPATH="${src_repo}/release" python3 - "${tmp_panel}" "${expected_sha}" "${arch}" <<'PY'
 import sys, release_contract as contract
-contract.check_elf64_amd64(sys.argv[1])
+contract.check_elf64_arch(sys.argv[1], sys.argv[3])
 actual = contract.sha256_file(sys.argv[1])
 if actual != sys.argv[2]:
-    raise SystemExit(f'SHA-256 mismatch for x-ui-linux-amd64: expected {sys.argv[2]}, got {actual}')
+    raise SystemExit(f'SHA-256 mismatch for x-ui binary: expected {sys.argv[2]}, got {actual}')
 PY
   for candidate in "${targets[@]}"; do
     install -m 0755 "${tmp_panel}" "${candidate}.tmp.$$"
@@ -633,9 +664,23 @@ provision_h2flow_inbound() {
 }
 
 backup_existing_host() {
+  local src_repo="${1:-}"
+  if [[ -n "${src_repo}" && -f "${src_repo}/release/panel_rollback.py" ]]; then
+    local snap_path
+    snap_path="$(PYTHONPATH="${src_repo}/release" python3 - <<'PY'
+import json
+import panel_rollback as pr
+res = pr.create_backup_snapshot(kind='upgrade')
+print(res['path'])
+PY
+)"
+    log_info "Pre-upgrade standardized backup saved to ${snap_path}"
+    return 0
+  fi
+
   local ts
   ts="$(date -u +%Y%m%dT%H%M%SZ)"
-  local bdir="/root/backups/3xui-work-sun-upgrade-${ts}"
+  local bdir="/root/backups/3xui-work-sun/${ts}-preupgrade"
   install -d -m 0700 "${bdir}"
   if [[ -f "${DATA_DIR}/x-ui.db" ]]; then
     python3 - "${DATA_DIR}/x-ui.db" "${bdir}/x-ui.db" <<'PY'
@@ -657,10 +702,12 @@ PY
       break
     fi
   done
-  local xbin
-  for xbin in "${OPT_PANEL}/panel/bin/xray-linux-amd64" "${OPT_WORK_SUN}/panel/bin/xray-linux-amd64"; do
-    if [[ -f "${xbin}" ]]; then
-      cp -a "${xbin}" "${bdir}/xray-linux-amd64"
+  local pbin
+  for pbin in "${OPT_PANEL}/panel/x-ui" "${OPT_WORK_SUN}/panel/x-ui"; do
+    if [[ -f "${pbin}" ]]; then
+      install -d -m 0700 "${bdir}/panel"
+      cp -a "${pbin}" "${bdir}/panel/x-ui"
+      chmod 0700 "${bdir}/panel/x-ui"
       break
     fi
   done
@@ -733,7 +780,7 @@ run_upgrade() {
   fi
 
   prepare_verified_tag_manifest "${repo_dir}"
-  backup_existing_host
+  backup_existing_host "${repo_dir}"
   sync_runtime_modules "${repo_dir}"
   cp -f "${WORKDIR}/release-meta/release-manifest.json" "${OPT_WORK_SUN}/release-manifest.json"
   cp -f "${WORKDIR}/release-meta/release-manifest.json.sig" "${OPT_WORK_SUN}/release-manifest.json.sig"
@@ -764,29 +811,65 @@ run_upgrade() {
   fi
 }
 
+run_list_backups() {
+  local cli_root="${OPT_WORK_SUN}"
+  if [[ ! -f "${cli_root}/release/panel_rollback.py" ]]; then
+    WORKDIR="$(mktemp -d)"
+    cli_root="${WORKDIR}/${REPO_NAME}"
+    fetch_public_repo "${cli_root}"
+  fi
+  PYTHONPATH="${cli_root}:${cli_root}/release" python3 "${cli_root}/release/work_sun_cli.py" rollback --list --json
+}
+
+run_rollback() {
+  local cli_root="${OPT_WORK_SUN}"
+  if [[ ! -f "${cli_root}/release/panel_rollback.py" ]]; then
+    WORKDIR="$(mktemp -d)"
+    cli_root="${WORKDIR}/${REPO_NAME}"
+    fetch_public_repo "${cli_root}"
+  fi
+  local cmd=(python3 "${cli_root}/release/work_sun_cli.py" rollback --json)
+  if [[ -n "${ROLLBACK_TARGET}" ]]; then
+    cmd+=(--to "${ROLLBACK_TARGET}")
+  fi
+  if (( ASSUME_YES == 1 )); then
+    cmd+=(--yes)
+  fi
+  PYTHONPATH="${cli_root}:${cli_root}/release" "${cmd[@]}"
+}
+
 print_dry_run_plan() {
-  local actions=("fetch public repo ${REPO_URL} (ref: ${BRANCH}, version: ${TARGET_VERSION})")
-  if [[ "${MODE}" == "install" ]]; then
-    actions+=("run install.sh (--version ${TARGET_VERSION} --domain ${DOMAIN:-<required>} --sub-domain ${SUB_DOMAIN:-<required>} --web-placeholder ${WEB_PLACEHOLDER})")
+  local actions=()
+  if [[ "${MODE}" == "list-backups" ]]; then
+    actions+=("discover backups in /root/backups/3xui-work-sun and legacy backup paths")
+  elif [[ "${MODE}" == "rollback" ]]; then
+    actions+=("validate backup integrity (PRAGMA integrity_check + ELF64) for ${ROLLBACK_TARGET:-latest}")
+    actions+=("create pre-rollback snapshot in /root/backups/3xui-work-sun/pre-rollback-<UTC>")
+    actions+=("stop panel service, restore panel/x-ui and x-ui.db atomically, restart and verify")
   else
-    actions+=("create SQLite + config.json + Xray backup under /root/backups/")
-    actions+=("verify Ed25519 manifest and upgrade/rollback binaries for version ${TARGET_VERSION}")
-    actions+=("run 3xui-work-sun preflight check-config --auto-fix-freedom")
-  fi
-  if [[ "${CORE_PROFILE}" == "jolymmiles-h2flow" ]]; then
-    actions+=("run 3xui-work-sun core switch jolymmiles-h2flow")
-  fi
-  if (( WITH_H2FLOW == 1 )); then
-    actions+=("run 3xui-work-sun inbound create-h2flow --port ${H2FLOW_PORT} --reality-mode ${REALITY_MODE} --apply-panel")
-  elif [[ "${MODE}" == "upgrade" ]]; then
-    actions+=("if h2Flow inbound exists: run 3xui-work-sun inbound verify-h2flow --repair")
+    actions+=("fetch public repo ${REPO_URL} (ref: ${BRANCH}, version: ${TARGET_VERSION})")
+    if [[ "${MODE}" == "install" ]]; then
+      actions+=("run install.sh (--version ${TARGET_VERSION} --domain ${DOMAIN:-<required>} --sub-domain ${SUB_DOMAIN:-<required>} --web-placeholder ${WEB_PLACEHOLDER})")
+    else
+      actions+=("create SQLite + panel/x-ui + config.json backup under /root/backups/3xui-work-sun/")
+      actions+=("verify Ed25519 manifest and upgrade binaries for version ${TARGET_VERSION}")
+      actions+=("run 3xui-work-sun preflight check-config --auto-fix-freedom")
+    fi
+    if [[ "${CORE_PROFILE}" == "jolymmiles-h2flow" ]]; then
+      actions+=("run 3xui-work-sun core switch jolymmiles-h2flow")
+    fi
+    if (( WITH_H2FLOW == 1 )); then
+      actions+=("run 3xui-work-sun inbound create-h2flow --port ${H2FLOW_PORT} --reality-mode ${REALITY_MODE} --apply-panel")
+    elif [[ "${MODE}" == "upgrade" ]]; then
+      actions+=("if h2Flow inbound exists: run 3xui-work-sun inbound verify-h2flow --repair")
+    fi
   fi
 
-  python3 - "${MODE}" "${BRANCH}" "${TARGET_VERSION}" "${CORE_PROFILE}" "${WITH_H2FLOW}" "${REALITY_MODE}" "${H2FLOW_PORT}" "${actions[@]}" <<'PY'
+  python3 - "${MODE}" "${BRANCH}" "${TARGET_VERSION}" "${CORE_PROFILE}" "${WITH_H2FLOW}" "${REALITY_MODE}" "${H2FLOW_PORT}" "${ROLLBACK_TARGET}" "${actions[@]}" <<'PY'
 import json, sys
-mode, branch, target_ver, core_p, with_h2, r_mode, h2_port = sys.argv[1:8]
-plan = sys.argv[8:]
-print(json.dumps({
+mode, branch, target_ver, core_p, with_h2, r_mode, h2_port, rb_target = sys.argv[1:9]
+plan = sys.argv[9:]
+payload = {
     'status': 'DRY_RUN_OK',
     'publicRepo': 'https://github.com/greatxof/3xui-work-sun',
     'githubTokenRequired': False,
@@ -798,7 +881,10 @@ print(json.dumps({
     'realityMode': r_mode,
     'h2FlowPort': int(h2_port),
     'actions': plan,
-}, indent=2))
+}
+if rb_target:
+    payload['rollbackTarget'] = rb_target
+print(json.dumps(payload, indent=2))
 PY
 }
 
@@ -842,6 +928,16 @@ main() {
   ensure_base_tools
 
   trap cleanup EXIT
+  if [[ "${MODE}" == "list-backups" ]]; then
+    run_list_backups
+    exit 0
+  fi
+  if [[ "${MODE}" == "rollback" ]]; then
+    run_rollback
+    print_post_summary
+    exit 0
+  fi
+
   WORKDIR="$(mktemp -d)"
   local repo_dir="${WORKDIR}/${REPO_NAME}"
 

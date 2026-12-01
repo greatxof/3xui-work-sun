@@ -72,9 +72,11 @@ func GetBuildDate() string {
 }
 
 // IsDevBuild reports whether this binary is a CI per-commit (dev channel) build,
-// detected by the injected commit. Stable releases and local builds return false.
+// detected by the injected commit when no explicit release tag Version is set.
+// Tagged releases with buildCommit/buildDate injected stay stable releases.
 func IsDevBuild() bool {
-	return GetBuildCommit() != ""
+	base := GetBaseVersion()
+	return GetBuildCommit() != "" && (base == "dev" || strings.HasPrefix(base, "dev+"))
 }
 
 // GetPanelVersion returns the version a panel advertises to a managing master

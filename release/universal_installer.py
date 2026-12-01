@@ -40,11 +40,26 @@ MIN_DISK_BYTES = 512 * 1024 * 1024
 MIN_RAM_BYTES = 128 * 1024 * 1024
 DEFAULT_WG_SUBNET = str(ipaddress.IPv4Network((int.from_bytes((10, 89, 8, 0), 'big'), 24)))
 DEFAULT_AWG_SUBNET = str(ipaddress.IPv4Network((int.from_bytes((10, 88, 32, 0), 'big'), 24)))
-DEFAULT_RELEASE_TAG = 'v1.2.0'
+DEFAULT_RELEASE_TAG = 'v1.3.0'
 DEFAULT_GITHUB_REPO = 'greatxof/3xui-work-sun'
 OPENVPN_ERRORFREE_BIN = Path('/usr/local/sbin/openvpn-errorfree')
 OPENVPN_CONFIG_DIR = Path('/etc/x-ui/openvpn')
 MAX_PANEL_BINARY_BYTES = 160 * 1024 * 1024
+
+_HOST_ARCH_MAP = {
+    'x86_64': 'amd64',
+    'amd64': 'amd64',
+    'aarch64': 'arm64',
+    'arm64': 'arm64',
+}
+
+
+def detect_host_arch(machine=None):
+    """Map host CPU architecture to normalized release suffix ('amd64' or 'arm64')."""
+    raw = (machine or platform.machine() or '').strip().lower()
+    if raw not in _HOST_ARCH_MAP:
+        raise RuntimeError(f'unsupported host architecture: {raw!r}')
+    return _HOST_ARCH_MAP[raw]
 
 _SAFE_RELEASE_TAG_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
 _SAFE_GITHUB_REPO_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}/[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$')
@@ -312,14 +327,22 @@ class _HttpsAssetRedirectHandler(urllib.request.HTTPRedirectHandler):
         return new_req
 
 
-def _expected_work_sun_panel_sha(manifest_path, *, repo_root=None):
+def _expected_work_sun_panel_sha(manifest_path, *, repo_root=None, arch=None):
     if not manifest_path:
         return None
     mpath = _safe_installer_path(manifest_path, extra_roots=(repo_root,) if repo_root else ())
     if mpath.is_symlink() or not mpath.is_file():
         return None
     data = json.loads(mpath.read_text(encoding='utf-8'))
-    return data.get('artifactFiles', {}).get('panel/x-ui')
+    target_arch = arch or detect_host_arch()
+    xui_comp = (data.get('components') or {}).get('x-ui') or {}
+    assets = xui_comp.get('assets') or {}
+    asset_name = f'x-ui-linux-{target_arch}'
+    if assets.get(asset_name):
+        return assets[asset_name]
+    if target_arch == 'amd64':
+        return data.get('artifactFiles', {}).get('panel/x-ui')
+    return None
 
 
 def _resolve_github_token(repo_root):
@@ -363,7 +386,8 @@ def _resolve_github_token(repo_root):
     return None
 
 
-def _download_github_release_binary(github_repo, release_tag, dest_path, token):
+def _download_github_release_binary(github_repo, release_tag, dest_path, token, *, arch='amd64'):
+    asset_name = f'x-ui-linux-{arch}'
     opener = urllib.request.build_opener(_HttpsAssetRedirectHandler())
     meta_req = urllib.request.Request(
         f'https://api.github.com/repos/{github_repo}/releases/tags/{release_tag}',
@@ -376,11 +400,11 @@ def _download_github_release_binary(github_repo, release_tag, dest_path, token):
     with opener.open(meta_req, timeout=20) as resp:
         release_data = json.loads(resp.read().decode('utf-8'))
     asset_url = next(
-        (asset['url'] for asset in release_data.get('assets', []) if asset.get('name') == 'x-ui-linux-amd64'),
+        (asset['url'] for asset in release_data.get('assets', []) if asset.get('name') == asset_name),
         None,
     )
     if not asset_url:
-        raise RuntimeError(f'x-ui-linux-amd64 asset not found in {github_repo}@{release_tag}')
+        raise RuntimeError(f'{asset_name} asset not found in {github_repo}@{release_tag}')
 
     dl_req = urllib.request.Request(
         asset_url,
@@ -399,11 +423,11 @@ def _download_github_release_binary(github_repo, release_tag, dest_path, token):
             handle.write(chunk)
 
 
-def _verify_staged_panel_binary(path, expected_sha, label):
+def _verify_staged_panel_binary(path, expected_sha, label, *, arch='amd64'):
     fpath = Path(path)
     if fpath.is_symlink() or not fpath.is_file():
         raise RuntimeError(f'missing or symlink panel binary ({label}): {fpath}')
-    contract.check_elf64_amd64(fpath)
+    contract.check_elf64_arch(fpath, arch)
     actual_sha = contract.sha256_file(fpath)
     if expected_sha and actual_sha != expected_sha:
         raise RuntimeError(
@@ -412,9 +436,10 @@ def _verify_staged_panel_binary(path, expected_sha, label):
     return actual_sha
 
 
-def _download_public_release_binary(github_repo, release_tag, dest_path):
-    """Download x-ui-linux-amd64 from a public GitHub Release over HTTPS."""
-    url = f'https://github.com/{github_repo}/releases/download/{release_tag}/x-ui-linux-amd64'
+def _download_public_release_binary(github_repo, release_tag, dest_path, *, arch='amd64'):
+    """Download x-ui-linux-<arch> from a public GitHub Release over HTTPS."""
+    asset_name = f'x-ui-linux-{arch}'
+    url = f'https://github.com/{github_repo}/releases/download/{release_tag}/{asset_name}'
     opener = urllib.request.build_opener(_HttpsAssetRedirectHandler())
     dl_req = urllib.request.Request(
         url,
@@ -432,13 +457,13 @@ def _download_public_release_binary(github_repo, release_tag, dest_path):
             handle.write(chunk)
 
 
-def _download_gh_release_binary(github_repo, release_tag, dest_path):
-    """Download x-ui-linux-amd64 via GitHub CLI."""
+def _download_gh_release_binary(github_repo, release_tag, dest_path, *, arch='amd64'):
+    """Download x-ui-linux-<arch> via GitHub CLI."""
     subprocess.run(
         [
             'gh', 'release', 'download', release_tag,
             '--repo', github_repo,
-            '-p', 'x-ui-linux-amd64',
+            '-p', f'x-ui-linux-{arch}',
             '-O', str(dest_path),
         ],
         check=True,
@@ -449,11 +474,11 @@ def _download_gh_release_binary(github_repo, release_tag, dest_path):
     )
 
 
-def _try_acquire_panel_binary(acquire_fn, dest_path, expected_sha, label):
+def _try_acquire_panel_binary(acquire_fn, dest_path, expected_sha, label, *, arch='amd64'):
     """Execute acquire_fn to populate dest_path, verify SHA256/ELF64, and clean up on error."""
     try:
         acquire_fn()
-        _verify_staged_panel_binary(dest_path, expected_sha, label)
+        _verify_staged_panel_binary(dest_path, expected_sha, label, arch=arch)
         dest_path.chmod(0o755)
         return True
     except Exception:
@@ -470,21 +495,23 @@ def obtain_work_sun_panel_binary(
     panel_binary=None,
     release_tag=DEFAULT_RELEASE_TAG,
     github_repo=DEFAULT_GITHUB_REPO,
+    arch=None,
 ):
     """Acquire and SHA256-verify the H01 3.11.0-work-sun x-ui binary if available."""
     repo_root = _safe_installer_path(repo_root)
     dest_path = _safe_installer_path(dest_path, extra_roots=(repo_root,))
     release_tag = _validate_release_tag(release_tag)
     github_repo = _validate_github_repo(github_repo)
+    target_arch = arch or detect_host_arch()
 
     if panel_binary is not None:
         src = _safe_installer_path(panel_binary, extra_roots=(repo_root,))
-        _verify_staged_panel_binary(src, expected_sha, 'explicit --panel-binary')
+        _verify_staged_panel_binary(src, expected_sha, 'explicit --panel-binary', arch=target_arch)
         shutil.copyfile(src, dest_path)
         dest_path.chmod(0o755)
         return 'explicit'
 
-    local_dist = repo_root / 'dist' / 'x-ui-linux-amd64'
+    local_dist = repo_root / 'dist' / f'x-ui-linux-{target_arch}'
     if (
         local_dist.is_file()
         and not local_dist.is_symlink()
@@ -493,32 +520,36 @@ def obtain_work_sun_panel_binary(
             dest_path,
             expected_sha,
             'local dist',
+            arch=target_arch,
         )
     ):
         return 'local-dist'
 
     if shutil.which('gh') and _try_acquire_panel_binary(
-        lambda: _download_gh_release_binary(github_repo, release_tag, dest_path),
+        lambda: _download_gh_release_binary(github_repo, release_tag, dest_path, arch=target_arch),
         dest_path,
         expected_sha,
         'gh release',
+        arch=target_arch,
     ):
         return 'gh-release'
 
     token = _resolve_github_token(repo_root)
     if token and _try_acquire_panel_binary(
-        lambda: _download_github_release_binary(github_repo, release_tag, dest_path, token),
+        lambda: _download_github_release_binary(github_repo, release_tag, dest_path, token, arch=target_arch),
         dest_path,
         expected_sha,
         'github-api',
+        arch=target_arch,
     ):
         return 'github-api'
 
     if _try_acquire_panel_binary(
-        lambda: _download_public_release_binary(github_repo, release_tag, dest_path),
+        lambda: _download_public_release_binary(github_repo, release_tag, dest_path, arch=target_arch),
         dest_path,
         expected_sha,
         'public-https',
+        arch=target_arch,
     ):
         return 'public-https'
 
@@ -986,8 +1017,9 @@ def install_openvpn_errorfree_binary(
     comp = (manifest.get('components') or {}).get('openvpn-errorfree')
     if not isinstance(comp, dict):
         return None
-    asset_name = 'openvpn-errorfree-linux-amd64'
-    expected_sha = (comp.get('assets') or {}).get(asset_name) or comp.get('sha256')
+    arch = detect_host_arch()
+    asset_name = f'openvpn-errorfree-linux-{arch}'
+    expected_sha = (comp.get('assets') or {}).get(asset_name) or (comp.get('sha256') if arch == 'amd64' else None)
     if not expected_sha:
         return None
     tag = (manifest.get('git') or {}).get('releaseTag') or release_tag
@@ -1022,7 +1054,7 @@ def install_openvpn_errorfree_binary(
                 if received > MAX_PANEL_BINARY_BYTES:
                     raise RuntimeError('downloaded openvpn-errorfree binary exceeds size limit')
                 handle.write(chunk)
-        contract.check_elf64_arch(tmp_bin, 'amd64')
+        contract.check_elf64_arch(tmp_bin, arch)
         actual_sha = contract.sha256_file(tmp_bin)
         if actual_sha != expected_sha:
             raise RuntimeError(

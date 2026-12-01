@@ -256,18 +256,17 @@ sudo 3xui-work-sun inbound verify-h2flow --repair --json
 Подробное пошаговое руководство с примерами выводов вынесено в [docs/GUIDE_XRAY_CORE_AND_H2FLOW.md](docs/GUIDE_XRAY_CORE_AND_H2FLOW.md).
 
 ### Установка новой версии с нуля (`Clean Install`)
-1. Подготовьте Debian 13 (`amd64`, `systemd`; для `core switch` поддерживаются `amd64`/`arm64`) с открытыми портами `80/tcp`, `443/tcp`, `8443/tcp`, `9443/tcp`, `10443/tcp`, `24443/udp`, `29177/udp`, `51820/udp`.
+1. Подготовьте Debian 13 (`amd64` / `arm64`, `systemd`, статические pure-Go бинарники `CGO_ENABLED=0` без `glibc`) с открытыми портами `80/tcp`, `443/tcp`, `8443/tcp`, `9443/tcp`, `10443/tcp`, `24443/udp`, `29177/udp`, `51820/udp`.
 2. Выполните `sudo ./install.sh --domain vpn.example.com --sub-domain sub.example.com --acme-email admin@example.com --web-placeholder xonix` и проверьте `3xui-work-sun --help`.
 3. Переключите ядро на кастомное `Jolymmiles/Xray-core`: `sudo 3xui-work-sun core switch jolymmiles-h2flow --json` (активирует `h2Flow`, `h2mux`/`sing-mux`, `Mux.Cool` KeepAlive, проверяет `.dgst` и валидирует `h2Flow`).
 4. Проверьте REALITY-цель (`3xui-work-sun inbound probe-reality`) и создайте пресет `xhttp-reality-encryption-xtls-h2Flow` (`sudo 3xui-work-sun inbound create-h2flow --port 10443 --server-host vpn.example.com --apply-panel --out-file /root/h2flow-client-bundle.json`).
 5. Проверьте здоровье (`preflight check-config`, `xray run -test`, `inbound verify-h2flow`, `systemctl is-active 3xui-pro-fork.service`) и экспортируйте клиентские профили (`VLESS URI`, Jolymmiles JSON, официальный Xray JSON, `sing-box`, `Mihomo`).
 
-### Обновление с предыдущей версии (`In-Place Upgrade`)
-1. Сделайте обязательный бэкап: онлайн-снапшот `/var/lib/3xui-pro-fork/x-ui.db` (`PRAGMA integrity_check`), бинарник `xray-linux-amd64`, `config.json`, unit `3xui-pro-fork.service`, `preview-panel.json`.
-2. Обновите репозиторий (`git pull --ff-only origin main`) и скопируйте обновлённые модули `release/` и `web/manager/` + `bin/3xui-work-sun` в `/opt/3xui-work-sun/` без изменения БД и существующих пользователей.
-3. Прогоните `3xui-work-sun preflight check-config --config /opt/3xui-pro-fork/panel/bin/config.json --auto-fix-freedom --json` (проверка незашифрованных outbound в `100.64.0.0/10` и `198.18.0.0/15`, секции `geodata` и `freedom` `blockDelay` → `delay`).
-4. Переключите ядро (`sudo 3xui-work-sun core switch jolymmiles-h2flow --json`) и убедитесь через `xray api lsi`, что все существующие инбаунды активны.
-5. Добавьте `xhttp-reality-encryption-xtls-h2Flow` на свободный порт и проверяйте отсутствие дрейфа командой `sudo 3xui-work-sun inbound verify-h2flow --repair --json` (для отката ядра используйте `sudo 3xui-work-sun core rollback`).
+### Обновление с предыдущей версии (`In-Place Upgrade`) и откат (`rollback`)
+1. При обновлении через `quick-install.sh --upgrade` автоматически создаётся стандартизированный бэкап в `/root/backups/3xui-work-sun/<UTC_STAMP>-<VERSION>/`: онлайн-снапшот `/var/lib/3xui-pro-fork/x-ui.db` (`PRAGMA integrity_check`), бинарник `panel/x-ui`, `installed-release.json`, `config.json`, `release-manifest.json`.
+2. Для просмотра бэкапов и отката в один клик используйте `sudo 3xui-work-sun rollback --list`, `sudo 3xui-work-sun rollback --yes` или `quick-install.sh --rollback`.
+3. Для безопасного обновления `Jolymmiles/Xray-core` (с fail-closed проверкой `.dgst`/`.sha256`, `xray run -test` и авто-откатом) используйте `sudo 3xui-work-sun core check-update` и `sudo 3xui-work-sun core update --json`.
+4. Для настройки и диагностики правил маршрутизации/БД прогоните `3xui-work-sun preflight check-config --config /opt/3xui-pro-fork/panel/bin/config.json --auto-fix-freedom --json` и `sudo 3xui-work-sun inbound verify-h2flow --repair --json` (для отката ядра — `sudo 3xui-work-sun core rollback`).
 
 ## 📚 Навигация по документации
 

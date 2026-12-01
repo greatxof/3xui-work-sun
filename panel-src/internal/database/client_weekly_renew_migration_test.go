@@ -4,7 +4,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
@@ -19,7 +18,7 @@ func TestClientWeeklyRenewMigration(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "x-ui.db")
-			legacy, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
+			legacy, err := openSQLiteGorm(path, &gorm.Config{})
 			if err != nil {
 				t.Fatal(err)
 			}

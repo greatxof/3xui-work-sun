@@ -10,7 +10,6 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
@@ -24,7 +23,7 @@ func TestCopyAllModelsIntoSQLite(t *testing.T) {
 	srcPath := filepath.Join(dir, "src.db")
 	dstPath := filepath.Join(dir, "dst.db")
 
-	src, err := gorm.Open(sqlite.Open(srcPath), &gorm.Config{Logger: logger.Discard})
+	src, err := openSQLiteGorm(srcPath, &gorm.Config{Logger: logger.Discard})
 	if err != nil {
 		t.Fatalf("open src: %v", err)
 	}
@@ -46,7 +45,7 @@ func TestCopyAllModelsIntoSQLite(t *testing.T) {
 		t.Fatalf("seed traffic: %v", err)
 	}
 
-	dst, err := gorm.Open(sqlite.Open(dstPath), &gorm.Config{Logger: logger.Discard})
+	dst, err := openSQLiteGorm(dstPath, &gorm.Config{Logger: logger.Discard})
 	if err != nil {
 		t.Fatalf("open dst: %v", err)
 	}
@@ -90,7 +89,7 @@ func TestDumpAndRestoreSQLiteRoundTrip(t *testing.T) {
 	dumpPath := filepath.Join(dir, "out.dump")
 	dstPath := filepath.Join(dir, "rebuilt.db")
 
-	src, err := gorm.Open(sqlite.Open(srcPath), &gorm.Config{Logger: logger.Discard})
+	src, err := openSQLiteGorm(srcPath, &gorm.Config{Logger: logger.Discard})
 	if err != nil {
 		t.Fatalf("open src: %v", err)
 	}
@@ -114,7 +113,7 @@ func TestDumpAndRestoreSQLiteRoundTrip(t *testing.T) {
 		t.Fatalf("RestoreSQLite: %v", err)
 	}
 
-	dst, err := gorm.Open(sqlite.Open(dstPath), &gorm.Config{Logger: logger.Discard})
+	dst, err := openSQLiteGorm(dstPath, &gorm.Config{Logger: logger.Discard})
 	if err != nil {
 		t.Fatalf("open dst: %v", err)
 	}

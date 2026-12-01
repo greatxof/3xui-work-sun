@@ -34,15 +34,10 @@ sudo apt-get install -y --no-install-recommends \
 
 ### 1.2. Зависимости для сборки панели и frontend из исходников (опционально)
 
-Требуются только при локальной пересборке бинарника `x-ui` и frontend (`./scripts/build_panel.sh`); для установки из готового релиза не нужны:
+Требуются только при локальной пересборке статического pure-Go бинарника `x-ui` (`CGO_ENABLED=0`) и frontend (`./scripts/build_panel.sh`); для установки из готового релиза не нужны:
 
-```bash
-# Базовый toolchain C/Make (для CGO_ENABLED=1 и mattn/go-sqlite3 в panel-src/go.mod)
-sudo apt-get install -y --no-install-recommends build-essential
-```
-
-- **`build-essential`** (`gcc`, `libc6-dev`, `make`): сборка Go-бэкенда с `CGO_ENABLED=1` и опциональная пересборка утилит `awg` (`release/distribution/build/build_pinned.sh`).
-- **`Go 1.27.3`** (`panel-src/go.mod`): если версия `golang` в штатных репозиториях ниже `1.27.3`, установите официальный tar-архив `go1.27.3.linux-amd64.tar.gz` с `go.dev/dl` в `/usr/local/go`.
+- **Go `1.27.3` (`CGO_ENABLED=0`, Pure-Go `modernc.org/sqlite`)**: компилятор C и `gcc` больше не требуются ни для сборки панели, ни для SQLite-драйвера (`x-ui-linux-amd64` и `x-ui-linux-arm64` полностью статически линкуются без `glibc`). Если версия `golang` в штатных репозиториях ниже `1.27.3`, установите официальный tar-архив `go1.27.3.linux-amd64.tar.gz` с `go.dev/dl` в `/usr/local/go`.
+- **`build-essential`** (`gcc`, `libc6-dev`, `make`): требуется только при опциональной пересборке утилит `awg` (`release/distribution/build/build_pinned.sh`).
 - **`Node.js >= 26.0.0` и `npm >= 11.0.0`** (`panel-src/frontend/package.json`): сборка Vite 8 + React 19 + Ant Design 6 (`npm ci --no-audit --no-fund && npm run build`).
 
 ### 1.3. Пакеты для сетевой диагностики и E2E-проверок (опционально)
@@ -82,7 +77,7 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
 ### Установка напрямую через `git clone`
 
 - **Для какого сценария подходит**: разработка, аудит исходников, локальный запуск тестов и полная сборка бинарника панели `x-ui` и frontend из исходного кода.
-- **Требования**: `git`, `Python >= 3.11` (для скриптов установки, верификации и CLI `bin/3xui-work-sun` используется только стандартная библиотека — корневых `pyproject.toml` и `requirements.txt` нет), `openssl`. Для сборки панели и frontend (`scripts/build_panel.sh`): `Go 1.27.3` (`panel-src/go.mod`), C-компилятор (`gcc` / libc-dev для `CGO_ENABLED=1` и `mattn/go-sqlite3`), `Node.js >= 26.0.0` и `npm >= 11.0.0` (`panel-src/frontend/package.json`).
+- **Требования**: `git`, `Python >= 3.11` (для скриптов установки, верификации и CLI `bin/3xui-work-sun` используется только стандартная библиотека — корневых `pyproject.toml` и `requirements.txt` нет), `openssl`. Для сборки панели и frontend (`scripts/build_panel.sh`): `Go 1.27.3` (pure-Go `CGO_ENABLED=0` для `linux/amd64` и `linux/arm64`, компилятор C не нужен), `Node.js >= 26.0.0` и `npm >= 11.0.0` (`panel-src/frontend/package.json`).
 
 ```bash
 # Публичное клонирование по HTTPS без токенов и ключей

@@ -114,7 +114,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
-    if raw_argv and raw_argv[0] in ('core', 'inbound', 'preflight'):
+    if raw_argv and raw_argv[0] in ('core', 'inbound', 'preflight', 'rollback'):
         from release.work_sun_cli import main as release_main
         return release_main(raw_argv)
     parser = build_parser()

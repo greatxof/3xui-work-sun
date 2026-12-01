@@ -2,6 +2,15 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [v1.3.0] — 2026-12-01
+
+### Added / Changed
+- **Pure-Go SQLite (`CGO_ENABLED=0`):** полностью удалены `github.com/mattn/go-sqlite3` и `gorm.io/driver/sqlite`; панель переведена на чистый Go-драйвер `modernc.org/sqlite` с внутренним GORM-диалектом (`_pragma=busy_timeout(10000)`, WAL, `_txlock=immediate`, `VACUUM INTO` для онлайн-бэкапов).
+- **Статические мультиархитектурные бинарники (`linux/amd64` и `linux/arm64`):** кросс-компиляция без Docker и зависимости от `glibc`/`libc.so.6`, поддержка автоопределения архитектуры (`x86_64`/`amd64` и `aarch64`/`arm64`) во всех скриптах (`quick-install.sh`, `universal_installer.py`, `upgrade_candidate.py`, `tools/build_all_components.py`, CI workflows).
+- **Точная инжекция релизной версии (`-ldflags`):** исправлена логика `IsDevBuild()`, добавлен автотест `TestVersionLdflagsInjection` для проверки вывода `v1.3.0` в `x-ui -v`, API и веб-интерфейсе.
+- **Стандартизированные бэкапы и откат в один клик (`rollback`):** единый каталог `/root/backups/3xui-work-sun/<UTC_STAMP>-<VERSION>/` (онлайн-снапшот `x-ui.db` с `PRAGMA integrity_check`, бинарник `x-ui`, `installed-release.json`, `config.json`, `release-manifest.json`), команды `quick-install.sh --rollback [backup-id]` / `--list-backups` и `3xui-work-sun rollback` (`--list`, `--dry-run`, `--yes`).
+- **Безопасный апдейтер `Jolymmiles/Xray-core` (`3xui-work-sun core update`):** fail-closed проверка `.dgst`/`.sha256` контрольных сумм, защита от Zip Slip через `path_safety.safe_confined_path`, предпроверка `xray run -test`, бэкап в `/root/backups/3xui-work-sun/xray-...`, проверка здоровья после рестарта и автоматический откат при сбое.
+
 ## [v1.1.0] (`3.11.0-work-sun`) — 2026-11-30
 
 ### Changed & Added

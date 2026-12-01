@@ -7,11 +7,13 @@ import sys
 
 try:
     import inbound_h2flow as h2flow_mod
+    import panel_rollback as rollback_mod
     import path_safety
     import xray_core_manager as core_mgr
     import xray_preflight as preflight
 except ImportError:  # pragma: no cover
     from release import inbound_h2flow as h2flow_mod
+    from release import panel_rollback as rollback_mod
     from release import path_safety
     from release import xray_core_manager as core_mgr
     from release import xray_preflight as preflight
@@ -86,7 +88,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_cupdate = core_sub.add_parser('update', help='Safely update active Xray fork binary with backup and rollback')
     p_cupdate.add_argument('--profile', help='Optional core profile ID override')
-    p_cupdate.add_argument('--tag', default='latest', help='Release tag (default: latest)')
+    p_cupdate.add_argument('--tag', '--version', dest='tag', default='latest', help='Release tag (default: latest)')
     p_cupdate.add_argument('--backup-root', type=Path, default=core_mgr.DEFAULT_BACKUP_ROOT)
     p_cupdate.add_argument('--no-restart', action='store_true', help='Do not restart systemd service')
     p_cupdate.add_argument('--dry-run', action='store_true', help='Download and test without replacing live binary')
@@ -183,6 +185,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_apply.add_argument('--no-restart', action='store_true')
     p_apply.add_argument('--json', action='store_true')
 
+    # --- rollback ---
+    rb_p = sub_root.add_parser('rollback', help='List backups and safely roll back panel binary and SQLite DB')
+    rb_p.add_argument('--list', action='store_true', help='List discovered backups and exit')
+    rb_p.add_argument('--to', dest='backup_id', help='Target backup ID to restore')
+    rb_p.add_argument('--dry-run', action='store_true', help='Validate backup and print rollback plan without mutating')
+    rb_p.add_argument('--yes', action='store_true', help='Skip interactive confirmation prompt')
+    rb_p.add_argument('--backup-root', type=Path, default=rollback_mod.DEFAULT_BACKUP_ROOT)
+    rb_p.add_argument('--data-dir', type=Path, default=rollback_mod.DEFAULT_DATA_DIR)
+    rb_p.add_argument('--state-dir', type=Path, default=rollback_mod.DEFAULT_STATE_DIR)
+    rb_p.add_argument('--opt-panel', type=Path, default=rollback_mod.DEFAULT_OPT_PANEL)
+    rb_p.add_argument('--opt-work-sun', type=Path, default=rollback_mod.DEFAULT_OPT_WORK_SUN)
+    rb_p.add_argument('--service', help='Override panel systemd service unit')
+    rb_p.add_argument('--config-path', type=Path, help='Override Xray config.json path')
+    rb_p.add_argument('--bin-path', type=Path, help='Override Xray binary path for post-rollback test')
+    rb_p.add_argument('--json', action='store_true', help='Output JSON')
+
     return parser
 
 
@@ -211,7 +229,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        for attr in ('config_path', 'state_file', 'backup_root', 'backup_dir', 'panel_state_file', 'db_path', 'out_file', 'config', 'candidate'):
+        for attr in ('config_path', 'state_file', 'backup_root', 'backup_dir', 'panel_state_file', 'db_path', 'out_file', 'config', 'candidate', 'data_dir', 'state_dir', 'opt_panel', 'opt_work_sun'):
             if hasattr(args, attr):
                 setattr(args, attr, _opt_path(getattr(args, attr)))
         if hasattr(args, 'bin_path'):
@@ -408,13 +426,30 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 parser.error(f'unsupported preflight action: {args.action}')
                 return 2
+        elif args.section == 'rollback':
+            if args.list:
+                res = rollback_mod.discover_backups(backup_root=args.backup_root)
+            else:
+                res = rollback_mod.execute_rollback(
+                    args.backup_id,
+                    dry_run=args.dry_run,
+                    yes=args.yes,
+                    backup_root=args.backup_root,
+                    opt_panel=args.opt_panel,
+                    opt_work_sun=args.opt_work_sun,
+                    data_dir=args.data_dir,
+                    state_dir=args.state_dir,
+                    service=args.service,
+                    config_path=args.config_path,
+                    xray_bin=args.bin_path,
+                )
         else:
             parser.error(f'unsupported section: {args.section}')
             return 2
 
         _emit(res, args.json)
         return 0
-    except (core_mgr.CoreManagerError, preflight.PreflightError, h2flow_mod.InboundH2FlowError, OSError, ValueError) as exc:
+    except (core_mgr.CoreManagerError, preflight.PreflightError, h2flow_mod.InboundH2FlowError, rollback_mod.RollbackError, OSError, ValueError) as exc:
         if getattr(args, 'json', False):
             print(json.dumps({'status': 'ERROR', 'error': str(exc)}, ensure_ascii=False))
         else:

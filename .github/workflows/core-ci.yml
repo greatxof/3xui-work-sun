@@ -53,14 +53,14 @@ jobs:
                 apt-get update -qq && apt-get install -y --no-install-recommends openssl >/dev/null
               fi
               cd /work
-              for suite in tests/protocols tests/integration tests/recovery tests/release tests/security; do
+              for suite in tests/protocols tests/integration tests/recovery tests/release tests/security tests/web; do
                 echo "=== SUITE: $suite ==="
                 python3 -m unittest discover -s "$suite" -p "test_*.py" -v
               done
             '
 
   go-h01-check:
-    name: Go H01 Zero-Downtime & AmneziaWG Checks
+    name: Go Pure-Go SQLite, Versioning & H01 Checks (CGO_ENABLED=0)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -72,10 +72,15 @@ jobs:
           go-version-file: panel-src/go.mod
           cache-dependency-path: panel-src/go.sum
 
-      - name: Build & test H01 packages
+      - name: Build & test Go packages (CGO_ENABLED=0)
         working-directory: panel-src
+        env:
+          CGO_ENABLED: '0'
         run: |
-          go vet ./internal/amneziawgnet/... ./internal/openvpn/... ./internal/sub/...
-          go test -race -count=1 ./internal/amneziawgnet/... ./internal/openvpn/...
+          go vet ./...
+          go test -count=1 ./internal/config/... ./internal/database/... ./internal/amneziawgnet/... ./internal/openvpn/...
           go test -count=1 -run 'TestOpenVPN' ./internal/sub/...
-          go test -count=1 -run 'Test.*Reconcile|Test.*AmneziaWG|Test.*Hot' ./internal/web/service/...
+          go test -count=1 -run 'Test.*Reconcile|Test.*AmneziaWG|Test.*Hot|Test.*XrayUpdate|TestGetXrayUpdateInfo' ./internal/web/service
+          go test -count=1 -run 'TestVersionLdflagsInjection' .
+          GOOS=linux GOARCH=amd64 go build -trimpath -o /dev/null .
+          GOOS=linux GOARCH=arm64 go build -trimpath -o /dev/null .

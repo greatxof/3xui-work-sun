@@ -145,7 +145,7 @@ jobs:
             out/openvpn-errorfree-version.txt
 
   build-panel:
-    name: Build x-ui-linux-amd64
+    name: Build x-ui static binaries (amd64 & arm64, CGO_ENABLED=0)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -167,7 +167,7 @@ jobs:
           cache: npm
           cache-dependency-path: panel-src/frontend/package-lock.json
 
-      - name: Build panel frontend and Go binary
+      - name: Build panel frontend and static pure-Go binaries (amd64 & arm64)
         run: |
           set -euo pipefail
           if [[ "${GITHUB_REF_TYPE:-}" == "tag" && -n "${GITHUB_REF_NAME:-}" ]]; then
@@ -175,17 +175,35 @@ jobs:
           else
             RELEASE_TAG="$(git describe --tags --always 2>/dev/null || echo dev)"
           fi
-          echo "Building panel binary with Version=${RELEASE_TAG}"
-          RELEASE_TAG="${RELEASE_TAG}" bash scripts/build_panel.sh "${GITHUB_WORKSPACE}/dist"
-          sha256sum "${GITHUB_WORKSPACE}/dist/x-ui-linux-amd64" | awk '{print $1 "  x-ui-linux-amd64"}' > "${GITHUB_WORKSPACE}/dist/x-ui-linux-amd64.sha256"
+          BUILD_COMMIT="$(git rev-parse --short=12 HEAD)"
+          BUILD_DATE="$(git show -s --format=%cI HEAD)"
+          echo "Building pure-Go static panel binaries with Version=${RELEASE_TAG}, commit=${BUILD_COMMIT}"
+          RELEASE_TAG="${RELEASE_TAG}" BUILD_COMMIT="${BUILD_COMMIT}" BUILD_DATE="${BUILD_DATE}" \
+            bash scripts/build_panel.sh "${GITHUB_WORKSPACE}/dist"
 
-      - name: Upload x-ui-linux-amd64 artifact
+          for arch in amd64 arm64; do
+            bin="${GITHUB_WORKSPACE}/dist/x-ui-linux-${arch}"
+            test -f "${bin}"
+            file "${bin}" | grep -q "statically linked"
+            ! ldd "${bin}" >/dev/null 2>&1
+            if strings "${bin}" | grep -E -q 'https?://[^ ]*mhsanaei|MHSanaei/sponsors'; then
+              echo "ERROR: upstream branding string found in ${bin}" >&2
+              exit 1
+            fi
+          done
+          ver_out="$("${GITHUB_WORKSPACE}/dist/x-ui-linux-amd64" -v)"
+          echo "x-ui-linux-amd64 -v => ${ver_out}"
+          [[ "${ver_out}" == "${RELEASE_TAG}" ]]
+
+      - name: Upload x-ui multi-arch artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: x-ui-linux-amd64
+          name: x-ui-panel-binaries
           path: |
             dist/x-ui-linux-amd64
             dist/x-ui-linux-amd64.sha256
+            dist/x-ui-linux-arm64
+            dist/x-ui-linux-arm64.sha256
 
   publish-release:
     name: Publish GitHub Release Notes & Assets

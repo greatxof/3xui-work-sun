@@ -3,7 +3,6 @@ package database
 import (
 	"testing"
 
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
@@ -15,7 +14,7 @@ import (
 // and client_traffics inbound lookups. gorm creates missing indexes on migrate,
 // so this also protects existing DBs after upgrade.
 func TestAutoMigrateCreatesHotPathIndexes(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{
+	db, err := openSQLiteGorm(":memory:", &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Silent),
 	})
 	if err != nil {

@@ -189,6 +189,7 @@ def build_manifest(
     build_commit=None,
     artifact_dir=None,
     panel_binary=None,
+    panel_arm64_binary=None,
     openvpn_binary=None,
     openvpn_arm64_binary=None,
     openvpn_version='2.6-errorfree',
@@ -210,13 +211,24 @@ def build_manifest(
     if artifact_dir is not None:
         _apply_artifact_dir(artifact_dir, artifact_files)
 
+    xui_assets = {}
     if panel_binary is not None:
         panel_path = path_safety.safe_confined_path(
             panel_binary,
             allowed_roots=(*path_safety.default_allowed_roots(), repo_root),
         )
         contract.check_elf64_amd64(panel_path)
-        artifact_files['panel/x-ui'] = contract.sha256_file(panel_path)
+        panel_amd64_sha = contract.sha256_file(panel_path)
+        artifact_files['panel/x-ui'] = panel_amd64_sha
+        xui_assets['x-ui-linux-amd64'] = panel_amd64_sha
+
+    if panel_arm64_binary is not None:
+        panel_arm64_path = path_safety.safe_confined_path(
+            panel_arm64_binary,
+            allowed_roots=(*path_safety.default_allowed_roots(), repo_root),
+        )
+        contract.check_elf64_arch(panel_arm64_path, 'arm64')
+        xui_assets['x-ui-linux-arm64'] = contract.sha256_file(panel_arm64_path)
 
     openvpn_component = None
     if openvpn_binary is not None:
@@ -276,6 +288,7 @@ def build_manifest(
                 'version': version,
                 'sha256': artifact_files['panel/x-ui'],
                 'binaryPath': 'panel/x-ui',
+                **({'assets': xui_assets} if xui_assets else {}),
             },
             'xray': {
                 'version': contract.PINNED_VERSIONS['xray'],
@@ -360,6 +373,7 @@ def main():
     parser.add_argument('--build-commit')
     parser.add_argument('--artifact-dir', type=Path)
     parser.add_argument('--panel-binary', type=Path)
+    parser.add_argument('--panel-arm64-binary', type=Path, help='optional path to x-ui-linux-arm64 ELF64 binary')
     parser.add_argument('--openvpn-binary', type=Path, help='path to openvpn-errorfree-linux-amd64 ELF64 binary')
     parser.add_argument('--openvpn-arm64-binary', type=Path, help='optional path to openvpn-errorfree-linux-arm64 ELF64 binary')
     parser.add_argument('--openvpn-version', default='2.6-errorfree', help='OpenVPN (Error-Free) version string')
@@ -377,6 +391,7 @@ def main():
         build_commit=args.build_commit,
         artifact_dir=args.artifact_dir.resolve() if args.artifact_dir else None,
         panel_binary=args.panel_binary.resolve() if args.panel_binary else None,
+        panel_arm64_binary=args.panel_arm64_binary.resolve() if args.panel_arm64_binary else None,
         openvpn_binary=args.openvpn_binary.resolve() if args.openvpn_binary else None,
         openvpn_arm64_binary=args.openvpn_arm64_binary.resolve() if args.openvpn_arm64_binary else None,
         openvpn_version=args.openvpn_version,

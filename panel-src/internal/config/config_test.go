@@ -7,13 +7,16 @@ import (
 
 func TestGetPanelVersion(t *testing.T) {
 	origCommit := buildCommit
+	origDate := buildDate
 	origVersion := Version
 	t.Cleanup(func() {
 		buildCommit = origCommit
+		buildDate = origDate
 		Version = origVersion
 	})
 
 	buildCommit = ""
+	buildDate = ""
 	Version = "dev"
 	if got := GetPanelVersion(); got != "dev" {
 		t.Fatalf("default build: GetPanelVersion = %q, want %q", got, "dev")
@@ -29,12 +32,31 @@ func TestGetPanelVersion(t *testing.T) {
 		t.Fatalf("tagged build: GetPanelVersion = %q, want %q", got, "v1.2.0")
 	}
 
+	Version = "v1.3.0"
+	buildCommit = "1d1128cf945c"
+	buildDate = "2026-12-01T00:00:00Z"
+	if IsDevBuild() {
+		t.Fatalf("tagged build with buildCommit: IsDevBuild = true, want false")
+	}
+	if got := GetPanelVersion(); got != "v1.3.0" {
+		t.Fatalf("tagged build with buildCommit: GetPanelVersion = %q, want %q", got, "v1.3.0")
+	}
+	if GetBuildCommit() != "1d1128cf945c" || GetBuildDate() != "2026-12-01T00:00:00Z" {
+		t.Fatalf("unexpected build metadata: commit=%q date=%q", GetBuildCommit(), GetBuildDate())
+	}
+
+	buildCommit = ""
+	buildDate = ""
 	Version = "v1.2.0-3-gabcdef0"
 	if got := GetPanelVersion(); got != "v1.2.0-3-gabcdef0" {
 		t.Fatalf("described build: GetPanelVersion = %q, want %q", got, "v1.2.0-3-gabcdef0")
 	}
 
+	Version = "dev"
 	buildCommit = "1d1128cf"
+	if !IsDevBuild() {
+		t.Fatalf("dev build: IsDevBuild = false, want true")
+	}
 	if got := GetPanelVersion(); got != "dev+1d1128cf" {
 		t.Fatalf("dev build: GetPanelVersion = %q, want %q", got, "dev+1d1128cf")
 	}

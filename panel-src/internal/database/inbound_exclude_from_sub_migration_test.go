@@ -6,7 +6,6 @@ import (
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
 
@@ -15,7 +14,7 @@ const legacyInboundNoExcludeFromSubDDL = "CREATE TABLE `inbounds` (`id` integer 
 
 func TestMigrateInboundExcludeFromSubColumn(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "x-ui.db")
-	legacy, err := gorm.Open(sqlite.Open(dbPath), &gorm.Config{})
+	legacy, err := openSQLiteGorm(dbPath, &gorm.Config{})
 	if err != nil {
 		t.Fatalf("open legacy db: %v", err)
 	}

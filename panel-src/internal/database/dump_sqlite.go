@@ -9,10 +9,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/mattn/go-sqlite3"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
+	moderncsqlite "modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // DumpSQLite writes a portable SQL text dump of the SQLite database at srcPath
@@ -35,7 +35,7 @@ func DumpSQLiteToBytes(srcPath string) ([]byte, error) {
 		return nil, fmt.Errorf("source sqlite not found at %s: %w", srcPath, err)
 	}
 
-	gdb, err := gorm.Open(sqlite.Open(srcPath), &gorm.Config{Logger: logger.Discard})
+	gdb, err := openSQLiteGorm(buildSQLiteDSN(srcPath, "", "", false), &gorm.Config{Logger: logger.Discard})
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +119,7 @@ func RestoreSQLite(dumpPath, dstPath string) error {
 		return fmt.Errorf("destination already exists: %s", dstPath)
 	}
 
-	gdb, err := gorm.Open(sqlite.Open(dstPath), &gorm.Config{Logger: logger.Discard})
+	gdb, err := openSQLiteGorm(buildSQLiteDSN(dstPath, "", "", false), &gorm.Config{Logger: logger.Discard})
 	if err != nil {
 		return err
 	}
@@ -145,18 +145,10 @@ func replayDump(sqlDB *sql.DB, script string) error {
 		return err
 	}
 	defer conn.Close()
-	err = conn.Raw(func(driverConn any) error {
-		sc, ok := driverConn.(*sqlite3.SQLiteConn)
-		if !ok {
-			return fmt.Errorf("unexpected sqlite driver connection %T", driverConn)
-		}
-		sc.SetLimit(sqlite3.SQLITE_LIMIT_ATTACHED, 0)
-		return nil
-	})
-	if err != nil {
+	if _, err := moderncsqlite.Limit(conn, sqlite3.SQLITE_LIMIT_ATTACHED, 0); err != nil {
 		return err
 	}
-	// mattn/go-sqlite3 executes every statement in a multi-statement string.
+	// modernc.org/sqlite executes every statement in a multi-statement string.
 	_, err = conn.ExecContext(ctx, script)
 	return err
 }

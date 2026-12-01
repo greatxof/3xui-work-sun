@@ -4,6 +4,7 @@ import argparse
 from contextlib import closing
 import json
 from pathlib import Path
+import platform
 import re
 import sqlite3
 import subprocess
@@ -260,7 +261,12 @@ def verify_installed(
         raise ConsistencyError('installed-release.json manifestSha256 mismatch')
 
     prefix = Path(prefix)
+    machine = platform.machine().strip().lower()
+    host_arch = 'arm64' if machine in ('aarch64', 'arm64') else 'amd64'
+    xui_assets = ((manifest.get('components') or {}).get('x-ui') or {}).get('assets') or {}
     for rel, expected_sha in manifest.get('artifactFiles', {}).items():
+        if rel == 'panel/x-ui' and xui_assets.get(f'x-ui-linux-{host_arch}'):
+            expected_sha = xui_assets[f'x-ui-linux-{host_arch}']
         fpath = prefix / rel
         if fpath.is_symlink() or not fpath.is_file():
             raise ConsistencyError(f'installed component missing: {fpath}')

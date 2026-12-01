@@ -3,7 +3,6 @@ package database
 import (
 	"testing"
 
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
@@ -15,7 +14,7 @@ func TestNormalizeApiTokenCreatedAtSeconds(t *testing.T) {
 	t.Cleanup(func() { db = originalDB })
 
 	var err error
-	db, err = gorm.Open(sqlite.Open(":memory:"), &gorm.Config{Logger: logger.Discard})
+	db, err = openSQLiteGorm(":memory:", &gorm.Config{Logger: logger.Discard})
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}
@@ -53,7 +52,7 @@ func TestMigrateApiTokenScopeAndExpiryFromLegacyTable(t *testing.T) {
 	originalDB := db
 	t.Cleanup(func() { db = originalDB })
 	var err error
-	db, err = gorm.Open(sqlite.Open(":memory:"), &gorm.Config{Logger: logger.Discard})
+	db, err = openSQLiteGorm(":memory:", &gorm.Config{Logger: logger.Discard})
 	if err != nil {
 		t.Fatalf("open sqlite: %v", err)
 	}

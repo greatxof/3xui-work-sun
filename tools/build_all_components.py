@@ -44,6 +44,12 @@ _CANDIDATE_RELEASE_FILES = (
 )
 
 
+_ELF_MACHINES = {
+    'amd64': b'\x3e\x00',
+    'arm64': b'\xb7\x00',
+}
+
+
 def sha(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -53,9 +59,12 @@ def verify(data, expected, name):
         raise ValueError(f'{name}: SHA256 mismatch')
 
 
-def elf(data, name):
-    if data[:6] != b'\x7fELF\x02\x01' or data[18:20] != b'\x3e\x00':
-        raise ValueError(f'{name}: Linux amd64 ELF required')
+def elf(data, name, arch='amd64'):
+    expected_machine = _ELF_MACHINES.get(arch)
+    if expected_machine is None:
+        raise ValueError(f'{name}: unsupported ELF64 arch {arch!r}')
+    if data[:6] != b'\x7fELF\x02\x01' or data[18:20] != expected_machine:
+        raise ValueError(f'{name}: Linux {arch} ELF required')
 
 
 def _extract_tar_member(archive: tarfile.TarFile, member_name: str) -> bytes:
@@ -66,13 +75,14 @@ def _extract_tar_member(archive: tarfile.TarFile, member_name: str) -> bytes:
     return extracted.read()
 
 
-def _read_panel_and_geodata(panel_path: Path, xray_zip: zipfile.ZipFile):
+def _read_panel_and_geodata(panel_path: Path, xray_zip: zipfile.ZipFile, *, expected_panel_sha: str = PANEL_BINARY):
     """Load verified panel ELF64 binary (raw binary or .tar.gz) and geodata assets from Xray zip."""
     raw = panel_path.read_bytes()
     if tarfile.is_tarfile(panel_path):
         with tarfile.open(panel_path, 'r:gz') as archive:
             panel = _extract_tar_member(archive, 'x-ui/x-ui')
-            verify(panel, PANEL_BINARY, 'panel binary')
+            if expected_panel_sha:
+                verify(panel, expected_panel_sha, 'panel binary')
             geodata = {}
             for gname in GEODATA_NAMES:
                 try:
@@ -81,7 +91,8 @@ def _read_panel_and_geodata(panel_path: Path, xray_zip: zipfile.ZipFile):
                     geodata[gname] = xray_zip.read(gname)
             return panel, geodata['geoip.dat'], geodata['geosite.dat']
 
-    verify(raw, PANEL_BINARY, 'panel binary')
+    if expected_panel_sha:
+        verify(raw, expected_panel_sha, 'panel binary')
     return raw, xray_zip.read('geoip.dat'), xray_zip.read('geosite.dat')
 
 
@@ -115,6 +126,8 @@ def main():
     p.add_argument('--xray', type=Path, required=True)
     p.add_argument('--awg-bin', type=Path, required=True)
     p.add_argument('--output', type=Path, required=True)
+    p.add_argument('--arch', choices=('amd64', 'arm64'), default='amd64')
+    p.add_argument('--panel-sha256', default=PANEL_BINARY)
     p.add_argument('--candidate-archive', type=Path,
                    help='write an incomplete fresh-install candidate, not a release')
     a = p.parse_args()
@@ -129,7 +142,7 @@ def main():
     verify(xray_path.read_bytes(), XRAY_ARCHIVE, 'Xray archive')
     with zipfile.ZipFile(xray_path) as zf:
         xray = zf.read('xray')
-        panel, geoip, geosite = _read_panel_and_geodata(panel_path, zf)
+        panel, geoip, geosite = _read_panel_and_geodata(panel_path, zf, expected_panel_sha=a.panel_sha256)
 
     components = {
         'panel/x-ui': panel,
@@ -142,7 +155,8 @@ def main():
         verify(data, expected, name)
         components['awg/' + name] = data
     for name in _EXECUTABLE_COMPONENTS:
-        elf(components[name], name)
+        target_arch = a.arch if name == 'panel/x-ui' else 'amd64'
+        elf(components[name], name, arch=target_arch)
 
     out_dir.mkdir(parents=True)
     for name, data in components.items():

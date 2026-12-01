@@ -294,6 +294,13 @@ def validate_manifest_structure(manifest):
         digest = comp.get('sha256')
         if not isinstance(digest, str) or not _HEX64_RE.fullmatch(digest):
             raise ManifestValidationError(f'invalid sha256 for component {name}')
+        if name == 'x-ui' and comp.get('assets') is not None:
+            xui_assets = comp.get('assets')
+            if not isinstance(xui_assets, dict) or not xui_assets:
+                raise ManifestValidationError('manifest x-ui assets must be a non-empty object')
+            for asset_name, asset_sha in xui_assets.items():
+                if not isinstance(asset_name, str) or not isinstance(asset_sha, str) or not _HEX64_RE.fullmatch(asset_sha):
+                    raise ManifestValidationError(f'invalid x-ui asset digest: {asset_name!r}')
 
     nginx_comp = components.get('nginx')
     if not isinstance(nginx_comp, dict) or nginx_comp.get('version') != PINNED_VERSIONS['nginx']:
