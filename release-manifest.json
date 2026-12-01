@@ -5,7 +5,7 @@
     "panel/bin/geoip.dat": "a6271d3c96361d96156e6d3f7cf1550ef21b00d2f951deb772f464db91e89ac5",
     "panel/bin/geosite.dat": "e16ee9af893247f9c8b15c5259e5c0a6ae491b85ee351c22f1954e696ebb8997",
     "panel/bin/xray-linux-amd64": "e87bce586acdb9136aa5b1f1d9c8db9f1ea1d145b6d86368c7f6f662f9f6a66d",
-    "panel/x-ui": "eef711ce3cdd0c376a6b1a4025f7dc10b33fbd8e6c3dd88e18619010316ff594"
+    "panel/x-ui": "4e23b89e8f3ca4a08754a8ee1e261cceffe402d5f22a909392d5ba2a50da1fb9"
   },
   "compiler": {
     "go": "go1.27.3",
@@ -55,7 +55,7 @@
     },
     "x-ui": {
       "binaryPath": "panel/x-ui",
-      "sha256": "eef711ce3cdd0c376a6b1a4025f7dc10b33fbd8e6c3dd88e18619010316ff594",
+      "sha256": "4e23b89e8f3ca4a08754a8ee1e261cceffe402d5f22a909392d5ba2a50da1fb9",
       "version": "3.11.0-work-sun"
     },
     "xray": {
@@ -126,12 +126,13 @@
       "users"
     ]
   },
-  "generatedAtUtc": "2026-12-01T02:28:22Z",
+  "generatedAtUtc": "2026-12-01T02:38:42Z",
   "git": {
     "branch": "main",
-    "buildCommit": "ce80375d5f00178ff54c17f0c2afbe7bc7c38141",
+    "buildCommit": "3b52566ad45da969bb16a61e492f95b073f71e7e",
+    "releaseTag": "v1.2.1",
     "repository": "https://github.com/greatxof/3xui-work-sun",
-    "sourceCommit": "ce80375d5f00178ff54c17f0c2afbe7bc7c38141"
+    "sourceCommit": "3b52566ad45da969bb16a61e492f95b073f71e7e"
   },
   "project": "3xui-work-sun",
   "releaseFiles": {
@@ -181,7 +182,7 @@
     "uninstall.sh": "c6898504d56a105aef25834b9181d7c5a23836239d4784cdc81a5c182d30fb75",
     "upgrade.sh": "7d93e66b6345b079c51dd94fca9d933e4f1a0ca629be898c14213be8df84442b"
   },
-  "releaseStatus": "CANDIDATE",
+  "releaseStatus": "RELEASED",
   "schemaVersion": 1,
   "signature": {
     "algorithm": "Ed25519",
