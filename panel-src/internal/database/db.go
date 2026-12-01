@@ -3510,7 +3510,7 @@ func BackupSQLite(dstPath string) (err error) {
 	}
 	defer sourceConn.Close()
 
-	_, err = sourceConn.ExecContext(ctx, "VACUUM INTO "+quoteSQLiteText(dstPath))
+	_, err = sourceConn.ExecContext(ctx, "VACUUM INTO ?", dstPath)
 	return err
 }
 

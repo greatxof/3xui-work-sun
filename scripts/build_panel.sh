@@ -13,10 +13,10 @@ BUILD_COMMIT="${BUILD_COMMIT:-$(git -C "$ROOT_DIR" rev-parse --short=12 HEAD 2>/
 BUILD_DATE="${BUILD_DATE:-$(git -C "$ROOT_DIR" show -s --format=%cI HEAD 2>/dev/null || date -u +%Y-%m-%dT%H:%M:%SZ)}"
 
 echo "==> Building panel frontend assets"
-if [ -d "$PANEL_DIR/frontend" ]; then
+if [[ -d "$PANEL_DIR/frontend" ]]; then
   (
     cd "$PANEL_DIR/frontend"
-    if [ ! -d node_modules ]; then
+    if [[ ! -d node_modules ]]; then
       npm ci --no-audit --no-fund
     fi
     npm run build
@@ -27,10 +27,10 @@ mkdir -p "$PANEL_DIR/internal/web/dist"
 touch "$PANEL_DIR/internal/web/dist/.gitkeep"
 
 LDFLAGS="-s -w -X github.com/mhsanaei/3x-ui/v3/internal/config.Version=${RELEASE_TAG}"
-if [ -n "$BUILD_COMMIT" ]; then
+if [[ -n "$BUILD_COMMIT" ]]; then
   LDFLAGS="${LDFLAGS} -X github.com/mhsanaei/3x-ui/v3/internal/config.buildCommit=${BUILD_COMMIT}"
 fi
-if [ -n "$BUILD_DATE" ]; then
+if [[ -n "$BUILD_DATE" ]]; then
   LDFLAGS="${LDFLAGS} -X github.com/mhsanaei/3x-ui/v3/internal/config.buildDate=${BUILD_DATE}"
 fi
 
