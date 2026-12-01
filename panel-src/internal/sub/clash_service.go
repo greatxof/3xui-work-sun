@@ -1,6 +1,7 @@
 package sub
 
 import (
+	"context"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -33,14 +34,18 @@ func NewSubClashService(enableRouting bool, clashRules string, clashRemoteDNS bo
 }
 
 func (s *SubClashService) GetClash(subId string, host string) (string, string, error) {
-	return s.getClash(subId, host, false)
+	return s.getClash(subId, host, false, "raw", "")
+}
+
+func (s *SubClashService) GetClashWithOptions(subId string, host string, mode string, mirrorBaseURL string) (string, string, error) {
+	return s.getClash(subId, host, false, mode, mirrorBaseURL)
 }
 
 func (s *SubClashService) GetClashLegacy(subId string, host string) (string, string, error) {
-	return s.getClash(subId, host, true)
+	return s.getClash(subId, host, true, "raw", "")
 }
 
-func (s *SubClashService) getClash(subId string, host string, legacy bool) (string, string, error) {
+func (s *SubClashService) getClash(subId string, host string, legacy bool, mode string, mirrorBaseURL string) (string, string, error) {
 	subReq := s.SubService.ForRequest(host)
 	subReq.subscriptionBody = true
 	inbounds, err := subReq.getInboundsBySubId(subId)
@@ -135,6 +140,9 @@ func (s *SubClashService) getClash(subId string, host string, legacy bool) (stri
 			}
 		}
 	}
+	if !legacy && DefaultSubAggregator != nil && (len(inbounds) > 0 || len(externalLinks) > 0) {
+		proxies = append(proxies, DefaultSubAggregator.CollectActiveClashProxies(context.Background(), s)...)
+	}
 
 	if len(proxies) == 0 && !hasInactiveExternal && !hasBoundClosed {
 		return "", "", nil
@@ -173,15 +181,34 @@ func (s *SubClashService) getClash(subId string, host string, legacy bool) (stri
 		return "", header, nil
 	}
 
+	rosCfg := DefaultRoscomVPNManager.LoadConfig()
+	smartMode := false
+	if !legacy {
+		normMode := strings.ToLower(strings.TrimSpace(mode))
+		switch normMode {
+		case "smart":
+			smartMode = true
+		case "raw":
+			smartMode = false
+		default:
+			smartMode = rosCfg.Enabled && rosCfg.ClashSmartMode
+		}
+	}
+	if smartMode {
+		proxies = sortClashProxiesByPriority(proxies)
+	}
+
 	ensureUniqueProxyNames(proxies)
 
 	proxyNames := make([]string, 0, len(proxies)+1)
+	realProxyNames := make([]string, 0, len(proxies))
 	for _, proxy := range proxies {
 		if isDummyProxy(proxy) && len(proxies) > 1 {
 			continue
 		}
 		if name, ok := proxy["name"].(string); ok && name != "" {
 			proxyNames = append(proxyNames, name)
+			realProxyNames = append(realProxyNames, name)
 		}
 	}
 	proxyNames = append(proxyNames, "DIRECT")
@@ -196,9 +223,17 @@ func (s *SubClashService) getClash(subId string, host string, legacy bool) (stri
 		"rules": []string{"MATCH,PROXY"},
 	}
 
-	// Custom Clash routing can inject Mihomo-only groups, rules, providers or a
-	// top-level proxies key — exactly what the legacy filter just removed.
-	if s.enableRouting && !legacy {
+	if smartMode && !(s.enableRouting && strings.TrimSpace(s.clashRules) != "") {
+		overlay := DefaultRoscomVPNManager.BuildSmartMihomoOverlay(realProxyNames, mirrorBaseURL, rosCfg.UseLocalMirror)
+		for k, v := range overlay {
+			config[k] = v
+		}
+		if err := validateClashRouteGraph(config); err != nil {
+			return "", "", err
+		}
+	} else if s.enableRouting && !legacy {
+		// Custom Clash routing can inject Mihomo-only groups, rules, providers or a
+		// top-level proxies key — exactly what the legacy filter just removed.
 		resolved, remoteDocument, remote, resolveErr := resolveClashRoutingSource(s.clashRules)
 		if resolveErr == nil && strings.TrimSpace(resolved) != "" {
 			if remote {

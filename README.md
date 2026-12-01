@@ -35,7 +35,7 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
 ```bash
 # Установка конкретной подписанной версии (--version или переменная XUI_VERSION):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
-  --version v1.3.1 --domain vpn.example.com --sub-domain sub.example.com --acme-email admin@example.com
+  --version v1.4.0 --domain vpn.example.com --sub-domain sub.example.com --acme-email admin@example.com
 
 # Установка без OpenVPN (7 инбаундов) или без стартовых h2Flow/OpenVPN (6 базовых инбаундов):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
@@ -99,7 +99,7 @@ bash quick-install.sh --domain vpn.example.com --sub-domain sub.example.com --dr
 - **🔐 Криптографическая верификация релизов (`Ed25519 + SHA-256`):** `release-manifest.json` + `.sig` подписываются оффлайн-ключом и проверяются публичным ключом [configs/release/release-signing-pub.pem](configs/release/release-signing-pub.pem) при каждом обновлении и сверке `scripts/verify_release_consistency.py`.
 - **💾 Стандартизированные бэкапы и откат в один клик (`rollback`):** перед обновлением создаётся снимок `/root/backups/3xui-work-sun/<UTC_STAMP>-<VERSION>/` (онлайн `.backup` БД `x-ui.db` с `PRAGMA integrity_check`, `panel/x-ui`, `installed-release.json`, `config.json`, `release-manifest.json`), доступный через `3xui-work-sun rollback` и `quick-install.sh --rollback`.
 - **🔄 Безопасный апдейтер `Jolymmiles/Xray-core`:** `3xui-work-sun core check-update` и `core update` с fail-closed проверкой `.dgst`/`.sha256`, защитой от Zip Slip (`path_safety.py`), пре-проверкой `xray run -test`, проверкой здоровья после рестарта и автооткатом.
-- **🇺🇳 Автофлаг страны VPS и умные подписки:** модуль `release/vps_geo_remark.py` (и Go-аналог в панели) определяет страну хоста и формирует единообразные названия инбаундов; подписки обслуживают форматы `/sub/`, `/json/`, `/clash/`, `/mihomo/`, а для OpenVPN доступен экспорт `.ovpn` с безопасным ASCII `Content-Disposition`.
+- **🇺🇳 Автофлаг страны VPS и умные подписки (`RoscomVPN` + Multi-VPS):** модуль `release/vps_geo_remark.py` (и Go-аналог в панели) определяет страну хоста и формирует единообразные названия инбаундов; подписки обслуживают форматы `/sub/`, `/json/`, `/clash/`, `/mihomo/`, а также локально кешируемые правила `hydraponique/roscomvpn-routing` (`Happ`, `Incy`, `Clash/Mihomo`), агрегацию нескольких VPS (`sub-agg`), split/full профили `OpenVPN` и экспорт `MikroTik RouterOS 7 (.rsc)` и `warp-masque`-пресеты.
 - **⚡ Production Hardening (`H01–H05`):** zero-downtime hot gRPC reconcile для `AMNEZIAWG-3.1` (H01), атомарные crash-safe журналы и `veth` ABA-guard (H02), PMTUD/PQ-TLSv1.3 матрица `MTU 1420..1280` (H03), 9-этапный `SafeUpdater` (H04) и подписанная консистентность релиза (H05).
 - **🌐 Пять автономных веб-заглушек:** `xonix`, `screenlab-v2`, `ekranlab-offline`, `lode-runner`, `lode-runner-mac1984` — атомарное переключение через `/var/www/3xui-work-sun/active` без рестарта Xray и VPN.
 

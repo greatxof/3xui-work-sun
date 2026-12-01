@@ -9,6 +9,7 @@ import {
 } from '@ant-design/icons';
 import type { AllSetting } from '@/models/setting';
 import { SettingListItem } from '@/components/ui';
+import RoscomVpnSection from './RoscomVpnSection';
 import { catTabLabel } from './catTabLabel';
 
 interface IncySettingsContentProps {
@@ -460,6 +461,7 @@ export default function IncySettingsContent({
             ),
             children: (
               <>
+                <RoscomVpnSection mode="incy" />
                 <SettingListItem
                   paddings="small"
                   title={t('pages.settings.subIncyEnableRouting')}

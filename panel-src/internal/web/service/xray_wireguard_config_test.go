@@ -220,12 +220,12 @@ func TestGetXrayConfigWireGuardUsesInboundLocalTunnelFields(t *testing.T) {
 	if peers[0]["publicKey"] != "pub-wg" {
 		t.Fatalf("WireGuard peer publicKey = %v, want pub-wg", peers[0]["publicKey"])
 	}
-	if peers[0]["keepAlive"] != float64(15) {
-		t.Fatalf("WireGuard peer keepAlive = %v, want 15", peers[0]["keepAlive"])
+	if peers[0]["keepAlive"] != float64(0) {
+		t.Fatalf("server WireGuard peer keepAlive = %v, want 0 (prevent unsolicited handshake initiation)", peers[0]["keepAlive"])
 	}
 }
 
-func TestGetXrayConfigWireGuardOmitsKeepAliveAbsentFromSettings(t *testing.T) {
+func TestGetXrayConfigWireGuardServerKeepAliveZeroWhenAbsentFromSettings(t *testing.T) {
 	email := seedDualTunnelClient(t, true, nil)
 
 	var shared model.ClientRecord
@@ -243,8 +243,8 @@ func TestGetXrayConfigWireGuardOmitsKeepAliveAbsentFromSettings(t *testing.T) {
 	if peers[0]["publicKey"] != "pub-wg" {
 		t.Fatalf("WireGuard peer publicKey = %v, want pub-wg", peers[0]["publicKey"])
 	}
-	if _, ok := peers[0]["keepAlive"]; ok {
-		t.Fatalf("WireGuard peer keepAlive = %v, want absent", peers[0]["keepAlive"])
+	if peers[0]["keepAlive"] != float64(0) {
+		t.Fatalf("server WireGuard peer keepAlive = %v, want 0", peers[0]["keepAlive"])
 	}
 }
 

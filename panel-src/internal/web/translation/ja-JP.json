@@ -1056,7 +1056,9 @@
       "bulkAdTagHint": "設定するには 32 文字の 16 進数タグを入力し、クリアするには 'none' を入力します (MTProto 用)。",
       "renewIntervalDesc": "期限切れ後、前回の期限に指定日数（1 日 24 時間）を加算し、クライアントの通信量をリセットします。追加のリセットが不要なら、独立した通信量リセットは無効にしてください。",
       "renewWeeklyDesc": "カレンダー更新はパネルのタイムゾーンの午前 0 時に行われ、クライアントの通信量もリセットします。追加のリセットが不要なら、独立した通信量リセットは無効にしてください。",
-      "openvpnConfig": "OpenVPN (.ovpn)"
+      "openvpnConfig": "OpenVPN (.ovpn)",
+      "mikrotikSplit": "MikroTik .rsc (Split)",
+      "mikrotikFull": "MikroTik .rsc (Full)"
     },
     "groups": {
       "name": "名前",
@@ -1849,7 +1851,46 @@
       "subHostSortMode": "サブスクリプションのノード順序",
       "subHostSortInbound": "インバウンド順（既定）",
       "subHostSortHosts": "ホスト順",
-      "subHostSortModeDesc": "異なるインバウンド間でもホストページの順序に従います。サーバーが出力する順序を指定しますが、クライアントアプリが独自に並べ替える場合があります。"
+      "subHostSortModeDesc": "異なるインバウンド間でもホストページの順序に従います。サーバーが出力する順序を指定しますが、クライアントアプリが独自に並べ替える場合があります。",
+      "subAggregatorTabTitle": "Multi-VPS",
+      "subAggregatorCardTitle": "Multi-VPS Subscription Aggregator",
+      "subAggregatorSubtitle": "Fetch and merge nodes from trusted external HTTPS subscriptions into Happ, Incy, Clash / Mihomo, and raw feeds with SSRF checks and stale-cache fallback.",
+      "subAggregatorAddTitle": "Add External Subscription Source",
+      "subAggregatorNameLabel": "Label",
+      "subAggregatorNamePlaceholder": "e.g. NL Backup",
+      "subAggregatorCountryLabel": "Country",
+      "subAggregatorCountryPlaceholder": "NL, FI...",
+      "subAggregatorTimeoutLabel": "Timeout (s)",
+      "subAggregatorCacheTtlLabel": "Cache TTL (s)",
+      "subAggregatorPriorityLabel": "Priority",
+      "subAggregatorUrlLabel": "HTTPS URL",
+      "subAggregatorUrlPlaceholder": "https://example.com/sub",
+      "subAggregatorAddBtn": "Add Source",
+      "subAggregatorTestBtn": "Test",
+      "subAggregatorRefreshBtn": "Refresh",
+      "subAggregatorEmpty": "No external subscription sources configured.",
+      "subAggregatorStatusOk": "OK ({{count}} nodes)",
+      "subAggregatorStatusErr": "Error: {{error}}",
+      "subAggregatorAddSuccess": "External subscription source added",
+      "subAggregatorTestSuccess": "Loaded {{count}} nodes ({{format}})",
+      "subAggregatorDeleteSuccess": "External subscription source deleted",
+      "subAggregatorSaveSuccess": "External subscription source updated",
+      "roscomvpn": {
+        "title": "Smart Routing Cache (RoscomVPN)",
+        "desc": "Locally mirrors hydraponique/roscomvpn-routing rulesets and geo databases so Happ, Incy, and Clash/Mihomo subscriptions work reliably even when GitHub is unreachable.",
+        "syncNow": "Sync Rules Now",
+        "syncSuccess": "Routing cache synchronized",
+        "saved": "Routing settings saved",
+        "enabled": "Enable RoscomVPN integration",
+        "enabledDesc": "Overlay smart RU/AI routing rules and profiles on generated subscriptions",
+        "useLocalMirror": "Serve geo & rule files from local panel mirror",
+        "useLocalMirrorDesc": "Rewrites GeoIP, GeoSite, and .mrs URLs to this server HTTPS subscription endpoint",
+        "clashSmartMode": "Smart Mihomo proxy groups & rules",
+        "clashSmartModeDesc": "Enables Auto (url-test), Fallback, AI route group, and Fake-IP DNS in Clash/Mihomo output",
+        "profileSelect": "Routing profile mode",
+        "profileSelectDesc": "Choose upstream profile preset (Default, Whitelist, JsonSub, or Off)",
+        "copyDeeplink": "Copy Routing Deeplink"
+      }
     },
     "xray": {
       "importRules": "ルールをインポート",
@@ -2381,7 +2422,16 @@
       "defaultOutboundDesc": "ルーティング規則に一致しないトラフィックはこのアウトバウンドを使います（一覧の先頭）。",
       "routingScript": "ルーティングスクリプト",
       "routingScriptDesc": "HandleRoute を定義した .lua ファイルのパス（絶対パス、または Xray の bin フォルダからの相対パス）。設定するとスクリプトがすべての経路を選び、Xray はパネルの api ルールを含むすべてのルーティングルールを無視します。api インバウンドを api アウトバウンドへ送らないと、トラフィック統計とクライアント変更の即時反映が止まります。ファイルが存在しないか不正な場合、Xray は起動しません。",
-      "routingScriptActive": "{section} でルーティングスクリプトが設定されているため、Xray はこれらのルールを無視します。"
+      "routingScriptActive": "{section} でルーティングスクリプトが設定されているため、Xray はこれらのルールを無視します。",
+      "warpPresets": {
+        "title": "WARP MASQUE Routing Presets",
+        "applyAllBase": "Apply AI + Streaming + Anti-bot",
+        "clearAll": "Clear Managed Presets",
+        "missingOutbound": "Outbound tag 'warp-masque' not found in Xray config",
+        "activeTag": "Active",
+        "applied": "WARP MASQUE preset applied",
+        "removed": "WARP MASQUE preset removed"
+      }
     },
     "hosts": {
       "addHost": "ホストを追加",

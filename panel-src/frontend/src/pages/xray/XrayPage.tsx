@@ -231,6 +231,7 @@ export default function XrayPage() {
             clientReverseTags={clientReverseTags}
             subscriptionOutboundTags={subscriptionOutboundTags}
             isMobile={isMobile}
+            onRefreshXrayData={fetchAll}
           />
         );
       case 'outbound':

@@ -12,6 +12,7 @@ import type { AllSetting } from '@/models/setting';
 import { SettingListItem } from '@/components/ui';
 import { buildHappPresetDeeplink } from './happPresets';
 import HappRoutingEditorModal from './HappRoutingEditorModal';
+import RoscomVpnSection from './RoscomVpnSection';
 import { catTabLabel } from './catTabLabel';
 
 interface HappSettingsContentProps {
@@ -86,6 +87,7 @@ export default function HappSettingsContent({
             ),
             children: (
               <>
+                <RoscomVpnSection mode="happ" />
                 <SettingListItem
                   paddings="small"
                   title={t('pages.settings.subEnableRouting')}

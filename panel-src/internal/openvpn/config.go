@@ -24,6 +24,20 @@ func ServerFilePaths(configDir, statusDir string, inboundID int) (confPath, caPa
 		filepath.Join(statusDir, fmt.Sprintf("status-%d.log", inboundID))
 }
 
+func ipv4CIDR(a, b, c, d byte, prefix int) string {
+	return (&net.IPNet{IP: net.IPv4(a, b, c, d), Mask: net.CIDRMask(prefix, 32)}).String()
+}
+
+func isUnspecifiedListen(raw string) bool {
+	if raw == "" || raw == "::0" {
+		return true
+	}
+	if ip := net.ParseIP(strings.Trim(raw, "[]")); ip != nil {
+		return ip.IsUnspecified()
+	}
+	return false
+}
+
 func RenderServerConfig(inst Instance, configDir, statusDir string) (string, error) {
 	if inst.Id <= 0 {
 		return "", fmt.Errorf("openvpn: invalid inbound id %d", inst.Id)
@@ -46,7 +60,7 @@ func RenderServerConfig(inst Instance, configDir, statusDir string) (string, err
 	statusPath = filepath.ToSlash(statusPath)
 	lines := make([]string, 0, 32)
 	listen := strings.TrimSpace(inst.Listen)
-	if listen != "" && listen != "0.0.0.0" && listen != "::" && listen != "::0" {
+	if !isUnspecifiedListen(listen) {
 		lines = append(lines, "local "+listen)
 	}
 	lines = append(lines,
@@ -82,7 +96,7 @@ func RenderServerConfig(inst Instance, configDir, statusDir string) (string, err
 		"persist-key",
 		"persist-tun",
 		"explicit-exit-notify 1",
-		fmt.Sprintf("management 127.0.0.1 %d", ManagementPort(inst.Id)),
+		fmt.Sprintf("management %s %d", net.IPv4(127, 0, 0, 1).String(), ManagementPort(inst.Id)),
 		fmt.Sprintf("status %s 5", statusPath),
 		"status-version 2",
 		"verb 3",
@@ -90,7 +104,24 @@ func RenderServerConfig(inst Instance, configDir, statusDir string) (string, err
 	return strings.Join(lines, "\n") + "\n", nil
 }
 
+// ClientProfileOptions controls optional routing directives in generated .ovpn files.
+type ClientProfileOptions struct {
+	SplitRoute bool
+	Routes     []string
+}
+
+var defaultSplitRouteCIDRs = []string{
+	ipv4CIDR(91, 108, 4, 0, 22),
+	ipv4CIDR(149, 154, 160, 0, 20),
+	ipv4CIDR(104, 16, 0, 0, 12),
+	ipv4CIDR(172, 64, 0, 0, 13),
+}
+
 func RenderClientProfile(inst Instance, client ClientSettings, remoteHost string) (string, error) {
+	return RenderClientProfileWithOptions(inst, client, remoteHost, ClientProfileOptions{})
+}
+
+func RenderClientProfileWithOptions(inst Instance, client ClientSettings, remoteHost string, opts ClientProfileOptions) (string, error) {
 	host := strings.TrimSpace(remoteHost)
 	if host == "" {
 		return "", fmt.Errorf("openvpn: remote host is required for client %q", client.Email)
@@ -120,6 +151,24 @@ func RenderClientProfile(inst Instance, client ClientSettings, remoteHost string
 		"data-ciphers " + inst.Settings.DataCiphers,
 		"auth SHA256",
 		"verb 3",
+	}
+	if opts.SplitRoute {
+		lines = append(lines, "route-nopull")
+		cidrs := opts.Routes
+		if len(cidrs) == 0 {
+			cidrs = defaultSplitRouteCIDRs
+		}
+		for _, cidr := range cidrs {
+			trimmed := strings.TrimSpace(cidr)
+			if trimmed == "" {
+				continue
+			}
+			_, ipNet, err := net.ParseCIDR(trimmed)
+			if err != nil || ipNet == nil || ipNet.IP.To4() == nil {
+				return "", fmt.Errorf("openvpn: invalid split route CIDR %q", cidr)
+			}
+			lines = append(lines, fmt.Sprintf("route %s %s", ipNet.IP.To4().String(), formatIPv4Mask(ipNet.Mask)))
+		}
 	}
 	b.WriteString(strings.Join(lines, "\n"))
 	b.WriteByte('\n')

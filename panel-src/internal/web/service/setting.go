@@ -453,6 +453,24 @@ func (s *SettingService) setString(key string, value string) error {
 	return s.saveSetting(key, value)
 }
 
+// GetSettingValue reads an arbitrary setting key from the settings table,
+// returning ("", nil) when the key has not been persisted yet.
+func (s *SettingService) GetSettingValue(key string) (string, error) {
+	setting, err := s.getSetting(key)
+	if database.IsNotFound(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return setting.Value, nil
+}
+
+// SaveSettingValue persists an arbitrary setting key in the settings table.
+func (s *SettingService) SaveSettingValue(key, value string) error {
+	return s.saveSetting(key, value)
+}
+
 func effectiveSettingValue(key, stored string) string {
 	if stored == "" {
 		if def, ok := defaultValueMap[key]; ok {

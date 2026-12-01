@@ -10,6 +10,10 @@ try:
     import panel_rollback as rollback_mod
     import path_safety
     import preview_openvpn as ovpn_mod
+    import roscomvpn_sync as rosvpn_mod
+    import router_export as router_mod
+    import sub_aggregator as subagg_mod
+    import warp_presets as warp_mod
     import xray_core_manager as core_mgr
     import xray_preflight as preflight
 except ImportError:  # pragma: no cover
@@ -17,6 +21,10 @@ except ImportError:  # pragma: no cover
     from release import panel_rollback as rollback_mod
     from release import path_safety
     from release import preview_openvpn as ovpn_mod
+    from release import roscomvpn_sync as rosvpn_mod
+    from release import router_export as router_mod
+    from release import sub_aggregator as subagg_mod
+    from release import warp_presets as warp_mod
     from release import xray_core_manager as core_mgr
     from release import xray_preflight as preflight
 
@@ -217,6 +225,93 @@ def build_parser() -> argparse.ArgumentParser:
     rb_p.add_argument('--bin-path', type=Path, help='Override Xray binary path for post-rollback test')
     rb_p.add_argument('--json', action='store_true', help='Output JSON')
 
+    # --- routing ---
+    rt_p = sub_root.add_parser('routing', help='Manage warp-masque presets and roscomvpn-routing rules')
+    rt_sub = rt_p.add_subparsers(dest='action', required=True)
+
+    wp_p = rt_sub.add_parser('warp-preset', help='Manage warp-masque routing presets')
+    wp_sub = wp_p.add_subparsers(dest='wp_action', required=True)
+
+    wp_list = wp_sub.add_parser('list', help='List available warp-masque presets')
+    wp_list.add_argument('--json', action='store_true')
+
+    wp_status = wp_sub.add_parser('status', help='Show active warp-masque preset status')
+    wp_status.add_argument('--db-path', type=Path, default=warp_mod.DEFAULT_DB_FILE)
+    wp_status.add_argument('--config-path', type=Path, default=warp_mod.DEFAULT_XRAY_CONFIG_FILE)
+    wp_status.add_argument('--json', action='store_true')
+
+    for wp_act in ('apply', 'remove'):
+        wp_mut = wp_sub.add_parser(wp_act, help=f'{wp_act.capitalize()} warp-masque preset(s)')
+        wp_mut.add_argument('preset', choices=('ai', 'streaming', 'antibot', 'youtube-antibot', 'all'))
+        wp_mut.add_argument('--db-path', type=Path, default=warp_mod.DEFAULT_DB_FILE)
+        wp_mut.add_argument('--config-path', type=Path, default=warp_mod.DEFAULT_XRAY_CONFIG_FILE)
+        wp_mut.add_argument('--bin-path', type=Path, default=warp_mod.DEFAULT_XRAY_BIN)
+        wp_mut.add_argument('--service', default=warp_mod.DEFAULT_PANEL_SERVICE)
+        wp_mut.add_argument('--no-restart', action='store_true')
+        wp_mut.add_argument('--dry-run', action='store_true')
+        wp_mut.add_argument('--json', action='store_true')
+
+    rv_p = rt_sub.add_parser('roscomvpn', help='Manage hydraponique/roscomvpn-routing local cache')
+    rv_sub = rv_p.add_subparsers(dest='rv_action', required=True)
+
+    rv_status = rv_sub.add_parser('status', help='Show roscomvpn-routing cache and sync status')
+    rv_status.add_argument('--cache-dir', type=Path, default=rosvpn_mod.DEFAULT_CACHE_DIR)
+    rv_status.add_argument('--db-path', type=Path, default=rosvpn_mod.DEFAULT_DB_FILE)
+    rv_status.add_argument('--json', action='store_true')
+
+    rv_sync = rv_sub.add_parser('sync', help='Synchronize and verify roscomvpn-routing rulesets')
+    rv_sync.add_argument('--cache-dir', type=Path, default=rosvpn_mod.DEFAULT_CACHE_DIR)
+    rv_sync.add_argument('--db-path', type=Path, default=rosvpn_mod.DEFAULT_DB_FILE)
+    rv_sync.add_argument('--dry-run', action='store_true')
+    rv_sync.add_argument('--json', action='store_true')
+
+    # --- router ---
+    rtr_p = sub_root.add_parser('router', help='Export router profiles (MikroTik RouterOS 7)')
+    rtr_sub = rtr_p.add_subparsers(dest='action', required=True)
+
+    rtr_exp = rtr_sub.add_parser('export', help='Export WireGuard .rsc profile for MikroTik RouterOS 7')
+    rtr_exp.add_argument('--inbound', type=int, required=True, help='WireGuard inbound ID')
+    rtr_exp.add_argument('--client', help='Client email or 0-based index (default: first client)')
+    rtr_exp.add_argument('--target', default='mikrotik', choices=('mikrotik',), help='Target router OS')
+    rtr_exp.add_argument('--mode', default='split', choices=('split', 'full'), help='Routing mode')
+    rtr_exp.add_argument('--endpoint', help='Override public server endpoint host')
+    rtr_exp.add_argument('--db-path', type=Path, default=router_mod.DEFAULT_DB_FILE)
+    rtr_exp.add_argument('--out', type=Path, help='Optional output file path (.rsc)')
+    rtr_exp.add_argument('--json', action='store_true')
+
+    # --- sub-agg ---
+    agg_p = sub_root.add_parser('sub-agg', help='Manage multi-VPS subscription aggregation sources')
+    agg_sub = agg_p.add_subparsers(dest='action', required=True)
+
+    agg_list = agg_sub.add_parser('list', help='List external subscription sources')
+    agg_list.add_argument('--db-path', type=Path, default=subagg_mod.DEFAULT_DB_FILE)
+    agg_list.add_argument('--json', action='store_true')
+
+    agg_add = agg_sub.add_parser('add', help='Add an external HTTPS subscription source')
+    agg_add.add_argument('--name', default='', help='Source label')
+    agg_add.add_argument('--url', required=True, help='HTTPS subscription URL')
+    agg_add.add_argument('--country', default='', help='Two-letter ISO country code')
+    agg_add.add_argument('--timeout', type=int, default=5, help='HTTP timeout (2..15s)')
+    agg_add.add_argument('--ttl', type=int, default=300, help='Cache TTL (30..86400s)')
+    agg_add.add_argument('--priority', type=int, default=10, help='Display priority')
+    agg_add.add_argument('--db-path', type=Path, default=subagg_mod.DEFAULT_DB_FILE)
+    agg_add.add_argument('--json', action='store_true')
+
+    agg_test = agg_sub.add_parser('test', help='Test live fetch from an external source')
+    agg_test.add_argument('--id', required=True, help='Source ID')
+    agg_test.add_argument('--db-path', type=Path, default=subagg_mod.DEFAULT_DB_FILE)
+    agg_test.add_argument('--json', action='store_true')
+
+    agg_rm = agg_sub.add_parser('remove', help='Remove an external subscription source')
+    agg_rm.add_argument('--id', required=True, help='Source ID')
+    agg_rm.add_argument('--db-path', type=Path, default=subagg_mod.DEFAULT_DB_FILE)
+    agg_rm.add_argument('--json', action='store_true')
+
+    agg_ren = agg_sub.add_parser('render', help='Fetch and preview aggregated subscription output')
+    agg_ren.add_argument('--format', default='raw', choices=('raw', 'mihomo'))
+    agg_ren.add_argument('--db-path', type=Path, default=subagg_mod.DEFAULT_DB_FILE)
+    agg_ren.add_argument('--json', action='store_true')
+
     return parser
 
 
@@ -245,6 +340,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
+        if hasattr(args, 'out'):
+            args.out = _opt_path(args.out)
         for attr in ('config_path', 'state_file', 'backup_root', 'backup_dir', 'panel_state_file', 'db_path', 'out_file', 'out_ovpn', 'config', 'candidate', 'data_dir', 'state_dir', 'opt_panel', 'opt_work_sun'):
             if hasattr(args, attr):
                 setattr(args, attr, _opt_path(getattr(args, attr)))
@@ -470,13 +567,90 @@ def main(argv: list[str] | None = None) -> int:
                     config_path=args.config_path,
                     xray_bin=args.bin_path,
                 )
+        elif args.section == 'routing':
+            if args.action == 'warp-preset':
+                if args.wp_action == 'list':
+                    res = warp_mod.list_presets()
+                elif args.wp_action == 'status':
+                    res = warp_mod.get_status(db_path=args.db_path, config_path=args.config_path)
+                elif args.wp_action in ('apply', 'remove'):
+                    res = warp_mod.mutate_preset(
+                        args.preset,
+                        apply=(args.wp_action == 'apply'),
+                        db_path=args.db_path,
+                        config_path=args.config_path,
+                        xray_bin=args.bin_path,
+                        service=args.service,
+                        dry_run=args.dry_run,
+                        restart=not args.no_restart,
+                    )
+                else:
+                    parser.error(f'unsupported warp-preset action: {args.wp_action}')
+                    return 2
+            elif args.action == 'roscomvpn':
+                if args.rv_action == 'status':
+                    res = rosvpn_mod.get_status(cache_dir=args.cache_dir, db_path=args.db_path)
+                elif args.rv_action == 'sync':
+                    res = rosvpn_mod.sync_now(
+                        cache_dir=args.cache_dir,
+                        db_path=args.db_path,
+                        dry_run=args.dry_run,
+                    )
+                else:
+                    parser.error(f'unsupported roscomvpn action: {args.rv_action}')
+                    return 2
+            else:
+                parser.error(f'unsupported routing action: {args.action}')
+                return 2
+        elif args.section == 'router':
+            if args.action == 'export':
+                res = router_mod.export_router_profile(
+                    inbound_id=args.inbound,
+                    client_selector=args.client,
+                    target=args.target,
+                    mode=args.mode,
+                    endpoint_host=args.endpoint,
+                    db_path=args.db_path,
+                    out_path=args.out,
+                )
+                if not args.json and not args.out:
+                    print(res['script'], end='')
+                    return 0
+            else:
+                parser.error(f'unsupported router action: {args.action}')
+                return 2
+        elif args.section == 'sub-agg':
+            if args.action == 'list':
+                res = subagg_mod.list_sources(db_path=args.db_path)
+            elif args.action == 'add':
+                res = subagg_mod.add_source(
+                    name=args.name,
+                    url=args.url,
+                    country_code=args.country,
+                    timeout_sec=args.timeout,
+                    cache_ttl_sec=args.ttl,
+                    priority=args.priority,
+                    db_path=args.db_path,
+                )
+            elif args.action == 'test':
+                res = subagg_mod.test_source(source_id=args.id, db_path=args.db_path)
+            elif args.action == 'remove':
+                res = subagg_mod.remove_source(source_id=args.id, db_path=args.db_path)
+            elif args.action == 'render':
+                res = subagg_mod.render_aggregated(fmt=args.format, db_path=args.db_path)
+                if not args.json:
+                    print(res['content'], end='')
+                    return 0
+            else:
+                parser.error(f'unsupported sub-agg action: {args.action}')
+                return 2
         else:
             parser.error(f'unsupported section: {args.section}')
             return 2
 
         _emit(res, args.json)
         return 0
-    except (core_mgr.CoreManagerError, preflight.PreflightError, h2flow_mod.InboundH2FlowError, ovpn_mod.OpenVPNProvisionError, rollback_mod.RollbackError, OSError, ValueError) as exc:
+    except (core_mgr.CoreManagerError, preflight.PreflightError, h2flow_mod.InboundH2FlowError, ovpn_mod.OpenVPNProvisionError, rollback_mod.RollbackError, warp_mod.WarpPresetError, rosvpn_mod.RoscomVPNSyncError, router_mod.RouterExportError, subagg_mod.SubAggregatorError, OSError, ValueError) as exc:
         if getattr(args, 'json', False):
             print(json.dumps({'status': 'ERROR', 'error': str(exc)}, ensure_ascii=False))
         else:

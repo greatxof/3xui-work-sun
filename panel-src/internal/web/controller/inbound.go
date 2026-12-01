@@ -8,6 +8,7 @@ import (
 
 	"github.com/mhsanaei/3x-ui/v3/internal/amneziawgkern"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"github.com/mhsanaei/3x-ui/v3/internal/openvpn"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/wirecodec"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/middleware"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
@@ -82,6 +83,7 @@ func (a *InboundController) initRouter(g *gin.RouterGroup) {
 	g.GET("/get/:id", a.getInbound)
 	g.GET("/:id/fallbacks", a.getFallbacks)
 	g.GET("/:id/ovpn/:email", a.exportOpenVPNProfile)
+	g.GET("/:id/mikrotik/:email", a.exportMikroTikProfile)
 	g.GET("/amneziawgKernelReadiness", a.getAmneziaWGKernelReadiness)
 
 	g.POST("/add", a.addInbound)
@@ -160,7 +162,17 @@ func (a *InboundController) exportOpenVPNProfile(c *gin.Context) {
 		return
 	}
 	email := strings.TrimSuffix(c.Param("email"), ".ovpn")
-	resolvedEmail, profile, status, err := a.inboundService.ExportOpenVPNProfile(id, email, resolveHost(c))
+	opts := openvpn.ClientProfileOptions{
+		SplitRoute: strings.EqualFold(strings.TrimSpace(c.Query("mode")), "split"),
+	}
+	if rawRoutes := strings.TrimSpace(c.Query("routes")); rawRoutes != "" {
+		for r := range strings.SplitSeq(rawRoutes, ",") {
+			if tr := strings.TrimSpace(r); tr != "" {
+				opts.Routes = append(opts.Routes, tr)
+			}
+		}
+	}
+	resolvedEmail, profile, status, err := a.inboundService.ExportOpenVPNProfileWithOptions(id, email, resolveHost(c), opts)
 	if err != nil {
 		c.String(status, err.Error())
 		return
@@ -168,6 +180,27 @@ func (a *InboundController) exportOpenVPNProfile(c *gin.Context) {
 	safeName := asciiSafeOpenVPNFilename(resolvedEmail)
 	c.Header("Content-Disposition", `attachment; filename="`+safeName+`.ovpn"`)
 	c.Data(status, "application/x-openvpn-profile", []byte(profile))
+}
+
+func (a *InboundController) exportMikroTikProfile(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.AbortWithStatus(400)
+		return
+	}
+	email := strings.TrimSuffix(c.Param("email"), ".rsc")
+	mode := strings.TrimSpace(c.Query("mode"))
+	if mode == "" {
+		mode = service.MikroTikModeSplit
+	}
+	resolvedEmail, script, status, err := a.inboundService.ExportMikroTikWireGuardRSC(id, email, resolveHost(c), mode)
+	if err != nil {
+		c.String(status, err.Error())
+		return
+	}
+	safeName := asciiSafeOpenVPNFilename(resolvedEmail)
+	c.Header("Content-Disposition", `attachment; filename="`+safeName+`.rsc"`)
+	c.Data(status, "text/plain; charset=utf-8", []byte(script))
 }
 
 func asciiSafeOpenVPNFilename(raw string) string {

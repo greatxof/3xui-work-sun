@@ -125,6 +125,10 @@ func (s *SubService) resolveOpenVPNDownloadBase(scheme, hostWithPort, subPath st
 }
 
 func (s *SubService) ResolveOpenVPNProfile(token, requestHost string) (string, string, int, error) {
+	return s.ResolveOpenVPNProfileWithOptions(token, requestHost, openvpn.ClientProfileOptions{})
+}
+
+func (s *SubService) ResolveOpenVPNProfileWithOptions(token, requestHost string, opts openvpn.ClientProfileOptions) (string, string, int, error) {
 	subId, targetInboundID := splitOpenVPNToken(token)
 	if subId == "" {
 		return "", "", http.StatusNotFound, fmt.Errorf("missing token")
@@ -157,9 +161,9 @@ func (s *SubService) ResolveOpenVPNProfile(token, requestHost string) (string, s
 				return "", "", http.StatusForbidden, fmt.Errorf("profile expired or traffic depleted")
 			}
 			remoteHost := s.resolveOpenVPNProfileHost(ib, requestHost)
-			profile, err := openvpn.RenderClientProfile(inst, c, remoteHost)
+			profile, err := openvpn.RenderClientProfileWithOptions(inst, c, remoteHost, opts)
 			if err != nil {
-				return "", "", http.StatusInternalServerError, err
+				return "", "", http.StatusBadRequest, err
 			}
 			return c.Email, profile, http.StatusOK, nil
 		}

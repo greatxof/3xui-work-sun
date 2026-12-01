@@ -81,6 +81,22 @@ sudo 3xui-work-sun core update --json
 # Проверка дрейфа h2Flow-инбаунда и preflight конфигурации Xray:
 sudo 3xui-work-sun inbound verify-h2flow --repair --json
 3xui-work-sun preflight check-config --config /opt/3xui-pro-fork/panel/bin/config.json --json
+
+# Пресеты маршрутизации warp-masque (ai, streaming, antibot, youtube-antibot):
+3xui-work-sun routing warp-preset list --json
+sudo 3xui-work-sun routing warp-preset apply ai streaming antibot --json
+
+# Локальное зеркало правил hydraponique/roscomvpn-routing (Happ / Incy / Mihomo):
+sudo 3xui-work-sun routing roscomvpn sync --json
+3xui-work-sun routing roscomvpn status --json
+
+# Экспорт WireGuard-профиля для MikroTik RouterOS 7 (.rsc):
+3xui-work-sun router export --inbound 4 --target mikrotik --mode split
+3xui-work-sun router export --inbound 4 --target mikrotik --mode full
+
+# Агрегатор подписок нескольких VPS:
+3xui-work-sun sub-agg list --json
+3xui-work-sun sub-agg render --format mihomo
 ```
 
-> Примечание по подпискам: профили `sub`/`json`/`clash`/`mihomo` обслуживаются панелью на `127.0.0.1:2096` за TLS-терминацией Nginx (`443`), а готовые `.ovpn`-профили OpenVPN отдаются по эндпоинту `panel/api/inbounds/<ID>/ovpn/<email>` с безопасным ASCII `Content-Disposition`.
+> Примечание по подпискам: профили `sub`/`json`/`clash`/`mihomo` и локальное зеркало `<subPath>roscomvpn/` обслуживаются панелью на `127.0.0.1:2096` за TLS-терминацией Nginx (`443`), а готовые `.ovpn`-профили OpenVPN отдаются по эндпоинту `panel/api/inbounds/<ID>/ovpn/<email>` (поддерживается `?mode=split`) с безопасным ASCII `Content-Disposition`.

@@ -1056,7 +1056,9 @@
       "bulkAdTagHint": "Insira uma tag hexadecimal de 32 caracteres para definir ou 'none' para limpar no MTProto.",
       "renewIntervalDesc": "Após a expiração, adiciona o número configurado de dias de 24 horas ao prazo anterior e redefine o tráfego do cliente. Mantenha as redefinições independentes de tráfego desativadas, a menos que queira uma redefinição adicional.",
       "renewWeeklyDesc": "A renovação por calendário ocorre à meia-noite no fuso horário do painel e também redefine o tráfego do cliente. Mantenha as redefinições independentes de tráfego desativadas, a menos que queira uma redefinição adicional.",
-      "openvpnConfig": "OpenVPN (.ovpn)"
+      "openvpnConfig": "OpenVPN (.ovpn)",
+      "mikrotikSplit": "MikroTik .rsc (Split)",
+      "mikrotikFull": "MikroTik .rsc (Full)"
     },
     "groups": {
       "name": "Nome",
@@ -1849,7 +1851,46 @@
       "subHostSortMode": "Ordem dos nós da assinatura",
       "subHostSortInbound": "Ordem das entradas (padrão)",
       "subHostSortHosts": "Ordem dos hosts",
-      "subHostSortModeDesc": "Segue a ordem da página de hosts entre diferentes entradas. Define a ordem emitida pelo servidor; os aplicativos clientes podem aplicar sua própria ordenação."
+      "subHostSortModeDesc": "Segue a ordem da página de hosts entre diferentes entradas. Define a ordem emitida pelo servidor; os aplicativos clientes podem aplicar sua própria ordenação.",
+      "subAggregatorTabTitle": "Multi-VPS",
+      "subAggregatorCardTitle": "Multi-VPS Subscription Aggregator",
+      "subAggregatorSubtitle": "Fetch and merge nodes from trusted external HTTPS subscriptions into Happ, Incy, Clash / Mihomo, and raw feeds with SSRF checks and stale-cache fallback.",
+      "subAggregatorAddTitle": "Add External Subscription Source",
+      "subAggregatorNameLabel": "Label",
+      "subAggregatorNamePlaceholder": "e.g. NL Backup",
+      "subAggregatorCountryLabel": "Country",
+      "subAggregatorCountryPlaceholder": "NL, FI...",
+      "subAggregatorTimeoutLabel": "Timeout (s)",
+      "subAggregatorCacheTtlLabel": "Cache TTL (s)",
+      "subAggregatorPriorityLabel": "Priority",
+      "subAggregatorUrlLabel": "HTTPS URL",
+      "subAggregatorUrlPlaceholder": "https://example.com/sub",
+      "subAggregatorAddBtn": "Add Source",
+      "subAggregatorTestBtn": "Test",
+      "subAggregatorRefreshBtn": "Refresh",
+      "subAggregatorEmpty": "No external subscription sources configured.",
+      "subAggregatorStatusOk": "OK ({{count}} nodes)",
+      "subAggregatorStatusErr": "Error: {{error}}",
+      "subAggregatorAddSuccess": "External subscription source added",
+      "subAggregatorTestSuccess": "Loaded {{count}} nodes ({{format}})",
+      "subAggregatorDeleteSuccess": "External subscription source deleted",
+      "subAggregatorSaveSuccess": "External subscription source updated",
+      "roscomvpn": {
+        "title": "Smart Routing Cache (RoscomVPN)",
+        "desc": "Locally mirrors hydraponique/roscomvpn-routing rulesets and geo databases so Happ, Incy, and Clash/Mihomo subscriptions work reliably even when GitHub is unreachable.",
+        "syncNow": "Sync Rules Now",
+        "syncSuccess": "Routing cache synchronized",
+        "saved": "Routing settings saved",
+        "enabled": "Enable RoscomVPN integration",
+        "enabledDesc": "Overlay smart RU/AI routing rules and profiles on generated subscriptions",
+        "useLocalMirror": "Serve geo & rule files from local panel mirror",
+        "useLocalMirrorDesc": "Rewrites GeoIP, GeoSite, and .mrs URLs to this server HTTPS subscription endpoint",
+        "clashSmartMode": "Smart Mihomo proxy groups & rules",
+        "clashSmartModeDesc": "Enables Auto (url-test), Fallback, AI route group, and Fake-IP DNS in Clash/Mihomo output",
+        "profileSelect": "Routing profile mode",
+        "profileSelectDesc": "Choose upstream profile preset (Default, Whitelist, JsonSub, or Off)",
+        "copyDeeplink": "Copy Routing Deeplink"
+      }
     },
     "xray": {
       "importRules": "Importar regras",
@@ -2381,7 +2422,16 @@
       "defaultOutboundDesc": "Tráfego sem regra de roteamento usa esta saída (a primeira da lista).",
       "routingScript": "Script de roteamento",
       "routingScriptDesc": "Caminho para um arquivo .lua que define HandleRoute, absoluto ou relativo à pasta bin do Xray. O script passa a escolher cada rota e o Xray ignora todas as regras de roteamento, inclusive a regra api do painel: envie o inbound api para o outbound api ou as estatísticas de tráfego e as alterações de clientes ao vivo param. O Xray não inicia se o arquivo estiver ausente ou for inválido.",
-      "routingScriptActive": "Há um script de roteamento definido em {section}, então o Xray ignora estas regras."
+      "routingScriptActive": "Há um script de roteamento definido em {section}, então o Xray ignora estas regras.",
+      "warpPresets": {
+        "title": "WARP MASQUE Routing Presets",
+        "applyAllBase": "Apply AI + Streaming + Anti-bot",
+        "clearAll": "Clear Managed Presets",
+        "missingOutbound": "Outbound tag 'warp-masque' not found in Xray config",
+        "activeTag": "Active",
+        "applied": "WARP MASQUE preset applied",
+        "removed": "WARP MASQUE preset removed"
+      }
     },
     "hosts": {
       "addHost": "Adicionar Host",

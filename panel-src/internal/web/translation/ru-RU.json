@@ -1056,7 +1056,9 @@
       "bulkAdTagHint": "Введите 32-значный hex-тег для установки или 'none' для очистки спонсорского канала на MTProto.",
       "renewIntervalDesc": "После истечения срока добавляет указанное число 24-часовых дней к предыдущему сроку и сбрасывает трафик клиента. Оставьте независимый сброс трафика выключенным, если дополнительный сброс не нужен.",
       "renewWeeklyDesc": "Календарное продление выполняется в полночь по часовому поясу панели и также сбрасывает трафик клиента. Оставьте независимый сброс трафика выключенным, если дополнительный сброс не нужен.",
-      "openvpnConfig": "OpenVPN (.ovpn)"
+      "openvpnConfig": "OpenVPN (.ovpn)",
+      "mikrotikSplit": "MikroTik .rsc (Split)",
+      "mikrotikFull": "MikroTik .rsc (Full)"
     },
     "groups": {
       "name": "Имя",
@@ -1849,7 +1851,46 @@
       "subHostSortMode": "Порядок узлов подписки",
       "subHostSortInbound": "Порядок входящих подключений (по умолчанию)",
       "subHostSortHosts": "Порядок хостов",
-      "subHostSortModeDesc": "Используется порядок со страницы хостов для всех входящих подключений. Настройка задаёт порядок выдачи сервером; клиентские приложения могут сортировать узлы самостоятельно."
+      "subHostSortModeDesc": "Используется порядок со страницы хостов для всех входящих подключений. Настройка задаёт порядок выдачи сервером; клиентские приложения могут сортировать узлы самостоятельно.",
+      "subAggregatorTabTitle": "Агрегатор VPS",
+      "subAggregatorCardTitle": "Агрегатор подписок нескольких VPS",
+      "subAggregatorSubtitle": "Собирает и объединяет узлы из доверенных внешних HTTPS-подписок в форматы Happ, Incy, Clash / Mihomo и raw с SSRF-защитой и отказоустойчивым кешем.",
+      "subAggregatorAddTitle": "Добавить внешний источник подписки",
+      "subAggregatorNameLabel": "Название",
+      "subAggregatorNamePlaceholder": "напр. NL Резерв",
+      "subAggregatorCountryLabel": "Страна",
+      "subAggregatorCountryPlaceholder": "NL, FI...",
+      "subAggregatorTimeoutLabel": "Таймаут (с)",
+      "subAggregatorCacheTtlLabel": "Кеш TTL (с)",
+      "subAggregatorPriorityLabel": "Приоритет",
+      "subAggregatorUrlLabel": "HTTPS URL",
+      "subAggregatorUrlPlaceholder": "https://example.com/sub",
+      "subAggregatorAddBtn": "Добавить",
+      "subAggregatorTestBtn": "Проверить",
+      "subAggregatorRefreshBtn": "Обновить",
+      "subAggregatorEmpty": "Внешние источники подписок не настроены.",
+      "subAggregatorStatusOk": "OK ({{count}} узлов)",
+      "subAggregatorStatusErr": "Ошибка: {{error}}",
+      "subAggregatorAddSuccess": "Внешний источник подписки добавлен",
+      "subAggregatorTestSuccess": "Загружено {{count}} узлов ({{format}})",
+      "subAggregatorDeleteSuccess": "Внешний источник подписки удалён",
+      "subAggregatorSaveSuccess": "Внешний источник подписки обновлён",
+      "roscomvpn": {
+        "title": "Умный кеш маршрутизации (RoscomVPN)",
+        "desc": "Локально кеширует правила hydraponique/roscomvpn-routing и geo-базы, чтобы подписки Happ, Incy и Clash/Mihomo работали даже при недоступности GitHub.",
+        "syncNow": "Синхронизировать сейчас",
+        "syncSuccess": "Кеш маршрутизации синхронизирован",
+        "saved": "Настройки маршрутизации сохранены",
+        "enabled": "Включить интеграцию RoscomVPN",
+        "enabledDesc": "Применять умные правила маршрутизации RU/AI к выдаваемым подпискам",
+        "useLocalMirror": "Раздавать geo-базы и правила с локального зеркала панели",
+        "useLocalMirrorDesc": "Подменяет ссылки GeoIP, GeoSite и .mrs на локальный HTTPS-эндпоинт подписок сервера",
+        "clashSmartMode": "Умные группы и правила Mihomo",
+        "clashSmartModeDesc": "Включает группы Auto (url-test), Fallback, AI и Fake-IP DNS в конфиге Clash/Mihomo",
+        "profileSelect": "Профиль маршрутизации",
+        "profileSelectDesc": "Выберите пресет правил (Default, Whitelist, JsonSub или Выкл)",
+        "copyDeeplink": "Копировать deeplink маршрутизации"
+      }
     },
     "xray": {
       "importRules": "Импорт правил",
@@ -2381,7 +2422,16 @@
       "defaultOutboundDesc": "Трафик без совпадения с правилами маршрутизации идёт через этот исходящий (первый в списке).",
       "routingScript": "Скрипт маршрутизации",
       "routingScriptDesc": "Путь к файлу .lua с функцией HandleRoute — абсолютный или относительно папки bin Xray. Скрипт выбирает каждый маршрут, а Xray игнорирует все правила маршрутизации, включая правило api панели: направляйте входящий api на исходящий api, иначе остановятся статистика трафика и применение изменений клиентов на лету. Xray не запустится, если файл отсутствует или содержит ошибки.",
-      "routingScriptActive": "В разделе «{section}» задан скрипт маршрутизации, поэтому Xray игнорирует эти правила."
+      "routingScriptActive": "В разделе «{section}» задан скрипт маршрутизации, поэтому Xray игнорирует эти правила.",
+      "warpPresets": {
+        "title": "Пресеты маршрутизации WARP MASQUE",
+        "applyAllBase": "Применить AI + Стриминг + Антибот",
+        "clearAll": "Очистить управляемые пресеты",
+        "missingOutbound": "Исходящий тег 'warp-masque' не найден в конфигурации Xray",
+        "activeTag": "Активен",
+        "applied": "Пресет WARP MASQUE применён",
+        "removed": "Пресет WARP MASQUE удалён"
+      }
     },
     "hosts": {
       "addHost": "Добавить хост",

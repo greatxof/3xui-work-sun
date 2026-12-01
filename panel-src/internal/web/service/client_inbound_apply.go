@@ -694,6 +694,10 @@ func (s *ClientService) AddInboundClient(inboundSvc *InboundService, data *model
 				if oldInbound.Protocol == "shadowsocks" {
 					cipher, _ = oldSettings["method"].(string)
 				}
+				addKeepAlive := keepAliveStr(client.KeepAliveSeconds())
+				if oldInbound.Protocol == model.WireGuard {
+					addKeepAlive = "0"
+				}
 				err1 := rt.AddUser(context.Background(), oldInbound, map[string]any{
 					"email":        client.Email,
 					"id":           client.ID,
@@ -705,7 +709,7 @@ func (s *ClientService) AddInboundClient(inboundSvc *InboundService, data *model
 					"publicKey":    client.PublicKey,
 					"allowedIPs":   client.AllowedIPs,
 					"preSharedKey": client.PreSharedKey,
-					"keepAlive":    keepAliveStr(client.KeepAliveSeconds()),
+					"keepAlive":    addKeepAlive,
 					"reverse":      client.Reverse,
 				})
 				if err1 == nil {
@@ -1164,6 +1168,10 @@ func (s *ClientService) UpdateInboundClient(inboundSvc *InboundService, data *mo
 					if oldInbound.Protocol == "shadowsocks" {
 						cipher, _ = oldSettings["method"].(string)
 					}
+					editKeepAlive := keepAliveStr(clients[0].KeepAliveSeconds())
+					if oldInbound.Protocol == model.WireGuard {
+						editKeepAlive = "0"
+					}
 					err1 := rt.AddUser(context.Background(), oldInbound, map[string]any{
 						"email":        clients[0].Email,
 						"id":           clients[0].ID,
@@ -1175,7 +1183,7 @@ func (s *ClientService) UpdateInboundClient(inboundSvc *InboundService, data *mo
 						"publicKey":    clients[0].PublicKey,
 						"allowedIPs":   clients[0].AllowedIPs,
 						"preSharedKey": clients[0].PreSharedKey,
-						"keepAlive":    keepAliveStr(clients[0].KeepAliveSeconds()),
+						"keepAlive":    editKeepAlive,
 						"reverse":      clients[0].Reverse,
 					})
 					if err1 == nil {

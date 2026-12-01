@@ -22,6 +22,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
+	"github.com/mhsanaei/3x-ui/v3/internal/openvpn"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
 )
 
@@ -488,6 +489,10 @@ func dedupeEmails(emails []string) []string {
 // subs handles HTTP requests for subscription links, returning either HTML page or base64-encoded subscription data.
 func (a *SUBController) subs(c *gin.Context) {
 	userAgent := c.GetHeader("User-Agent")
+	clientHint := strings.ToLower(strings.TrimSpace(c.Query("client")))
+	explicitClient := clientHint == "happ" || clientHint == "incy"
+	isHapp := clientHint == "happ" || IsHappClient(userAgent)
+	isIncy := clientHint == "incy" || IsIncyClient(userAgent)
 	if a.maybeServeSubInfo(c) {
 		logSubscriptionRoute(userAgent, "info")
 		return
@@ -499,12 +504,12 @@ func (a *SUBController) subs(c *gin.Context) {
 	if !a.enforceHwid(c) {
 		return
 	}
-	if shouldAutoServeClash(a.subClashAutoDetect, a.clashEnabled, false, userAgent, a.clashUserAgent) && a.serveClashBody(c, false, false) {
+	if !explicitClient && shouldAutoServeClash(a.subClashAutoDetect, a.clashEnabled, false, userAgent, a.clashUserAgent) && a.serveClashBody(c, false, false) {
 		a.recordSubscriptionFetch(c)
 		logSubscriptionRoute(userAgent, "clash")
 		return
 	}
-	if shouldAutoServeJson(a.jsonAutoDetect, a.jsonEnabled, false, userAgent, a.jsonUserAgent) && a.serveJsonBody(c, true, "application/json; charset=utf-8", false) {
+	if !explicitClient && shouldAutoServeJson(a.jsonAutoDetect, a.jsonEnabled, false, userAgent, a.jsonUserAgent) && a.serveJsonBody(c, true, "application/json; charset=utf-8", false) {
 		a.recordSubscriptionFetch(c)
 		logSubscriptionRoute(userAgent, "json")
 		return
@@ -518,6 +523,9 @@ func (a *SUBController) subs(c *gin.Context) {
 	if err != nil || subs == nil {
 		writeSubError(c, err)
 	} else {
+		if isHapp || isIncy {
+			subs = sortSubLinksByPriority(subs)
+		}
 		var result strings.Builder
 		for _, sub := range subs {
 			result.WriteString(sub)
@@ -527,17 +535,37 @@ func (a *SUBController) subs(c *gin.Context) {
 		// Add headers
 		header := subReq.subscriptionUserinfo(traffic)
 		metadata := a.metadataForSubRequest(func() *SubService { return subReq }, subId, builtinProfileURL(c, scheme, hostWithPort))
-		a.ApplyCommonHeaders(c, header, a.updateInterval, metadata.Title, metadata.SupportURL, metadata.ProfileURL, metadata.Announce, a.subEnableRouting, a.subRoutingRules, a.subHideSettings)
+		mirrorBaseURL := buildRoscomvpnMirrorBaseURL(scheme, hostWithPort, a.subPath)
+		rosCfg := DefaultRoscomVPNManager.LoadConfig()
+		effectiveEnableRouting := a.subEnableRouting
+		effectiveRoutingRules := a.subRoutingRules
+		if isHapp && !isIncy && strings.TrimSpace(effectiveRoutingRules) == "" && strings.TrimSpace(a.subJsonRoutingRules) == "" && rosCfg.Enabled && rosCfg.HappProfile != "off" {
+			if link, _ := DefaultRoscomVPNManager.BuildRoutingDeeplink("happ", rosCfg.HappProfile, mirrorBaseURL, rosCfg.UseLocalMirror); link != "" {
+				effectiveEnableRouting = true
+				effectiveRoutingRules = link
+				c.Writer.Header().Set("X-Roscomvpn-Profile", "happ-"+rosCfg.HappProfile)
+			}
+		}
+		a.ApplyCommonHeaders(c, header, a.updateInterval, metadata.Title, metadata.SupportURL, metadata.ProfileURL, metadata.Announce, effectiveEnableRouting, effectiveRoutingRules, a.subHideSettings)
 
 		// Incy's profile rides the raw body; other clients must not see that line (#6062).
-		if IsIncyClient(userAgent) && a.subIncyEnableRouting && a.subIncyRoutingRules != "" {
-			incyRules, _, err := resolveIncyRoutingSource(a.subIncyRoutingRules)
-			if err == nil && strings.TrimSpace(incyRules) != "" {
-				result.WriteString(incyRules)
-				result.WriteString("\n")
-				// INCY ranks a Routing header above a body line, so the shared
-				// profile must not override INCY's own one here.
-				c.Writer.Header().Del("Routing")
+		if isIncy {
+			if a.subIncyEnableRouting && a.subIncyRoutingRules != "" {
+				incyRules, _, err := resolveIncyRoutingSource(a.subIncyRoutingRules)
+				if err == nil && strings.TrimSpace(incyRules) != "" {
+					result.WriteString(incyRules)
+					result.WriteString("\n")
+					// INCY ranks a Routing header above a body line, so the shared
+					// profile must not override INCY's own one here.
+					c.Writer.Header().Del("Routing")
+				}
+			} else if rosCfg.Enabled && rosCfg.IncyProfile != "off" && (clientHint == "incy" || strings.TrimSpace(a.subJsonRoutingRules) == "") {
+				if incyLink, _ := DefaultRoscomVPNManager.BuildRoutingDeeplink("incy", rosCfg.IncyProfile, mirrorBaseURL, rosCfg.UseLocalMirror); incyLink != "" {
+					result.WriteString(incyLink)
+					result.WriteString("\n")
+					c.Writer.Header().Del("Routing")
+					c.Writer.Header().Set("X-Roscomvpn-Profile", "incy-"+rosCfg.IncyProfile)
+				}
 			}
 		}
 
@@ -766,11 +794,56 @@ func (a *SUBController) subAction(c *gin.Context) {
 		a.serveOpenVPNProfile(c)
 		return
 	}
+	if c.Param("subid") == "roscomvpn" {
+		a.serveRoscomvpnMirror(c)
+		return
+	}
 	if c.Param("action") == "hwid-status" {
 		a.hwidStatus(c)
 		return
 	}
 	c.Status(http.StatusNotFound)
+}
+
+func buildRoscomvpnMirrorBaseURL(scheme, hostWithPort, subPath string) string {
+	if strings.TrimSpace(hostWithPort) == "" {
+		return ""
+	}
+	if strings.TrimSpace(scheme) == "" {
+		scheme = "https"
+	}
+	path := strings.TrimSpace(subPath)
+	if path == "" {
+		path = "/sub/"
+	}
+	if !strings.HasPrefix(path, "/") {
+		path = "/" + path
+	}
+	if !strings.HasSuffix(path, "/") {
+		path += "/"
+	}
+	return fmt.Sprintf("%s://%s%sroscomvpn/", scheme, hostWithPort, path)
+}
+
+func (a *SUBController) serveRoscomvpnMirror(c *gin.Context) {
+	filename := strings.TrimSpace(c.Param("action"))
+	data, contentType, etag, ok := DefaultRoscomVPNManager.ServeMirrorFile(filename)
+	if !ok {
+		c.Status(http.StatusNotFound)
+		return
+	}
+	c.Header("Cache-Control", "public, max-age=3600")
+	c.Header("Pragma", "")
+	c.Header("Expires", "")
+	c.Header("X-Content-Type-Options", "nosniff")
+	if etag != "" {
+		c.Header("ETag", etag)
+	}
+	if c.Request.Method == http.MethodHead {
+		c.Data(http.StatusOK, contentType, nil)
+		return
+	}
+	c.Data(http.StatusOK, contentType, data)
 }
 
 func (a *SUBController) serveOpenVPNProfile(c *gin.Context) {
@@ -782,7 +855,8 @@ func (a *SUBController) serveOpenVPNProfile(c *gin.Context) {
 	}
 	_, host, _, _ := a.subService.ResolveRequest(c)
 	subReq := a.subService.ForRequest(host)
-	email, profile, status, err := subReq.ResolveOpenVPNProfile(token, host)
+	opts := parseOpenVPNProfileOptions(c.Query("mode"), c.Query("routes"))
+	email, profile, status, err := subReq.ResolveOpenVPNProfileWithOptions(token, host, opts)
 	if err != nil {
 		c.Status(status)
 		return
@@ -795,6 +869,20 @@ func (a *SUBController) serveOpenVPNProfile(c *gin.Context) {
 		return
 	}
 	c.String(http.StatusOK, profile)
+}
+
+func parseOpenVPNProfileOptions(mode, rawRoutes string) openvpn.ClientProfileOptions {
+	opts := openvpn.ClientProfileOptions{
+		SplitRoute: strings.EqualFold(strings.TrimSpace(mode), "split"),
+	}
+	if strings.TrimSpace(rawRoutes) != "" {
+		for item := range strings.SplitSeq(rawRoutes, ",") {
+			if trimmed := strings.TrimSpace(item); trimmed != "" {
+				opts.Routes = append(opts.Routes, trimmed)
+			}
+		}
+	}
+	return opts
 }
 
 func asciiSafeFilename(raw string) string {
@@ -978,7 +1066,8 @@ func (a *SUBController) serveClashBody(c *gin.Context, rawDownload bool, legacy 
 	if legacy {
 		clashSub, header, err = a.subClashService.GetClashLegacy(subId, host)
 	} else {
-		clashSub, header, err = a.subClashService.GetClash(subId, host)
+		mirrorBaseURL := buildRoscomvpnMirrorBaseURL(scheme, hostWithPort, a.subPath)
+		clashSub, header, err = a.subClashService.GetClashWithOptions(subId, host, c.Query("mode"), mirrorBaseURL)
 	}
 	if err != nil {
 		if errors.Is(err, errNoLegacyClashProxies) {

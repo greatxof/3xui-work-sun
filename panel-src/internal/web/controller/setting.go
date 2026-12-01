@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
+	"github.com/mhsanaei/3x-ui/v3/internal/sub"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/crypto"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/entity"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/middleware"
@@ -82,6 +83,17 @@ func (a *SettingController) initRouter(g *gin.RouterGroup) {
 	g.POST("/testTgBot", a.testTgBot)
 	g.POST("/tgBotCapabilities", a.tgBotCapabilities)
 	g.POST("/testDiscord", a.testDiscord)
+
+	g.GET("/roscomvpn/status", a.getRoscomvpnStatus)
+	g.POST("/roscomvpn/sync", a.syncRoscomvpn)
+	g.POST("/roscomvpn/config", a.updateRoscomvpnConfig)
+
+	g.GET("/sub-sources", a.listSubSources)
+	g.POST("/sub-sources", a.addSubSource)
+	g.POST("/sub-sources/:id", a.updateSubSource)
+	g.POST("/sub-sources/:id/test", a.testSubSource)
+	g.DELETE("/sub-sources/:id", a.deleteSubSource)
+	g.POST("/sub-sources/:id/del", a.deleteSubSource)
 }
 
 func (a *SettingController) validateRegex(c *gin.Context) {
@@ -428,4 +440,123 @@ func (a *SettingController) testDiscord(c *gin.Context) {
 		return
 	}
 	jsonMsg(c, I18nWeb(c, "pages.settings.discordTestSuccess"), nil)
+}
+
+func (a *SettingController) roscomvpnStatusPayload(c *gin.Context) gin.H {
+	cfg := sub.DefaultRoscomVPNManager.LoadConfig()
+	meta := sub.DefaultRoscomVPNManager.LoadSyncMeta()
+
+	subURI, _ := a.settingService.GetSubURI()
+	subPath, _ := a.settingService.GetSubPath()
+	if strings.TrimSpace(subPath) == "" {
+		subPath = "/sub/"
+	}
+	if !strings.HasPrefix(subPath, "/") {
+		subPath = "/" + subPath
+	}
+	if !strings.HasSuffix(subPath, "/") {
+		subPath += "/"
+	}
+	mirrorBase := ""
+	if strings.TrimSpace(subURI) != "" {
+		trimmed := strings.TrimRight(strings.TrimSpace(subURI), "/")
+		if strings.HasSuffix(trimmed, strings.TrimSuffix(subPath, "/")) {
+			mirrorBase = trimmed + "/roscomvpn/"
+		} else {
+			mirrorBase = trimmed + "/roscomvpn/"
+		}
+	} else if c != nil && c.Request != nil && c.Request.Host != "" {
+		scheme := "https"
+		if c.Request.TLS == nil && strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "http") {
+			scheme = "http"
+		}
+		mirrorBase = scheme + "://" + c.Request.Host + subPath + "roscomvpn/"
+	}
+	happLink, _ := sub.DefaultRoscomVPNManager.BuildRoutingDeeplink("happ", cfg.HappProfile, mirrorBase, cfg.UseLocalMirror)
+	incyLink, _ := sub.DefaultRoscomVPNManager.BuildRoutingDeeplink("incy", cfg.IncyProfile, mirrorBase, cfg.UseLocalMirror)
+	return gin.H{
+		"config":        cfg,
+		"meta":          meta,
+		"cachedGeo":     sub.DefaultRoscomVPNManager.HasCachedGeoFiles(),
+		"cachedMihomo":  sub.DefaultRoscomVPNManager.HasCachedMihomoRuleSets(),
+		"mirrorBaseUrl": mirrorBase,
+		"happDeeplink":  happLink,
+		"incyDeeplink":  incyLink,
+	}
+}
+
+func (a *SettingController) getRoscomvpnStatus(c *gin.Context) {
+	jsonObj(c, a.roscomvpnStatusPayload(c), nil)
+}
+
+func (a *SettingController) syncRoscomvpn(c *gin.Context) {
+	_, err := sub.DefaultRoscomVPNManager.SyncNow(c.Request.Context())
+	payload := a.roscomvpnStatusPayload(c)
+	if err != nil {
+		jsonObj(c, payload, err)
+		return
+	}
+	jsonObj(c, payload, nil)
+}
+
+func (a *SettingController) updateRoscomvpnConfig(c *gin.Context) {
+	var cfg sub.RoscomVPNConfig
+	if err := c.ShouldBindJSON(&cfg); err != nil {
+		jsonMsg(c, I18nWeb(c, "pages.settings.toasts.modifySettings"), err)
+		return
+	}
+	if _, err := sub.DefaultRoscomVPNManager.SaveConfig(cfg); err != nil {
+		jsonMsg(c, I18nWeb(c, "pages.settings.toasts.modifySettings"), err)
+		return
+	}
+	jsonObj(c, a.roscomvpnStatusPayload(c), nil)
+}
+
+func (a *SettingController) listSubSources(c *gin.Context) {
+	jsonObj(c, gin.H{"sources": sub.DefaultSubAggregator.ListSources()}, nil)
+}
+
+func (a *SettingController) addSubSource(c *gin.Context) {
+	var src sub.SubscriptionSource
+	if err := c.ShouldBindJSON(&src); err != nil {
+		jsonMsg(c, I18nWeb(c, "pages.settings.toasts.modifySettings"), err)
+		return
+	}
+	created, err := sub.DefaultSubAggregator.AddSource(c.Request.Context(), src)
+	if err != nil {
+		jsonMsg(c, err.Error(), err)
+		return
+	}
+	jsonObj(c, gin.H{"source": created, "sources": sub.DefaultSubAggregator.ListSources()}, nil)
+}
+
+func (a *SettingController) updateSubSource(c *gin.Context) {
+	var src sub.SubscriptionSource
+	if err := c.ShouldBindJSON(&src); err != nil {
+		jsonMsg(c, I18nWeb(c, "pages.settings.toasts.modifySettings"), err)
+		return
+	}
+	updated, err := sub.DefaultSubAggregator.UpdateSource(c.Request.Context(), c.Param("id"), src)
+	if err != nil {
+		jsonMsg(c, err.Error(), err)
+		return
+	}
+	jsonObj(c, gin.H{"source": updated, "sources": sub.DefaultSubAggregator.ListSources()}, nil)
+}
+
+func (a *SettingController) testSubSource(c *gin.Context) {
+	res := sub.DefaultSubAggregator.TestSource(c.Request.Context(), c.Param("id"))
+	if !res.OK {
+		jsonObj(c, res, errors.New(res.Error))
+		return
+	}
+	jsonObj(c, res, nil)
+}
+
+func (a *SettingController) deleteSubSource(c *gin.Context) {
+	if err := sub.DefaultSubAggregator.DeleteSource(c.Param("id")); err != nil {
+		jsonMsg(c, err.Error(), err)
+		return
+	}
+	jsonObj(c, gin.H{"sources": sub.DefaultSubAggregator.ListSources()}, nil)
 }

@@ -806,15 +806,36 @@ export default function ClientInfoModal({
                     wgConfigs.length,
                     endpoint,
                   );
+                  const downloadMikroTik = (mode: 'split' | 'full') => {
+                    const url = `/panel/api/inbounds/${inbound.id}/mikrotik/${encodeURIComponent(client.email)}?mode=${mode}`;
+                    window.open(url, '_blank', 'noopener,noreferrer');
+                  };
                   return (
-                    <ConfigBlock
-                      key={`wg-${inbound.id}-${endpoint}`}
-                      label={meta.label || t('pages.clients.config')}
-                      text={text}
-                      fileName={meta.fileName}
-                      qrRemark={meta.qrRemark}
-                      tagColor="cyan"
-                    />
+                    <div key={`wg-${inbound.id}-${endpoint}`}>
+                      <ConfigBlock
+                        label={meta.label || t('pages.clients.config')}
+                        text={text}
+                        fileName={meta.fileName}
+                        qrRemark={meta.qrRemark}
+                        tagColor="cyan"
+                      />
+                      <div style={{ display: 'flex', gap: 8, marginTop: 4, marginBottom: 8, flexWrap: 'wrap' }}>
+                        <Button
+                          size="small"
+                          icon={<DownloadOutlined aria-hidden />}
+                          onClick={() => downloadMikroTik('split')}
+                        >
+                          {t('pages.clients.mikrotikSplit')}
+                        </Button>
+                        <Button
+                          size="small"
+                          icon={<DownloadOutlined aria-hidden />}
+                          onClick={() => downloadMikroTik('full')}
+                        >
+                          {t('pages.clients.mikrotikFull')}
+                        </Button>
+                      </div>
+                    </div>
                   );
                 })}
               </>

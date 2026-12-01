@@ -89,6 +89,34 @@ func getOptionalUserString(user map[string]any, key string) (string, error) {
 	return strValue, nil
 }
 
+func getOptionalWireGuardKeepAlive(user map[string]any) (string, error) {
+	value, ok := user["keepAlive"]
+	if !ok || value == nil {
+		return "", nil
+	}
+	switch v := value.(type) {
+	case string:
+		return v, nil
+	case int:
+		if v <= 0 {
+			return "", nil
+		}
+		return fmt.Sprintf("%d", v), nil
+	case int64:
+		if v <= 0 {
+			return "", nil
+		}
+		return fmt.Sprintf("%d", v), nil
+	case float64:
+		if v <= 0 {
+			return "", nil
+		}
+		return fmt.Sprintf("%d", int(v)), nil
+	default:
+		return "", fmt.Errorf("invalid type for user field %q: %T", "keepAlive", value)
+	}
+}
+
 // Init connects to the Xray API server and initializes handler and stats service clients.
 func (x *XrayAPI) Init(apiPort int) error {
 	if apiPort <= 0 || apiPort > math.MaxUint16 {
@@ -773,7 +801,7 @@ func buildUserAccount(protocolName string, user map[string]any) (*serial.TypedMe
 			return nil, common.NewError("wireguard: allowedIPs required")
 		}
 
-		keepAlive, err := getOptionalUserString(user, "keepAlive")
+		keepAlive, err := getOptionalWireGuardKeepAlive(user)
 		if err != nil {
 			return nil, err
 		}

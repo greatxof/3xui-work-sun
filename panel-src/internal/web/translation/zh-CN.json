@@ -1056,7 +1056,9 @@
       "bulkAdTagHint": "输入 32 位十六进制标签以设置，或输入 'none' 清除 MTProto 赞助频道。",
       "renewIntervalDesc": "到期后从上次截止时间增加指定天数（每天 24 小时），并重置客户端流量。若不需要额外重置，请关闭独立的流量重置。",
       "renewWeeklyDesc": "日历续期按面板时区的午夜执行，并重置客户端流量。若不需要额外重置，请关闭独立的流量重置。",
-      "openvpnConfig": "OpenVPN (.ovpn)"
+      "openvpnConfig": "OpenVPN (.ovpn)",
+      "mikrotikSplit": "MikroTik .rsc (Split)",
+      "mikrotikFull": "MikroTik .rsc (Full)"
     },
     "groups": {
       "name": "名称",
@@ -1849,7 +1851,46 @@
       "subHostSortMode": "订阅节点排序",
       "subHostSortInbound": "入站顺序（默认）",
       "subHostSortHosts": "主机顺序",
-      "subHostSortModeDesc": "跨入站使用主机页面中的排序。此设置决定服务器输出顺序；客户端应用仍可能自行排序。"
+      "subHostSortModeDesc": "跨入站使用主机页面中的排序。此设置决定服务器输出顺序；客户端应用仍可能自行排序。",
+      "subAggregatorTabTitle": "Multi-VPS",
+      "subAggregatorCardTitle": "Multi-VPS Subscription Aggregator",
+      "subAggregatorSubtitle": "Fetch and merge nodes from trusted external HTTPS subscriptions into Happ, Incy, Clash / Mihomo, and raw feeds with SSRF checks and stale-cache fallback.",
+      "subAggregatorAddTitle": "Add External Subscription Source",
+      "subAggregatorNameLabel": "Label",
+      "subAggregatorNamePlaceholder": "e.g. NL Backup",
+      "subAggregatorCountryLabel": "Country",
+      "subAggregatorCountryPlaceholder": "NL, FI...",
+      "subAggregatorTimeoutLabel": "Timeout (s)",
+      "subAggregatorCacheTtlLabel": "Cache TTL (s)",
+      "subAggregatorPriorityLabel": "Priority",
+      "subAggregatorUrlLabel": "HTTPS URL",
+      "subAggregatorUrlPlaceholder": "https://example.com/sub",
+      "subAggregatorAddBtn": "Add Source",
+      "subAggregatorTestBtn": "Test",
+      "subAggregatorRefreshBtn": "Refresh",
+      "subAggregatorEmpty": "No external subscription sources configured.",
+      "subAggregatorStatusOk": "OK ({{count}} nodes)",
+      "subAggregatorStatusErr": "Error: {{error}}",
+      "subAggregatorAddSuccess": "External subscription source added",
+      "subAggregatorTestSuccess": "Loaded {{count}} nodes ({{format}})",
+      "subAggregatorDeleteSuccess": "External subscription source deleted",
+      "subAggregatorSaveSuccess": "External subscription source updated",
+      "roscomvpn": {
+        "title": "Smart Routing Cache (RoscomVPN)",
+        "desc": "Locally mirrors hydraponique/roscomvpn-routing rulesets and geo databases so Happ, Incy, and Clash/Mihomo subscriptions work reliably even when GitHub is unreachable.",
+        "syncNow": "Sync Rules Now",
+        "syncSuccess": "Routing cache synchronized",
+        "saved": "Routing settings saved",
+        "enabled": "Enable RoscomVPN integration",
+        "enabledDesc": "Overlay smart RU/AI routing rules and profiles on generated subscriptions",
+        "useLocalMirror": "Serve geo & rule files from local panel mirror",
+        "useLocalMirrorDesc": "Rewrites GeoIP, GeoSite, and .mrs URLs to this server HTTPS subscription endpoint",
+        "clashSmartMode": "Smart Mihomo proxy groups & rules",
+        "clashSmartModeDesc": "Enables Auto (url-test), Fallback, AI route group, and Fake-IP DNS in Clash/Mihomo output",
+        "profileSelect": "Routing profile mode",
+        "profileSelectDesc": "Choose upstream profile preset (Default, Whitelist, JsonSub, or Off)",
+        "copyDeeplink": "Copy Routing Deeplink"
+      }
     },
     "xray": {
       "importRules": "导入规则",
@@ -2381,7 +2422,16 @@
       "defaultOutboundDesc": "未匹配任何路由规则的流量走此出站（列表中的第一个出站）。",
       "routingScript": "路由脚本",
       "routingScriptDesc": "定义了 HandleRoute 的 .lua 文件路径，可为绝对路径或相对于 Xray bin 目录的路径。设置后由脚本选择所有路由，Xray 会忽略全部路由规则，包括面板的 api 规则：请把 api 入站路由到 api 出站，否则流量统计和客户端变更的实时生效都会停止。文件不存在或无效时 Xray 无法启动。",
-      "routingScriptActive": "已在“{section}”中设置路由脚本，因此 Xray 会忽略这些规则。"
+      "routingScriptActive": "已在“{section}”中设置路由脚本，因此 Xray 会忽略这些规则。",
+      "warpPresets": {
+        "title": "WARP MASQUE Routing Presets",
+        "applyAllBase": "Apply AI + Streaming + Anti-bot",
+        "clearAll": "Clear Managed Presets",
+        "missingOutbound": "Outbound tag 'warp-masque' not found in Xray config",
+        "activeTag": "Active",
+        "applied": "WARP MASQUE preset applied",
+        "removed": "WARP MASQUE preset removed"
+      }
     },
     "hosts": {
       "addHost": "添加主机",

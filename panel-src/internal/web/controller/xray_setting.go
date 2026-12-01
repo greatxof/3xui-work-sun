@@ -63,6 +63,11 @@ func (a *XraySettingController) initRouter(g *gin.RouterGroup) {
 	g.GET("/geodata/entries", a.geodataEntries)
 	g.POST("/geodata/validate", a.geodataValidate)
 
+	// Curated warp-masque routing presets
+	g.GET("/warp-presets", a.getWarpPresets)
+	g.POST("/warp-presets/apply", a.applyWarpPreset)
+	g.POST("/warp-presets/remove", a.removeWarpPreset)
+
 	// Outbound subscription (remote outbound lists)
 	g.GET("/outbound-subs", a.listOutboundSubs)
 	g.POST("/outbound-subs", a.createOutboundSub)
@@ -654,4 +659,58 @@ func parseIntSafe(s string) (int, error) {
 	var v int
 	_, err := fmt.Sscanf(s, "%d", &v)
 	return v, err
+}
+
+func (a *XraySettingController) readWarpPresetName(c *gin.Context) string {
+	if preset := strings.TrimSpace(c.PostForm("preset")); preset != "" {
+		return preset
+	}
+	var payload struct {
+		Preset string `json:"preset"`
+	}
+	if err := c.ShouldBindJSON(&payload); err == nil {
+		return strings.TrimSpace(payload.Preset)
+	}
+	return ""
+}
+
+func (a *XraySettingController) getWarpPresets(c *gin.Context) {
+	snap, err := a.XraySettingService.GetWarpPresetsSnapshot()
+	if err != nil {
+		jsonMsg(c, I18nWeb(c, "pages.settings.toasts.getSettings"), err)
+		return
+	}
+	jsonObj(c, snap, nil)
+}
+
+func (a *XraySettingController) applyWarpPreset(c *gin.Context) {
+	preset := a.readWarpPresetName(c)
+	snap, err := a.XraySettingService.ApplyWarpPreset(preset, &a.XrayService)
+	if err != nil {
+		jsonMsg(c, I18nWeb(c, "pages.settings.toasts.modifySettings"), err)
+		return
+	}
+	if a.XrayService.IsXrayRunning() {
+		if err := a.XrayService.RestartXray(false); err != nil {
+			jsonMsg(c, I18nWeb(c, "pages.settings.toasts.modifySettings"), err)
+			return
+		}
+	}
+	jsonObj(c, snap, nil)
+}
+
+func (a *XraySettingController) removeWarpPreset(c *gin.Context) {
+	preset := a.readWarpPresetName(c)
+	snap, err := a.XraySettingService.RemoveWarpPreset(preset, &a.XrayService)
+	if err != nil {
+		jsonMsg(c, I18nWeb(c, "pages.settings.toasts.modifySettings"), err)
+		return
+	}
+	if a.XrayService.IsXrayRunning() {
+		if err := a.XrayService.RestartXray(false); err != nil {
+			jsonMsg(c, I18nWeb(c, "pages.settings.toasts.modifySettings"), err)
+			return
+		}
+	}
+	jsonObj(c, snap, nil)
 }

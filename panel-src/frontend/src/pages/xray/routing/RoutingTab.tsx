@@ -20,6 +20,7 @@ import RouteTester from './RouteTester';
 import RuleFormModal from './RuleFormModal';
 import type { RoutingRule } from './RuleFormModal';
 import RuleCardList from './RuleCardList';
+import WarpPresetsCard from './WarpPresetsCard';
 import { useRoutingColumns } from './useRoutingColumns';
 import { arrJoin, originalRuleIndex } from './helpers';
 import type { RuleRow } from './types';
@@ -35,6 +36,7 @@ interface RoutingTabProps {
   clientReverseTags: string[];
   subscriptionOutboundTags?: string[];
   isMobile: boolean;
+  onRefreshXrayData?: () => Promise<void> | void;
 }
 
 export default function RoutingTab({
@@ -44,6 +46,7 @@ export default function RoutingTab({
   clientReverseTags,
   subscriptionOutboundTags,
   isMobile,
+  onRefreshXrayData,
 }: RoutingTabProps) {
   const { t } = useTranslation();
   const [messageApi, messageContextHolder] = message.useMessage();
@@ -343,6 +346,7 @@ export default function RoutingTab({
             ),
             children: (
               <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+                <WarpPresetsCard onApplied={onRefreshXrayData} />
                 <Space wrap>
                   <Button type="primary" icon={<PlusOutlined aria-hidden />} onClick={openAdd}>
                     {t('pages.xray.Routings')}

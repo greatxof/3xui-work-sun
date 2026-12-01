@@ -2,6 +2,7 @@ import { Alert, Button, Input, InputNumber, Select, Switch, Tabs } from 'antd';
 import {
   BranchesOutlined,
   CompassOutlined,
+  GlobalOutlined,
   IdcardOutlined,
   InfoCircleOutlined,
   NodeIndexOutlined,
@@ -20,6 +21,8 @@ import { catTabLabel } from './catTabLabel';
 import { sanitizePath, normalizePath } from './uriPath';
 import HappSettingsContent from './HappSettingsContent';
 import IncySettingsContent from './IncySettingsContent';
+import RoscomVpnSection from './RoscomVpnSection';
+import SubscriptionAggregatorTab from './SubscriptionAggregatorTab';
 import { remoteSourceBadge } from './subscriptionShared';
 
 interface SubscriptionGeneralTabProps {
@@ -450,6 +453,7 @@ export default function SubscriptionGeneralTab({
           label: catTabLabel(<NodeIndexOutlined aria-hidden />, 'Clash / Mihomo', isMobile),
           children: (
             <>
+              <RoscomVpnSection mode="clash" />
               <SettingListItem
                 paddings="small"
                 title={t('pages.settings.subClashEnableRouting')}
@@ -499,6 +503,15 @@ export default function SubscriptionGeneralTab({
               remoteSourceBadge={remoteSourceBadge}
             />
           ),
+        },
+        {
+          key: '8',
+          label: catTabLabel(
+            <GlobalOutlined aria-hidden />,
+            t('pages.settings.subAggregatorTabTitle'),
+            isMobile,
+          ),
+          children: <SubscriptionAggregatorTab />,
         },
       ]}
     />

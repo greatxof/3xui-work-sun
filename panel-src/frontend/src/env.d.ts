@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
-export interface OpenVPNProfileItem {
+interface OpenVPNProfileItem {
   inboundId: number;
   remark: string;
   email: string;

@@ -1,6 +1,7 @@
 package sub
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -579,6 +580,23 @@ func (s *SubService) getSubs(subId string) ([]string, []string, int64, xray.Clie
 				emails = append(emails, ext.Email)
 				seenEmails[ext.Email] = struct{}{}
 			}
+		}
+	}
+
+	if DefaultSubAggregator != nil && (len(inbounds) > 0 || len(externalLinks) > 0) {
+		seenAgg := map[string]int{}
+		for _, existing := range result {
+			if name := linkDisplayName(existing); name != "" {
+				seenAgg[name]++
+			}
+		}
+		for _, uri := range DefaultSubAggregator.CollectActiveURIs(context.Background()) {
+			baseName := linkDisplayName(uri)
+			unique := dedupAggregatedName(baseName, seenAgg)
+			if unique != "" && unique != baseName {
+				uri = applyRemarkToLink(uri, unique)
+			}
+			result = append(result, uri)
 		}
 	}
 

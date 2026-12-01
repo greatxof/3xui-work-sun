@@ -1,6 +1,8 @@
 package job
 
 import (
+	"context"
+
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
 	"github.com/mhsanaei/3x-ui/v3/internal/sub"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
@@ -33,4 +35,5 @@ func (j *RemoteRoutingJob) Run() {
 		return
 	}
 	sub.RefreshRemoteRoutingSources(happ, clash, jsonRouting)
+	sub.DefaultRoscomVPNManager.SyncIfDue(context.Background())
 }

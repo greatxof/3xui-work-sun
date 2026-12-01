@@ -389,6 +389,10 @@ func (s *InboundService) applyLocalOpenVPN(inboundID int, killedCNs ...string) {
 }
 
 func (s *InboundService) ExportOpenVPNProfile(inboundID int, email, requestHost string) (string, string, int, error) {
+	return s.ExportOpenVPNProfileWithOptions(inboundID, email, requestHost, openvpn.ClientProfileOptions{})
+}
+
+func (s *InboundService) ExportOpenVPNProfileWithOptions(inboundID int, email, requestHost string, opts openvpn.ClientProfileOptions) (string, string, int, error) {
 	inbound, err := s.GetInbound(inboundID)
 	if err != nil || inbound == nil {
 		return "", "", http.StatusNotFound, fmt.Errorf("inbound not found")
@@ -421,9 +425,9 @@ func (s *InboundService) ExportOpenVPNProfile(inboundID int, email, requestHost 
 			return "", "", http.StatusForbidden, fmt.Errorf("client is disabled or expired")
 		}
 		host := resolveOpenVPNRemoteHost(inbound, requestHost)
-		profile, err := openvpn.RenderClientProfile(inst, client, host)
+		profile, err := openvpn.RenderClientProfileWithOptions(inst, client, host, opts)
 		if err != nil {
-			return "", "", http.StatusInternalServerError, err
+			return "", "", http.StatusBadRequest, err
 		}
 		return client.Email, profile, http.StatusOK, nil
 	}

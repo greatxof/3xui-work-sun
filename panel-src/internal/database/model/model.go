@@ -485,7 +485,10 @@ func MasqueClientsToCore(settings string) (string, bool) {
 // full-config path (XrayService.GetXrayConfig) and the live AddInbound path
 // (WireguardClientsToPeers), so both emit identical peers. The client's
 // privateKey is intentionally omitted — it is the client's secret, not part of
-// the server-side peer.
+// the server-side peer. Server inbound peers have no static endpoint, so
+// server-side keepAlive is forced to 0 to prevent Xray from spamming
+// "Failed to send handshake initiation: no known endpoint for peer" while
+// keeping the client's keepAlive value intact for exported .conf/.rsc profiles.
 func WireguardPeerFromClient(c Client) map[string]any {
 	peer := map[string]any{"email": c.Email, "level": 0}
 	if c.PublicKey != "" {
@@ -497,9 +500,7 @@ func WireguardPeerFromClient(c Client) map[string]any {
 	if c.PreSharedKey != "" {
 		peer["preSharedKey"] = c.PreSharedKey
 	}
-	if ka := c.KeepAliveSeconds(); ka > 0 {
-		peer["keepAlive"] = ka
-	}
+	peer["keepAlive"] = 0
 	return peer
 }
 

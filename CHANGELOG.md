@@ -2,6 +2,14 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [v1.4.0] — 2026-12-01
+
+### Added / Changed
+- **Исправление `keepAlive` для WireGuard на сервере и пресеты маршрутизации `warp-masque`:** серверный конфиг Xray теперь выставляет `keepAlive: 0` для пиров `WireGuard` (устраняет лог-спам `no known endpoint for peer` при сохранении клиентского `PersistentKeepalive = 25`); добавлен единый реестр управляемых пресетов `warp-masque` (`ai` без общего `google.com`, `streaming`, `antibot`, опциональный `youtube-antibot`) с жёстким порядком правил (`api > blocked > warp-masque > user > direct`) и fail-closed проверкой `xray run -test` в API/UI панели и CLI `3xui-work-sun routing warp-preset`.
+- **Умные подписки `Clash / Mihomo`, `Happ` и `Incy` на базе `hydraponique/roscomvpn-routing`:** реализована SSRF-безопасная серверная синхронизация правил и гео-баз (`geoip.dat`, `geosite.dat`, `.mrs` архивы, профили `HAPP`/`INCY`) с локальным HTTPS-зеркалом на эндпоинте подписок (`<subPath>roscomvpn/:file`), graceful offline fallback, приоритетной сортировкой узлов (`h2Flow` → `REALITY Vision` → `Hysteria2` → остальные) и управлением через UI панели и CLI `3xui-work-sun routing roscomvpn`.
+- **Раздельная маршрутизация `OpenVPN (Error-Free)` и экспорт для `MikroTik RouterOS 7 (.rsc)`:** добавлен опциональный split-route режим (`.ovpn?mode=split`) с привязкой к DNS/подсетям через `route-nopull`, а также генератор скриптов `MikroTik RouterOS 7` (`split` и `full`) со строгим экранированием инъекций в API/UI клиента (`panel/api/inbounds/:id/mikrotik/:email`) и CLI `3xui-work-sun router export`.
+- **Агрегатор подписок нескольких VPS (`Multi-VPS Aggregator`):** добавлено SSRF-защищённое объединение удалённых HTTPS-подписок (URI-списки, base64 и Clash YAML) с TTL-кешированием, singleflight, graceful HTTP 200 fallback, нормализацией флагов стран и дедупликацией имён узлов в API (`/panel/api/setting/sub-sources`), UI панели и CLI `3xui-work-sun sub-agg`.
+
 ## [v1.3.1] — 2026-12-01
 
 ### Added / Changed
