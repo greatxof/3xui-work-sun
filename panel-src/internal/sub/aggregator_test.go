@@ -2,7 +2,6 @@ package sub
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/base64"
 	"fmt"
 	"net/http"
@@ -72,7 +71,6 @@ func TestSubAggregatorFetchCacheFallbackAndFormats(t *testing.T) {
 	agg.urlValidator = func(context.Context, string) error { return nil }
 	agg.clientFactory = func(timeout time.Duration) *http.Client {
 		tr := srv.Client().Transport.(*http.Transport).Clone()
-		tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
 		return &http.Client{Timeout: timeout, Transport: tr}
 	}
 
@@ -180,7 +178,6 @@ func TestSubAggregatorDeduplicationAndSizeCap(t *testing.T) {
 	agg.urlValidator = func(context.Context, string) error { return nil }
 	agg.clientFactory = func(timeout time.Duration) *http.Client {
 		tr := bigSrv.Client().Transport.(*http.Transport).Clone()
-		tr.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
 		return &http.Client{Timeout: timeout, Transport: tr}
 	}
 	src, err := agg.AddSource(context.Background(), SubscriptionSource{

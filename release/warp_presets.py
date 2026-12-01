@@ -244,20 +244,16 @@ def remove_presets_from_config(cfg: dict, preset_name: str) -> dict:
 
     next_cfg = copy.deepcopy(cfg)
     routing = next_cfg.get('routing')
-    if not isinstance(routing, dict):
-        return next_cfg
-    existing_rules = routing.get('rules')
-    if not isinstance(existing_rules, list):
-        return next_cfg
-
-    kept = []
-    for rule in existing_rules:
-        if isinstance(rule, dict):
-            pid = _managed_id(rule)
-            if pid and pid in remove_ids:
-                continue
-        kept.append(rule)
-    routing['rules'] = kept
+    existing_rules = routing.get('rules') if isinstance(routing, dict) else None
+    if isinstance(routing, dict) and isinstance(existing_rules, list):
+        kept = []
+        for rule in existing_rules:
+            if isinstance(rule, dict):
+                pid = _managed_id(rule)
+                if pid and pid in remove_ids:
+                    continue
+            kept.append(rule)
+        routing['rules'] = kept
     return next_cfg
 
 
@@ -340,6 +336,29 @@ def get_status(
     return status
 
 
+def _restart_panel_service(service: str) -> str:
+    key = str(service or '').strip()
+    if key in ('3xui-pro-fork.service', '3xui-pro-fork'):
+        subprocess.run(
+            ['systemctl', 'restart', '3xui-pro-fork.service'],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        return '3xui-pro-fork.service'
+    if key in ('x-ui.service', 'x-ui'):
+        subprocess.run(
+            ['systemctl', 'restart', 'x-ui.service'],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        return 'x-ui.service'
+    raise WarpPresetError(f'unsupported panel service unit: {key!r}')
+
+
 def mutate_preset(
     preset_name: str,
     *,
@@ -400,6 +419,5 @@ def mutate_preset(
     if live_candidate is not None:
         preflight._atomic_write_json_file(cfg_p, live_candidate, mode=0o600)
     if restart and service:
-        subprocess.run(['systemctl', 'restart', service], check=False, capture_output=True, text=True, timeout=20)
-        result['restartedService'] = service
+        result['restartedService'] = _restart_panel_service(service)
     return result

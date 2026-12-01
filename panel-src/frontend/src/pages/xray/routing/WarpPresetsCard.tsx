@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Button, Card, Space, Tag, Tooltip, message } from 'antd';
 import { CheckCircleOutlined, DeleteOutlined, ThunderboltOutlined } from '@ant-design/icons';
@@ -36,21 +36,21 @@ export default function WarpPresetsCard({ onApplied }: WarpPresetsCardProps) {
   const [loading, setLoading] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
-  const loadSnapshot = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = (await HttpUtil.get('/panel/api/xray/warp-presets')) as ApiMsg<WarpPresetsSnapshot>;
-      if (res?.success && res.obj) {
+  useEffect(() => {
+    let active = true;
+    void HttpUtil.get('/panel/api/xray/warp-presets').then((raw) => {
+      const res = raw as ApiMsg<WarpPresetsSnapshot>;
+      if (active && res?.success && res.obj) {
         setSnapshot(res.obj);
       }
-    } finally {
-      setLoading(false);
-    }
+      if (active) {
+        setLoading(false);
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, []);
-
-  useEffect(() => {
-    void loadSnapshot();
-  }, [loadSnapshot]);
 
   const runAction = async (endpoint: 'apply' | 'remove', preset: string) => {
     setBusyAction(`${endpoint}:${preset}`);

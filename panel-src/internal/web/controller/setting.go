@@ -460,10 +460,11 @@ func (a *SettingController) roscomvpnStatusPayload(c *gin.Context) gin.H {
 	mirrorBase := ""
 	if strings.TrimSpace(subURI) != "" {
 		trimmed := strings.TrimRight(strings.TrimSpace(subURI), "/")
-		if strings.HasSuffix(trimmed, strings.TrimSuffix(subPath, "/")) {
+		subSuffix := strings.TrimSuffix(subPath, "/")
+		if strings.HasSuffix(trimmed, subSuffix) {
 			mirrorBase = trimmed + "/roscomvpn/"
 		} else {
-			mirrorBase = trimmed + "/roscomvpn/"
+			mirrorBase = trimmed + subPath + "roscomvpn/"
 		}
 	} else if c != nil && c.Request != nil && c.Request.Host != "" {
 		scheme := "https"

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, Card, Select, Space, Switch, Tag, Typography, message } from 'antd';
 import { CloudDownloadOutlined, CopyOutlined, SyncOutlined } from '@ant-design/icons';
@@ -46,25 +46,25 @@ export default function RoscomVpnSection({ mode }: RoscomVpnSectionProps) {
   const { t } = useTranslation();
   const [messageApi, messageContextHolder] = message.useMessage();
   const [status, setStatus] = useState<RoscomVpnStatusPayload | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = (await HttpUtil.get('/panel/api/setting/roscomvpn/status')) as ApiMsg<RoscomVpnStatusPayload>;
-      if (res?.success && res.obj) {
-        setStatus(res.obj);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
-    void load();
-  }, [load]);
+    let active = true;
+    void HttpUtil.get('/panel/api/setting/roscomvpn/status').then((raw) => {
+      const res = raw as ApiMsg<RoscomVpnStatusPayload>;
+      if (active) {
+        if (res?.success && res.obj) {
+          setStatus(res.obj);
+        }
+        setLoading(false);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const saveConfig = async (patch: Partial<RoscomVpnConfigState>) => {
     if (!status) return;

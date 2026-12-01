@@ -263,7 +263,7 @@ func (m *RoscomVPNManager) resolvedCacheDir() string {
 	if dbPath != "" {
 		return filepath.Join(filepath.Dir(dbPath), "routing-cache")
 	}
-	return filepath.Join(os.TempDir(), "3xui-routing-cache")
+	return filepath.Join(config.GetDBFolderPath(), "routing-cache")
 }
 
 // LoadConfig reads RoscomVPNConfig from the settings table or returns defaults.

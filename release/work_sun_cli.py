@@ -246,7 +246,11 @@ def build_parser() -> argparse.ArgumentParser:
         wp_mut.add_argument('--db-path', type=Path, default=warp_mod.DEFAULT_DB_FILE)
         wp_mut.add_argument('--config-path', type=Path, default=warp_mod.DEFAULT_XRAY_CONFIG_FILE)
         wp_mut.add_argument('--bin-path', type=Path, default=warp_mod.DEFAULT_XRAY_BIN)
-        wp_mut.add_argument('--service', default=warp_mod.DEFAULT_PANEL_SERVICE)
+        wp_mut.add_argument(
+            '--service',
+            default=warp_mod.DEFAULT_PANEL_SERVICE,
+            choices=('3xui-pro-fork.service', '3xui-pro-fork', 'x-ui.service', 'x-ui'),
+        )
         wp_mut.add_argument('--no-restart', action='store_true')
         wp_mut.add_argument('--dry-run', action='store_true')
         wp_mut.add_argument('--json', action='store_true')

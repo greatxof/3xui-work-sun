@@ -22,6 +22,7 @@ import {
 } from '@ant-design/icons';
 
 import { HttpUtil } from '@/utils';
+import { onNumber } from '@/utils/onNumber';
 
 export interface SubscriptionSourceItem {
   id: string;
@@ -74,8 +75,17 @@ export default function SubscriptionAggregatorTab() {
   }, []);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    let active = true;
+    void HttpUtil.get('/panel/api/setting/sub-sources').then((raw) => {
+      const res = raw as ApiMsg<{ sources?: SubscriptionSourceItem[] }>;
+      if (active && res?.success && res.obj) {
+        setSources(res.obj.sources ?? []);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleAdd = async () => {
     if (!url.trim()) {
@@ -196,6 +206,7 @@ export default function SubscriptionAggregatorTab() {
           <Space orientation="vertical" size={8} style={{ width: '100%' }}>
             <Space wrap style={{ width: '100%' }}>
               <Input
+                aria-label={t('pages.settings.subAggregatorNameLabel')}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder={t('pages.settings.subAggregatorNamePlaceholder')}
@@ -203,6 +214,7 @@ export default function SubscriptionAggregatorTab() {
                 style={{ width: 230 }}
               />
               <Input
+                aria-label={t('pages.settings.subAggregatorCountryLabel')}
                 value={countryCode}
                 onChange={(e) => setCountryCode(e.target.value)}
                 maxLength={2}
@@ -211,29 +223,33 @@ export default function SubscriptionAggregatorTab() {
                 style={{ width: 210 }}
               />
               <InputNumber
+                aria-label={t('pages.settings.subAggregatorTimeoutLabel')}
                 min={2}
                 max={15}
                 value={timeoutSec}
-                onChange={(v) => setTimeoutSec(Number(v) || 5)}
+                onChange={onNumber((v) => setTimeoutSec(v))}
                 addonBefore={t('pages.settings.subAggregatorTimeoutLabel')}
               />
               <InputNumber
+                aria-label={t('pages.settings.subAggregatorCacheTtlLabel')}
                 min={30}
                 max={86400}
                 value={cacheTtlSec}
-                onChange={(v) => setCacheTtlSec(Number(v) || 300)}
+                onChange={onNumber((v) => setCacheTtlSec(v))}
                 addonBefore={t('pages.settings.subAggregatorCacheTtlLabel')}
               />
               <InputNumber
+                aria-label={t('pages.settings.subAggregatorPriorityLabel')}
                 min={0}
                 max={1000}
                 value={priority}
-                onChange={(v) => setPriority(Number(v) || 0)}
+                onChange={onNumber((v) => setPriority(v))}
                 addonBefore={t('pages.settings.subAggregatorPriorityLabel')}
               />
             </Space>
             <Space.Compact style={{ width: '100%' }}>
               <Input
+                aria-label={t('pages.settings.subAggregatorUrlLabel')}
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
                 placeholder={t('pages.settings.subAggregatorUrlPlaceholder')}
@@ -277,6 +293,7 @@ export default function SubscriptionAggregatorTab() {
                   </Space>
                   <Space size={8}>
                     <Switch
+                      aria-label={t('pages.settings.subAggregatorNameLabel') + ': ' + src.name}
                       size="small"
                       checked={src.enabled}
                       loading={busyId === src.id}
