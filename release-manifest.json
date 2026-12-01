@@ -5,7 +5,7 @@
     "panel/bin/geoip.dat": "a6271d3c96361d96156e6d3f7cf1550ef21b00d2f951deb772f464db91e89ac5",
     "panel/bin/geosite.dat": "e16ee9af893247f9c8b15c5259e5c0a6ae491b85ee351c22f1954e696ebb8997",
     "panel/bin/xray-linux-amd64": "e87bce586acdb9136aa5b1f1d9c8db9f1ea1d145b6d86368c7f6f662f9f6a66d",
-    "panel/x-ui": "6739351ff7de602153dff54f684f827fe5ca7e57391ae043e57d9f9930e3e9d4"
+    "panel/x-ui": "809cd1fcfdc85fa2a2bb4f877b6364ce228b3094ad033144f78da32d4fc6afeb"
   },
   "compiler": {
     "go": "go1.27.3",
@@ -55,11 +55,11 @@
     },
     "x-ui": {
       "assets": {
-        "x-ui-linux-amd64": "6739351ff7de602153dff54f684f827fe5ca7e57391ae043e57d9f9930e3e9d4",
-        "x-ui-linux-arm64": "65f3c857921a869ecad1820d853ed4bc153bf38474b6080b32bb85eb4242b5b4"
+        "x-ui-linux-amd64": "809cd1fcfdc85fa2a2bb4f877b6364ce228b3094ad033144f78da32d4fc6afeb",
+        "x-ui-linux-arm64": "4275a28355d1421f61ebebe3023d9c492b54619545097dbc1e60bbb9e3952e7f"
       },
       "binaryPath": "panel/x-ui",
-      "sha256": "6739351ff7de602153dff54f684f827fe5ca7e57391ae043e57d9f9930e3e9d4",
+      "sha256": "809cd1fcfdc85fa2a2bb4f877b6364ce228b3094ad033144f78da32d4fc6afeb",
       "version": "3.11.0-work-sun"
     },
     "xray": {
@@ -130,13 +130,13 @@
       "users"
     ]
   },
-  "generatedAtUtc": "2026-12-01T10:42:45Z",
+  "generatedAtUtc": "2026-12-01T10:46:48Z",
   "git": {
     "branch": "main",
-    "buildCommit": "16e7355090650c63176812444d6d52aff5cfabf6",
+    "buildCommit": "216009b",
     "releaseTag": "v1.4.0",
     "repository": "https://github.com/greatxof/3xui-work-sun",
-    "sourceCommit": "16e7355090650c63176812444d6d52aff5cfabf6"
+    "sourceCommit": "216009b"
   },
   "project": "3xui-work-sun",
   "releaseFiles": {
