@@ -130,13 +130,13 @@
       "users"
     ]
   },
-  "generatedAtUtc": "2026-12-01T09:33:54Z",
+  "generatedAtUtc": "2026-12-01T09:38:46Z",
   "git": {
     "branch": "main",
-    "buildCommit": "9dbd553d3db8c891d01881b0c5c927eb8a190fac",
+    "buildCommit": "cf967f0a95be2910e5b22bb7d347efb969e9e3bb",
     "releaseTag": "v1.3.1",
     "repository": "https://github.com/greatxof/3xui-work-sun",
-    "sourceCommit": "9dbd553d3db8c891d01881b0c5c927eb8a190fac"
+    "sourceCommit": "cf967f0a95be2910e5b22bb7d347efb969e9e3bb"
   },
   "project": "3xui-work-sun",
   "releaseFiles": {
@@ -162,7 +162,7 @@
     "release/preview_hysteria2.py": "fea37eb3eda094f28dc3ce6377c365dde8346be92426f83ac7cd05ca433045f0",
     "release/preview_install.py": "cd45f16426a15e721d55bb0fdd104ce9465fb7ad4731ddb53d9cd53ee3014bc2",
     "release/preview_nginx_packages.py": "6e0f6f2de0930ef827db92ef6a147fa3b517ec2c54b0fa21d0b85fa58f2c8bb7",
-    "release/preview_openvpn.py": "c56f810fa537cec933f356dec2ac302ea03b2ef40ab67277e6de4f44f3036594",
+    "release/preview_openvpn.py": "291a065e8050c84545d7f255be4ab9df9b08f0dab73cda3c9b62b8dd3e2d6e42",
     "release/preview_panel_api.py": "3216aa857d39aa31ea4ba4db44a272698ec6dc32481a14d85757211b2fe6cc4f",
     "release/preview_panel_inbounds.py": "a10a14defc3aa2edc0ee63a030f0828f776c3ff0ae52fd4e6e0f5f98a211c518",
     "release/preview_profiles.py": "57fe6e33a3c62c540f51cd9471fe0d38b0fe3e46dec1bfd804413c977f71b881",

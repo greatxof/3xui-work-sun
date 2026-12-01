@@ -44,7 +44,7 @@ OPENVPN_RESERVED_PORTS = frozenset({
 _CLIENT_EMAIL_RE = re.compile(r'^[A-Za-z0-9._@+-]{1,128}$')
 _SUB_ID_RE = re.compile(r'^[A-Za-z0-9_-]{4,128}$')
 _DOMAIN_OR_HOST_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9.:_-]{0,252}$')
-_PANEL_LOOPBACK_ORIGIN = 'http://' + str(ipaddress.IPv4Address(bytes((127, 0, 0, 1)))) + ':2053'
+_PANEL_LOOPBACK_ORIGIN = 'http://127.0.0.1:2053'
 
 
 class OpenVPNProvisionError(RuntimeError):
