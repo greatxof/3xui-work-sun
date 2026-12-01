@@ -885,10 +885,10 @@ run_upgrade() {
   chmod 0644 "${OPT_WORK_SUN}/release-manifest.json" "${OPT_WORK_SUN}/release-manifest.json.sig"
   install_openvpn_errorfree "${repo_dir}"
   upgrade_panel_binary_if_needed "${repo_dir}"
-  PYTHONPATH="${OPT_WORK_SUN}/release" python3 - "${OPT_WORK_SUN}/release-manifest.json" "${DATA_DIR}/installed-release.json" <<'PY'
+  PYTHONPATH="${OPT_WORK_SUN}/release" python3 - "${OPT_WORK_SUN}/release-manifest.json" <<'PY'
 import json, pathlib, sys
 import universal_installer as ui
-inst_path = pathlib.Path(sys.argv[2])
+inst_path = ui.WORK_SUN_DATA / 'installed-release.json'
 active_site = 'xonix'
 if inst_path.is_file():
     try:
@@ -897,7 +897,7 @@ if inst_path.is_file():
         active_site = 'xonix'
 ui.write_installed_release_record(
     manifest_path=sys.argv[1],
-    state_dir=inst_path.parent,
+    state_dir=ui.WORK_SUN_DATA,
     active_site=active_site,
 )
 PY
