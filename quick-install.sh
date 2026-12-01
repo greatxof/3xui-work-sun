@@ -432,14 +432,13 @@ fetch_public_repo() {
 sync_runtime_modules() {
   local src_repo="$1"
   install -d -m 0755 "${OPT_WORK_SUN}/release" "${OPT_WORK_SUN}/web/manager" "${OPT_WORK_SUN}/bin" "${OPT_WORK_SUN}/scripts" "${OPT_WORK_SUN}/configs/release" "${OPT_WORK_SUN}/configs/systemd"
-  local rel_mod
-  for rel_mod in path_safety.py panel_rollback.py xray_core_manager.py xray_preflight.py inbound_h2flow.py preview_openvpn.py work_sun_cli.py preview_panel_api.py preview_two_domain.py recovery_journal.py release_contract.py safe_updater.py universal_installer.py vps_geo_remark.py; do
-    if [[ -f "${src_repo}/release/${rel_mod}" ]]; then
-      cp -f "${src_repo}/release/${rel_mod}" "${OPT_WORK_SUN}/release/${rel_mod}"
-    fi
-  done
+  cp -f "${src_repo}/release/"*.py "${OPT_WORK_SUN}/release/"
   cp -f "${src_repo}/web/manager/"*.py "${OPT_WORK_SUN}/web/manager/"
   cp -f "${src_repo}/bin/3xui-work-sun" "${OPT_WORK_SUN}/bin/3xui-work-sun"
+  if [[ -f "${src_repo}/scripts/verify_release_consistency.py" ]]; then
+    cp -f "${src_repo}/scripts/verify_release_consistency.py" "${OPT_WORK_SUN}/scripts/verify_release_consistency.py"
+    chmod 0755 "${OPT_WORK_SUN}/scripts/verify_release_consistency.py"
+  fi
   if [[ -f "${src_repo}/configs/release/release-signing-pub.pem" ]]; then
     cp -f "${src_repo}/configs/release/release-signing-pub.pem" "${OPT_WORK_SUN}/configs/release/release-signing-pub.pem"
     chmod 0644 "${OPT_WORK_SUN}/configs/release/release-signing-pub.pem"
@@ -455,8 +454,8 @@ sync_runtime_modules() {
       chmod 0644 "${OPT_WORK_SUN}/${mf}"
     fi
   done
-  chmod 0755 "${OPT_WORK_SUN}/bin/3xui-work-sun" "${OPT_WORK_SUN}/release/work_sun_cli.py"
   chmod 0644 "${OPT_WORK_SUN}/release/"*.py "${OPT_WORK_SUN}/web/manager/"*.py 2>/dev/null || true
+  chmod 0755 "${OPT_WORK_SUN}/bin/3xui-work-sun" "${OPT_WORK_SUN}/release/work_sun_cli.py"
   ln -sfn "${OPT_WORK_SUN}/bin/3xui-work-sun" "${WRAPPER_BIN}"
 }
 

@@ -130,13 +130,13 @@
       "users"
     ]
   },
-  "generatedAtUtc": "2026-12-01T10:56:34Z",
+  "generatedAtUtc": "2026-12-01T11:04:38Z",
   "git": {
     "branch": "main",
-    "buildCommit": "b9be9d57030afdc9e652eec0303e7f6239504c8c",
+    "buildCommit": "fb9386e5ef63d5de3f0166c1bbb8d747a57b7318",
     "releaseTag": "v1.4.0",
     "repository": "https://github.com/greatxof/3xui-work-sun",
-    "sourceCommit": "b9be9d57030afdc9e652eec0303e7f6239504c8c"
+    "sourceCommit": "fb9386e5ef63d5de3f0166c1bbb8d747a57b7318"
   },
   "project": "3xui-work-sun",
   "releaseFiles": {
@@ -145,7 +145,7 @@
     "configs/systemd/3xui-work-sun.service": "9c06f65adfbe55a45f65c4bcad002bb0c1a76ad2999c7fef70fa40da1e9cd8ba",
     "configs/systemd/x-ui-openvpn@.service": "2bcd2f281affdb7db64d1c0badc1795411067b46aed55ec9967e5560432049b5",
     "install.sh": "b2c8d38b221fc1e03a0ac45063c91e114aaafc993faee768f61a8acbeb151729",
-    "quick-install.sh": "04a143b0a26b7001b7007669ef83d15ac5ea063a293e03752461d563ec691a02",
+    "quick-install.sh": "cb349fea79ed7b667ef7befd4601a13819957f3b041cc501d6fa17281334f09a",
     "release/3xui-pro-fork-awg.service": "42cd710c66589711a7464e251beb57dba3e495ba78b1aca50e8154638a8bdcd4",
     "release/3xui-pro-fork.service": "4dab75591a00295e56b10f2a96a65e585bbe78216c332123e96aad1cd4f5bea1",
     "release/awg_config_candidate.py": "db1c55707a0fcf1b3557a8a91ffab4dc9d4f900c1f6d4d63371320a733a06a7b",
