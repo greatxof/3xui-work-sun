@@ -57,10 +57,14 @@ class QuickInstallScriptTests(unittest.TestCase):
             capture_output=True, text=True, env=env,
         )
         self.assertEqual(help_res.returncode, 0, help_res.stderr)
-        for flag in ('--core', '--with-h2flow-inbound', '--reality-mode', '--upgrade', '--branch', '--dry-run'):
+        for flag in (
+            '--core', '--with-h2flow-inbound', '--no-h2flow-inbound',
+            '--no-openvpn', '--ensure-openvpn', '--openvpn-port', '--no-starter-inbounds',
+            '--reality-mode', '--upgrade', '--rollback', '--list-backups', '--version', '--branch', '--dry-run',
+        ):
             self.assertIn(flag, help_res.stdout)
 
-        # Clean install dry-run
+        # Clean install dry-run enables full 8-inbound stack out of the box (incl. h2Flow + OpenVPN)
         dr_clean = subprocess.run(
             [bash_bin, str(SCRIPT_PATH), '--domain', 'vpn.example.com', '--sub-domain', 'sub.example.com', '--dry-run'],
             capture_output=True, text=True, env=env,
@@ -70,17 +74,46 @@ class QuickInstallScriptTests(unittest.TestCase):
         self.assertEqual(payload1['status'], 'DRY_RUN_OK')
         self.assertFalse(payload1['githubTokenRequired'])
         self.assertEqual(payload1['mode'], 'install')
-        self.assertEqual(payload1['coreProfile'], 'upstream')
+        self.assertEqual(payload1['coreProfile'], 'jolymmiles-h2flow')
+        self.assertTrue(payload1['withH2FlowInbound'])
+        self.assertTrue(payload1['withOpenVPNInbound'])
+        self.assertEqual(payload1['openVPNPort'], 41194)
+        self.assertEqual(payload1['starterInboundCount'], 8)
+        self.assertTrue(any('create-openvpn' in a for a in payload1['actions']))
 
-        # Clean install with Jolymmiles core + h2Flow inbound + explicit version tag dry-run
+        # --no-openvpn skips OpenVPN while keeping 7 inbounds
+        dr_no_ovpn = subprocess.run(
+            [bash_bin, str(SCRIPT_PATH), '--domain', 'vpn.example.com', '--sub-domain', 'sub.example.com', '--no-openvpn', '--dry-run'],
+            capture_output=True, text=True, env=env,
+        )
+        self.assertEqual(dr_no_ovpn.returncode, 0, dr_no_ovpn.stderr)
+        payload_no_ovpn = json.loads(dr_no_ovpn.stdout)
+        self.assertFalse(payload_no_ovpn['withOpenVPNInbound'])
+        self.assertTrue(payload_no_ovpn['withH2FlowInbound'])
+        self.assertEqual(payload_no_ovpn['starterInboundCount'], 7)
+
+        # --no-starter-inbounds keeps only 6 base inbounds
+        dr_base6 = subprocess.run(
+            [bash_bin, str(SCRIPT_PATH), '--domain', 'vpn.example.com', '--sub-domain', 'sub.example.com', '--no-starter-inbounds', '--dry-run'],
+            capture_output=True, text=True, env=env,
+        )
+        self.assertEqual(dr_base6.returncode, 0, dr_base6.stderr)
+        payload_base6 = json.loads(dr_base6.stdout)
+        self.assertFalse(payload_base6['withH2FlowInbound'])
+        self.assertFalse(payload_base6['withOpenVPNInbound'])
+        self.assertTrue(payload_base6['noStarterInbounds'])
+        self.assertEqual(payload_base6['starterInboundCount'], 6)
+
+        # Clean install with explicit version tag + custom OpenVPN port dry-run
         dr_h2 = subprocess.run(
             [
                 bash_bin, str(SCRIPT_PATH),
                 '--domain', 'vpn.example.com',
                 '--sub-domain', 'sub.example.com',
-                '--version', 'v1.2.0',
+                '--version', 'v1.3.1',
                 '--core', 'jolymmiles-h2flow',
                 '--with-h2flow-inbound',
+                '--openvpn-port', '42194',
                 '--reality-mode', 'auto',
                 '--dry-run',
             ],
@@ -88,14 +121,16 @@ class QuickInstallScriptTests(unittest.TestCase):
         )
         self.assertEqual(dr_h2.returncode, 0, dr_h2.stderr)
         payload2 = json.loads(dr_h2.stdout)
-        self.assertEqual(payload2['targetVersion'], 'v1.2.0')
+        self.assertEqual(payload2['targetVersion'], 'v1.3.1')
         self.assertEqual(payload2['coreProfile'], 'jolymmiles-h2flow')
         self.assertTrue(payload2['withH2FlowInbound'])
+        self.assertTrue(payload2['withOpenVPNInbound'])
+        self.assertEqual(payload2['openVPNPort'], 42194)
         self.assertEqual(payload2['realityMode'], 'auto')
 
-        # Upgrade dry-run using XUI_VERSION env var
+        # Upgrade dry-run is idempotent (preserves existing inbounds without auto-recreating)
         env_with_ver = dict(env)
-        env_with_ver['XUI_VERSION'] = 'v1.1.0'
+        env_with_ver['XUI_VERSION'] = 'v1.3.0'
         dr_upg = subprocess.run(
             [bash_bin, str(SCRIPT_PATH), '--upgrade', '--core', 'jolymmiles-h2flow', '--dry-run'],
             capture_output=True, text=True, env=env_with_ver,
@@ -103,8 +138,20 @@ class QuickInstallScriptTests(unittest.TestCase):
         self.assertEqual(dr_upg.returncode, 0, dr_upg.stderr)
         payload3 = json.loads(dr_upg.stdout)
         self.assertEqual(payload3['mode'], 'upgrade')
-        self.assertEqual(payload3['targetVersion'], 'v1.1.0')
+        self.assertEqual(payload3['targetVersion'], 'v1.3.0')
+        self.assertFalse(payload3['withH2FlowInbound'])
+        self.assertFalse(payload3['withOpenVPNInbound'])
         self.assertTrue(any('verify-h2flow' in a for a in payload3['actions']))
+        self.assertTrue(any('preserve any existing OpenVPN' in a for a in payload3['actions']))
+
+        # --upgrade --ensure-openvpn turns on idempotent OpenVPN check
+        dr_upg_ovpn = subprocess.run(
+            [bash_bin, str(SCRIPT_PATH), '--upgrade', '--ensure-openvpn', '--dry-run'],
+            capture_output=True, text=True, env=env,
+        )
+        self.assertEqual(dr_upg_ovpn.returncode, 0, dr_upg_ovpn.stderr)
+        payload_upg_ovpn = json.loads(dr_upg_ovpn.stdout)
+        self.assertTrue(payload_upg_ovpn['withOpenVPNInbound'])
 
     def test_invalid_arguments_rejected(self):
         bash_bin = _find_bash()
@@ -115,6 +162,8 @@ class QuickInstallScriptTests(unittest.TestCase):
             ['--branch', '../escape', '--dry-run'],
             ['--version', '../bad', '--dry-run'],
             ['--h2flow-port', '99999', '--dry-run'],
+            ['--openvpn-port', '99999', '--dry-run'],
+            ['--openvpn-port', '80', '--dry-run'],
         ):
             res = subprocess.run(
                 [bash_bin, str(SCRIPT_PATH), *bad_args],

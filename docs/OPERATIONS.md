@@ -22,10 +22,11 @@ sqlite3 'file:/var/lib/3xui-pro-fork/x-ui.db?mode=ro' "PRAGMA integrity_check;"
 ```
 
 Ожидаемая картина:
-- `3xui-pro-fork.service` — `active`; `nginx` — `active`; `3xui-pro-fork-awg.service` — `inactive`; `3xui-preview-xray.service` — `inactive`.
+- `3xui-pro-fork.service` — `active`; `x-ui-openvpn@<ID>.service` (при активном инбаунде OpenVPN Error-Free) — `active`; `nginx` — `active`; `3xui-pro-fork-awg.service` — `inactive`; `3xui-preview-xray.service` — `inactive`.
 - На UDP `:29177` слушает только `MainPID` процесса `x-ui`.
-- На TCP `:8443`, `:9443`, `127.0.0.1:19441` и UDP `:51820`, `:24443` слушает дочерний процесс `xray-linux-amd64`.
-- На `127.0.0.1:18443`, публичном TCP `80`/`443` и `127.0.0.1:19444` слушает `nginx`.
+- На TCP `:8443`, `:9443`, `:10443` (`h2Flow`), `127.0.0.1:19441` и UDP `:51820`, `:24443` слушает дочерний процесс `xray-linux-amd64` / `xray-linux-arm64`.
+- На UDP `:41194` (или назначенном `--openvpn-port`) слушает системный процесс `openvpn-errorfree` (управляется `x-ui-openvpn@<ID>.service`).
+- На `127.0.0.1:18443`, публичном TCP `80`/`443` и `127.0.0.1:19444` слушает `nginx` (выполняет TLS-терминацию для панели и подписок; поля сертификата подписки в UI панели остаются пустыми намеренно).
 
 ## 2. Проверка паритета установленного релиза (H05)
 
@@ -56,4 +57,30 @@ python3 /opt/3xui-work-sun/scripts/verify_release_consistency.py \
 ## 4. Управление клиентами и профилями MTU
 
 - Для `AMNEZIAWG-3.1` операции добавления/обновления/ротации ключа/отключения/удаления пира применяются мгновенно через hot gRPC reconcile без перезапуска Xray.
+- В клиентских конфигах `WireGuard` и `AmneziaWG 3.1` используется `PersistentKeepalive = 25` (`keepAlive = 25` для клиента, серверный `keepAlive = 0`).
 - На стороне сервера `MTU = 1420` менять не следует. Если у клиента за туннелем WireGuard или AmneziaWG 3.1 обрывается PQ TLSv1.3 рукопожатие (`X25519MLKEM768`, ClientHello ~1568 B) на узких WAN/WSL/ISP-маршрутах, используйте клиентский профиль `MTU = 1280` (или расчётный MTU под конкретный Path MTU, см. `scripts/mtu_pqtls_matrix.py`).
+
+## 5. Управление `OpenVPN (Error-Free)`, `rollback` и `Jolymmiles/Xray-core`
+
+```bash
+# Статус и лог host-сервиса OpenVPN (Error-Free) для инбаунда <ID> (обычно ID 8):
+systemctl status x-ui-openvpn@8.service --no-pager
+
+# Ручное досоздание (идемпотентно) и экспорт стартового .ovpn профиля:
+sudo 3xui-work-sun inbound create-openvpn --port 41194 --out-ovpn /root/starter-openvpn.ovpn --json
+
+# Список стандартизированных бэкапов и откат в один клик:
+sudo 3xui-work-sun rollback --list
+sudo 3xui-work-sun rollback --dry-run
+sudo 3xui-work-sun rollback --yes
+
+# Проверка обновлений и безопасный апдейт Jolymmiles/Xray-core:
+3xui-work-sun core check-update --json
+sudo 3xui-work-sun core update --json
+
+# Проверка дрейфа h2Flow-инбаунда и preflight конфигурации Xray:
+sudo 3xui-work-sun inbound verify-h2flow --repair --json
+3xui-work-sun preflight check-config --config /opt/3xui-pro-fork/panel/bin/config.json --json
+```
+
+> Примечание по подпискам: профили `sub`/`json`/`clash`/`mihomo` обслуживаются панелью на `127.0.0.1:2096` за TLS-терминацией Nginx (`443`), а готовые `.ovpn`-профили OpenVPN отдаются по эндпоинту `panel/api/inbounds/<ID>/ovpn/<email>` с безопасным ASCII `Content-Disposition`.

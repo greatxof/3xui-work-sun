@@ -1,6 +1,25 @@
 # Безопасное обновление и откат (`UPGRADE_AND_ROLLBACK.md`)
 
-За обновления отвечает H04 оркестратор `release/safe_updater.py` (CLI-обёртка `./upgrade.sh`).
+В `3xui-work-sun` доступны два дополняющих механизма безопасного обновления и отката:
+- **Единый откат и обновления через `quick-install.sh` / `3xui-work-sun rollback`** (`release/panel_rollback.py`) — работает с каталогом `/root/backups/3xui-work-sun/<UTC_STAMP>-<VERSION>/` и legacy-бэкапами.
+- **H04 9-стадийный оркестратор `SafeUpdater`** (`release/safe_updater.py`, `./upgrade.sh`) для локальных подписанных бандлов.
+
+## 0. Быстрое обновление и откат в один клик (`quick-install.sh` / CLI)
+
+```bash
+# Обновление поверх установленного сервера (создаёт бэкап /root/backups/3xui-work-sun/<UTC>-<VER>/, сохраняет БД и все 8 инбаундов):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade
+
+# Просмотр доступных бэкапов и сухой прогон отката:
+sudo 3xui-work-sun rollback --list
+sudo 3xui-work-sun rollback --dry-run
+
+# Откат панели и SQLite БД к последнему или указанному бэкапу:
+sudo 3xui-work-sun rollback --yes
+sudo 3xui-work-sun rollback --to <BACKUP_ID> --yes
+# или напрямую через quick-install.sh:
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --rollback --yes
+```
 
 ## 1. Девять стадий `SafeUpdater`
 

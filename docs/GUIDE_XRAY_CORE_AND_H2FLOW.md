@@ -56,13 +56,14 @@ sudo ./install.sh \
 
 Ожидаемый вывод:
 ```text
-usage: 3xui-work-sun <section> ...
+usage: 3xui-work-sun [-h] {core,inbound,preflight,rollback,web} ...
 
 sections:
-  web        Manage multi-site web placeholders
   core       Manage Xray core profiles (upstream vs Jolymmiles h2Flow)
-  inbound    Create and export xhttp-reality-encryption-xtls-h2Flow inbounds
-  preflight  Validate Xray v26.11.9+ configs, probe REALITY targets, and safer-apply
+  inbound    Create/verify h2Flow and OpenVPN (Error-Free) inbounds
+  preflight  Xray v26.11.9+ preflight checks and safer config apply
+  rollback   List backups and safely roll back panel binary and SQLite DB
+  web        Manage multi-site web placeholders
 ```
 
 ### 3. Выбор и установка кастомного ядра `Jolymmiles/Xray-core`
@@ -142,9 +143,9 @@ sudo 3xui-work-sun inbound create-h2flow \
 > **Почему `clients[].flow` всегда пустой (`""`, `disableFlow: true`):**  
 > Поток `xtls-rprx-vision` работает **только** поверх `raw`/`tcp` и несовместим с транспортом `xhttp`. В этом пресете защита и производительность обеспечиваются комбинацией `xhttp` (`stream-up`) + `REALITY` + постквантовым `VLESS Encryption` (`xray vlessenc`, `mlkem768x25519plus`) + `h2Flow` (контроль HTTP/2 окон) + серверным `h2mux` / `Mux.Cool` KeepAlive (`muxKeepAliveSecs`, `muxKeepAliveBytes`).
 
-#### 4.2. Штатные 6 инбаундов и фаервол
+#### 4.2. Штатные 8 инбаундов и фаервол
 
-После базовой установки уже развёрнуты `VLESS-REALITY-XHTTP-H2` (`8443/tcp`), `VLESS-TLS-XHTTP-H2` (`443/tcp`), `VLESS-REALITY-VISION` (`9443/tcp`), `WIREGUARD` (`51820/udp`), `AMNEZIAWG-3.1` (`29177/udp`) и `HYSTERIA2` (`24443/udp`). При использовании `ufw` или `nftables` откройте нужные порты (не затрагивая `22/tcp`):
+После установки в одну команду (`quick-install.sh`) уже развёрнуты все 8 стартовых инбаундов: `VLESS-REALITY-XHTTP-H2` (`8443/tcp`), `VLESS-TLS-XHTTP-H2` (`443/tcp`), `VLESS-REALITY-VISION` (`9443/tcp`), `WIREGUARD` (`51820/udp`), `AMNEZIAWG-3.1` (`29177/udp`), `HYSTERIA2` (`24443/udp`), `XHTTP-REALITY-ENC-H2FLOW` (`10443/tcp`) и `OpenVPN (Error-Free)` (`41194/udp`). При использовании `ufw` или `nftables` откройте нужные порты (не затрагивая `22/tcp`):
 
 ```bash
 # Пример для UFW (если включён):
@@ -156,6 +157,7 @@ sudo ufw allow 10443/tcp
 sudo ufw allow 24443/udp
 sudo ufw allow 29177/udp
 sudo ufw allow 51820/udp
+sudo ufw allow 41194/udp
 
 # Или точечно в nftables (inet filter input):
 sudo nft add rule inet filter input tcp dport 10443 accept

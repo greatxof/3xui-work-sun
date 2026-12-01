@@ -15,15 +15,24 @@ OVPN_BIN="/usr/local/sbin/openvpn-errorfree"
 OVPN_DIR="/etc/x-ui/openvpn"
 SYSTEMD_DIR="/etc/systemd/system"
 DEFAULT_H2FLOW_PORT="10443"
+DEFAULT_OPENVPN_PORT="41194"
 DEFAULT_WEB_SITE="xonix"
 DEFAULT_BUNDLE_OUT="/root/h2flow-client-bundle.json"
+DEFAULT_OVPN_OUT="/root/starter-openvpn.ovpn"
 
 MODE="install"
-CORE_PROFILE="upstream"
+CORE_PROFILE="jolymmiles-h2flow"
 CORE_EXPLICIT=0
-WITH_H2FLOW=0
+WITH_H2FLOW=1
+H2FLOW_EXPLICIT=0
+WITH_OPENVPN=1
+OPENVPN_EXPLICIT=0
+ENSURE_OPENVPN=0
+NO_STARTER_INBOUNDS=0
 REALITY_MODE="auto"
 H2FLOW_PORT="${DEFAULT_H2FLOW_PORT}"
+OPENVPN_PORT="${DEFAULT_OPENVPN_PORT}"
+OPENVPN_PORT_EXPLICIT=0
 BRANCH="main"
 TARGET_VERSION="${XUI_VERSION:-latest}"
 RESOLVED_RELEASE_TAG=""
@@ -42,6 +51,7 @@ SELF_STEAL_XVER=""
 EXTERNAL_TARGET=""
 EXTERNAL_SNI=""
 OUT_FILE="${DEFAULT_BUNDLE_OUT}"
+OPENVPN_OUT_FILE="${DEFAULT_OVPN_OUT}"
 EXTRA_ARGS=()
 WORKDIR=""
 
@@ -54,17 +64,23 @@ Usage:
   curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- [OPTIONS]
 
 Core modes:
-  --upgrade                        Upgrade modules/CLI (and optionally Xray core) in-place over an existing host
+  --upgrade                        Upgrade modules/CLI/panel in-place over an existing host (preserves DB, PKI, and all inbounds)
   --rollback [backup-id]           Safely roll back panel binary and SQLite DB to latest (or specified) backup
   --list-backups                   List discovered backups under /root/backups/3xui-work-sun and legacy paths
   --version <tag|latest>           Target release tag to install/upgrade (default: XUI_VERSION or latest)
   --yes, -y                        Skip interactive confirmation prompts (e.g., on --rollback)
   --core <upstream|jolymmiles-h2flow>
-                                   Select Xray core profile (default: upstream; use jolymmiles-h2flow for h2Flow/h2mux)
-  --with-h2flow-inbound            Provision xhttp-reality-encryption-xtls-h2Flow inbound after install/upgrade
+                                   Select Xray core profile (clean install default: jolymmiles-h2flow; --upgrade preserves current unless set)
+  --with-h2flow-inbound            Provision xhttp-reality-encryption-xtls-h2Flow inbound (enabled by default on clean install)
+  --no-h2flow-inbound              Skip starter h2Flow inbound on clean install
   --reality-mode <auto|self-steal|external>
                                    REALITY camouflage mode for h2Flow inbound (default: auto)
   --h2flow-port <port>             TCP port for the h2Flow inbound (default: 10443)
+  --openvpn-port <port>            UDP port for starter OpenVPN (Error-Free) inbound (default: 41194)
+  --openvpn-out-file <path>        Output path for starter client .ovpn profile (default: /root/starter-openvpn.ovpn)
+  --no-openvpn                     Skip starter OpenVPN (Error-Free) inbound provisioning
+  --ensure-openvpn                 On --upgrade, idempotently create OpenVPN (Error-Free) inbound only if missing
+  --no-starter-inbounds            Skip both starter h2Flow and OpenVPN inbounds on clean install (6 base inbounds only)
   --branch <ref>                   Git branch or tag to fetch (default: main)
 
 Clean-install & domain flags (passed to install.sh):
@@ -137,6 +153,13 @@ validate_port() {
   fi
 }
 
+validate_udp_port() {
+  local p="$1"
+  if [[ ! "${p}" =~ ^[0-9]+$ ]] || (( p < 1024 || p > 65535 )); then
+    die "Invalid OpenVPN UDP port '${p}' (expected 1024..65535)"
+  fi
+}
+
 parse_args() {
   while (( $# > 0 )); do
     case "$1" in
@@ -178,6 +201,41 @@ parse_args() {
         ;;
       --with-h2flow-inbound)
         WITH_H2FLOW=1
+        H2FLOW_EXPLICIT=1
+        shift
+        ;;
+      --no-h2flow-inbound)
+        WITH_H2FLOW=0
+        H2FLOW_EXPLICIT=1
+        shift
+        ;;
+      --no-openvpn)
+        WITH_OPENVPN=0
+        OPENVPN_EXPLICIT=1
+        shift
+        ;;
+      --ensure-openvpn)
+        ENSURE_OPENVPN=1
+        shift
+        ;;
+      --openvpn-port)
+        (( $# >= 2 )) || die "--openvpn-port requires a port"
+        validate_udp_port "$2"
+        OPENVPN_PORT="$2"
+        OPENVPN_PORT_EXPLICIT=1
+        shift 2
+        ;;
+      --openvpn-out-file)
+        (( $# >= 2 )) || die "--openvpn-out-file requires a path"
+        OPENVPN_OUT_FILE="$2"
+        shift 2
+        ;;
+      --no-starter-inbounds)
+        NO_STARTER_INBOUNDS=1
+        WITH_H2FLOW=0
+        WITH_OPENVPN=0
+        H2FLOW_EXPLICIT=1
+        OPENVPN_EXPLICIT=1
         shift
         ;;
       --reality-mode)
@@ -272,6 +330,20 @@ parse_args() {
         ;;
     esac
   done
+
+  if [[ "${MODE}" == "upgrade" ]]; then
+    if (( H2FLOW_EXPLICIT == 0 )); then
+      WITH_H2FLOW=0
+    fi
+    if (( ENSURE_OPENVPN == 1 && OPENVPN_EXPLICIT == 0 && NO_STARTER_INBOUNDS == 0 )); then
+      WITH_OPENVPN=1
+    else
+      WITH_OPENVPN=0
+    fi
+  elif (( NO_STARTER_INBOUNDS == 1 )); then
+    WITH_H2FLOW=0
+    WITH_OPENVPN=0
+  fi
 }
 
 check_host_prereqs() {
@@ -361,7 +433,7 @@ sync_runtime_modules() {
   local src_repo="$1"
   install -d -m 0755 "${OPT_WORK_SUN}/release" "${OPT_WORK_SUN}/web/manager" "${OPT_WORK_SUN}/bin" "${OPT_WORK_SUN}/scripts" "${OPT_WORK_SUN}/configs/release" "${OPT_WORK_SUN}/configs/systemd"
   local rel_mod
-  for rel_mod in path_safety.py panel_rollback.py xray_core_manager.py xray_preflight.py inbound_h2flow.py work_sun_cli.py preview_panel_api.py preview_two_domain.py recovery_journal.py release_contract.py safe_updater.py universal_installer.py vps_geo_remark.py; do
+  for rel_mod in path_safety.py panel_rollback.py xray_core_manager.py xray_preflight.py inbound_h2flow.py preview_openvpn.py work_sun_cli.py preview_panel_api.py preview_two_domain.py recovery_journal.py release_contract.py safe_updater.py universal_installer.py vps_geo_remark.py; do
     if [[ -f "${src_repo}/release/${rel_mod}" ]]; then
       cp -f "${src_repo}/release/${rel_mod}" "${OPT_WORK_SUN}/release/${rel_mod}"
     fi
@@ -431,10 +503,10 @@ PY
     fi
   fi
 
-  RESOLVED_RELEASE_TAG="$(python3 - "${src_repo}/release-manifest.json" <<'PY' 2>/dev/null || echo v1.2.0
+  RESOLVED_RELEASE_TAG="$(python3 - "${src_repo}/release-manifest.json" <<'PY' 2>/dev/null || echo v1.3.1
 import json, pathlib, sys
 m = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))
-print((m.get('git') or {}).get('releaseTag') or 'v1.2.0')
+print((m.get('git') or {}).get('releaseTag') or 'v1.3.1')
 PY
 )"
   validate_version_tag "${RESOLVED_RELEASE_TAG}"
@@ -481,7 +553,7 @@ install_openvpn_errorfree() {
 import json, pathlib, sys
 m = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))
 arch = sys.argv[2]
-tag = sys.argv[3] or (m.get('git') or {}).get('releaseTag') or 'v1.2.0'
+tag = sys.argv[3] or (m.get('git') or {}).get('releaseTag') or 'v1.3.1'
 asset_name = f'openvpn-errorfree-linux-{arch}'
 comp = m.get('components', {}).get('openvpn-errorfree')
 if not isinstance(comp, dict):
@@ -542,7 +614,7 @@ upgrade_panel_binary_if_needed() {
 import json, pathlib, sys
 m = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))
 arch = sys.argv[2]
-tag = sys.argv[3] or (m.get('git') or {}).get('releaseTag') or 'v1.2.0'
+tag = sys.argv[3] or (m.get('git') or {}).get('releaseTag') or 'v1.3.1'
 asset_name = f'x-ui-linux-{arch}'
 xui_comp = (m.get('components') or {}).get('x-ui') or {}
 sha = (xui_comp.get('assets') or {}).get(asset_name)
@@ -663,6 +735,29 @@ provision_h2flow_inbound() {
   chmod 0600 "${OUT_FILE}" 2>/dev/null || true
 }
 
+provision_openvpn_inbound() {
+  local server_host
+  server_host="$(detect_server_host)"
+  if [[ -z "${server_host}" ]]; then
+    die "Unable to determine --server-host for OpenVPN inbound; pass --domain <fqdn>."
+  fi
+
+  local cmd=(
+    "${WRAPPER_BIN}" inbound create-openvpn
+    --port "${OPENVPN_PORT}"
+    --server-host "${server_host}"
+    --out-ovpn "${OPENVPN_OUT_FILE}"
+    --json
+  )
+  if (( OPENVPN_PORT_EXPLICIT == 1 )); then
+    cmd+=(--explicit-port)
+  fi
+
+  log_info "Provisioning OpenVPN (Error-Free) inbound (preferred UDP ${OPENVPN_PORT})..."
+  "${cmd[@]}" >/dev/null
+  chmod 0600 "${OPENVPN_OUT_FILE}" 2>/dev/null || true
+}
+
 backup_existing_host() {
   local src_repo="${1:-}"
   if [[ -n "${src_repo}" && -f "${src_repo}/release/panel_rollback.py" ]]; then
@@ -767,6 +862,10 @@ run_clean_install() {
     provision_h2flow_inbound
   fi
 
+  if (( WITH_OPENVPN == 1 )); then
+    provision_openvpn_inbound
+  fi
+
   local live_cfg
   if live_cfg="$(resolve_live_config)"; then
     "${WRAPPER_BIN}" preflight check-config --config "${live_cfg}" --json >/dev/null
@@ -809,6 +908,10 @@ run_upgrade() {
   elif "${WRAPPER_BIN}" inbound verify-h2flow --json >/dev/null 2>&1; then
     "${WRAPPER_BIN}" inbound verify-h2flow --repair --json >/dev/null
   fi
+
+  if (( WITH_OPENVPN == 1 )); then
+    provision_openvpn_inbound
+  fi
 }
 
 run_list_backups() {
@@ -840,6 +943,7 @@ run_rollback() {
 
 print_dry_run_plan() {
   local actions=()
+  local starter_count=0
   if [[ "${MODE}" == "list-backups" ]]; then
     actions+=("discover backups in /root/backups/3xui-work-sun and legacy backup paths")
   elif [[ "${MODE}" == "rollback" ]]; then
@@ -849,26 +953,35 @@ print_dry_run_plan() {
   else
     actions+=("fetch public repo ${REPO_URL} (ref: ${BRANCH}, version: ${TARGET_VERSION})")
     if [[ "${MODE}" == "install" ]]; then
-      actions+=("run install.sh (--version ${TARGET_VERSION} --domain ${DOMAIN:-<required>} --sub-domain ${SUB_DOMAIN:-<required>} --web-placeholder ${WEB_PLACEHOLDER})")
+      actions+=("run install.sh (--version ${TARGET_VERSION} --domain ${DOMAIN:-<required>} --sub-domain ${SUB_DOMAIN:-<required>} --web-placeholder ${WEB_PLACEHOLDER}) [6 base inbounds]")
+      starter_count=$(( 6 + WITH_H2FLOW + WITH_OPENVPN ))
+      if [[ "${CORE_PROFILE}" == "jolymmiles-h2flow" ]]; then
+        actions+=("run 3xui-work-sun core switch jolymmiles-h2flow")
+      fi
     else
       actions+=("create SQLite + panel/x-ui + config.json backup under /root/backups/3xui-work-sun/")
-      actions+=("verify Ed25519 manifest and upgrade binaries for version ${TARGET_VERSION}")
+      actions+=("verify Ed25519 manifest and upgrade binaries for version ${TARGET_VERSION} (idempotent: existing inbounds preserved)")
       actions+=("run 3xui-work-sun preflight check-config --auto-fix-freedom")
-    fi
-    if [[ "${CORE_PROFILE}" == "jolymmiles-h2flow" ]]; then
-      actions+=("run 3xui-work-sun core switch jolymmiles-h2flow")
+      if (( CORE_EXPLICIT == 1 )); then
+        actions+=("run 3xui-work-sun core switch ${CORE_PROFILE}")
+      fi
     fi
     if (( WITH_H2FLOW == 1 )); then
       actions+=("run 3xui-work-sun inbound create-h2flow --port ${H2FLOW_PORT} --reality-mode ${REALITY_MODE} --apply-panel")
     elif [[ "${MODE}" == "upgrade" ]]; then
       actions+=("if h2Flow inbound exists: run 3xui-work-sun inbound verify-h2flow --repair")
     fi
+    if (( WITH_OPENVPN == 1 )); then
+      actions+=("run 3xui-work-sun inbound create-openvpn --port ${OPENVPN_PORT} --out-ovpn ${OPENVPN_OUT_FILE}")
+    elif [[ "${MODE}" == "upgrade" ]]; then
+      actions+=("preserve any existing OpenVPN (Error-Free) inbound and PKI untouched")
+    fi
   fi
 
-  python3 - "${MODE}" "${BRANCH}" "${TARGET_VERSION}" "${CORE_PROFILE}" "${WITH_H2FLOW}" "${REALITY_MODE}" "${H2FLOW_PORT}" "${ROLLBACK_TARGET}" "${actions[@]}" <<'PY'
+  python3 - "${MODE}" "${BRANCH}" "${TARGET_VERSION}" "${CORE_PROFILE}" "${WITH_H2FLOW}" "${WITH_OPENVPN}" "${NO_STARTER_INBOUNDS}" "${REALITY_MODE}" "${H2FLOW_PORT}" "${OPENVPN_PORT}" "${starter_count}" "${ROLLBACK_TARGET}" "${actions[@]}" <<'PY'
 import json, sys
-mode, branch, target_ver, core_p, with_h2, r_mode, h2_port, rb_target = sys.argv[1:9]
-plan = sys.argv[9:]
+mode, branch, target_ver, core_p, with_h2, with_ovpn, no_starter, r_mode, h2_port, ovpn_port, s_count, rb_target = sys.argv[1:13]
+plan = sys.argv[13:]
 payload = {
     'status': 'DRY_RUN_OK',
     'publicRepo': 'https://github.com/greatxof/3xui-work-sun',
@@ -878,8 +991,12 @@ payload = {
     'targetVersion': target_ver,
     'coreProfile': core_p,
     'withH2FlowInbound': bool(int(with_h2)),
+    'withOpenVPNInbound': bool(int(with_ovpn)),
+    'noStarterInbounds': bool(int(no_starter)),
     'realityMode': r_mode,
     'h2FlowPort': int(h2_port),
+    'openVPNPort': int(ovpn_port),
+    'starterInboundCount': int(s_count),
     'actions': plan,
 }
 if rb_target:
@@ -896,12 +1013,32 @@ print_post_summary() {
   if command -v systemctl >/dev/null 2>&1; then
     local svc
     local svc_state
-    for svc in 3xui-pro-fork.service 3xui-work-sun.service; do
+    for svc in 3xui-pro-fork.service 3xui-work-sun.service nginx; do
       if systemctl list-unit-files "${svc}" >/dev/null 2>&1; then
         svc_state="$(systemctl is-active "${svc}" 2>/dev/null || echo unknown)"
         log_info "systemd ${svc}: ${svc_state}"
       fi
     done
+    local ovpn_unit
+    while IFS= read -r ovpn_unit; do
+      [[ -n "${ovpn_unit}" ]] || continue
+      svc_state="$(systemctl is-active "${ovpn_unit}" 2>/dev/null || echo unknown)"
+      log_info "systemd ${ovpn_unit}: ${svc_state}"
+    done < <(systemctl list-units --type=service --all 'x-ui-openvpn@*.service' --no-legend 2>/dev/null | awk '{print $1}')
+  fi
+  if [[ -f "${DATA_DIR}/x-ui.db" ]] && command -v python3 >/dev/null 2>&1; then
+    python3 - "${DATA_DIR}/x-ui.db" <<'PY' || true
+import json, sqlite3, sys
+from contextlib import closing
+with closing(sqlite3.connect(f'file:{sys.argv[1]}?mode=ro', uri=True)) as conn:
+    rows = conn.execute('SELECT id, protocol, port, enable, remark FROM inbounds ORDER BY id').fetchall()
+print(f'[3xui-work-sun] Active inbounds in SQLite ({len(rows)}):')
+for ib_id, proto, port, en, remark in rows:
+    state = 'enabled' if en else 'disabled'
+    print(f'  - ID {ib_id}: {remark} | {proto} port={port} ({state})')
+    if str(proto).lower() == 'openvpn':
+        print(f'    .ovpn API endpoint: panel/api/inbounds/{ib_id}/ovpn/<client_email>')
+PY
   fi
   local xbin=""
   for xbin in "${OPT_PANEL}/panel/bin/xray-linux-amd64" "${OPT_WORK_SUN}/panel/bin/xray-linux-amd64"; do
@@ -913,6 +1050,10 @@ print_post_summary() {
   if (( WITH_H2FLOW == 1 )) && [[ -f "${OUT_FILE}" ]]; then
     log_info "h2Flow client export saved (mode 0600): ${OUT_FILE}"
   fi
+  if (( WITH_OPENVPN == 1 )) && [[ -f "${OPENVPN_OUT_FILE}" ]]; then
+    log_info "OpenVPN starter .ovpn saved (mode 0600): ${OPENVPN_OUT_FILE}"
+  fi
+  log_info "CLI commands: 3xui-work-sun {core status|core check-update|core update|inbound verify-h2flow|preflight check-config|rollback --list|web list}"
   log_info "Loopback Admin Web UI: 3xui-work-sun web admin --port 18090"
 }
 

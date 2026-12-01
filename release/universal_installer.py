@@ -40,7 +40,7 @@ MIN_DISK_BYTES = 512 * 1024 * 1024
 MIN_RAM_BYTES = 128 * 1024 * 1024
 DEFAULT_WG_SUBNET = str(ipaddress.IPv4Network((int.from_bytes((10, 89, 8, 0), 'big'), 24)))
 DEFAULT_AWG_SUBNET = str(ipaddress.IPv4Network((int.from_bytes((10, 88, 32, 0), 'big'), 24)))
-DEFAULT_RELEASE_TAG = 'v1.3.0'
+DEFAULT_RELEASE_TAG = 'v1.3.1'
 DEFAULT_GITHUB_REPO = 'greatxof/3xui-work-sun'
 OPENVPN_ERRORFREE_BIN = Path('/usr/local/sbin/openvpn-errorfree')
 OPENVPN_CONFIG_DIR = Path('/etc/x-ui/openvpn')
@@ -615,7 +615,7 @@ def parse_generated_panel_credentials(journal_text):
 
 
 def _read_db_readonly(db_path):
-    info = {'username': None, 'settings': {}}
+    info = {'username': None, 'settings': {}, 'inbounds': []}
     if not db_path.is_file():
         return info
     with closing(sqlite3.connect(db_path.as_uri() + '?mode=ro', uri=True)) as db:
@@ -623,6 +623,12 @@ def _read_db_readonly(db_path):
         row = db.execute('SELECT username FROM users ORDER BY id ASC LIMIT 1').fetchone()
         if row:
             info['username'] = row[0]
+        try:
+            info['inbounds'] = db.execute(
+                'SELECT id, tag, remark, protocol, port, enable FROM inbounds ORDER BY id ASC'
+            ).fetchall()
+        except sqlite3.Error:
+            info['inbounds'] = []
     return info
 
 
@@ -683,49 +689,70 @@ def collect_install_summary(
         ('sub', 'subURI', 'subPath', '/sub/'),
         ('json', 'subJsonURI', 'subJsonPath', '/json/'),
         ('clash', 'subClashURI', 'subClashPath', '/clash/'),
+        ('mihomo', 'subClashURI', 'subClashPath', '/mihomo/'),
     ):
         configured_uri = settings.get(uri_key)
-        if configured_uri:
+        if configured_uri and label != 'mihomo':
             subscription_urls[label] = configured_uri
         elif sub_domain:
-            path_part = settings.get(path_key) or default_path
+            path_part = (settings.get(path_key) or default_path) if label != 'mihomo' else '/mihomo/'
             subscription_urls[label] = f'https://{sub_domain}{path_part}'
 
-    inbounds = [
-        {
-            'tag': 'VLESS-REALITY-XHTTP-H2',
-            'proto': f"TCP {layout.get('p0_port', 8443)}",
-            'owner': 'Xray',
-        },
-        {
-            'tag': 'VLESS-TLS-XHTTP-H2',
-            'proto': 'TCP 443 (Nginx TLS -> 127.0.0.1:19441)',
-            'owner': 'Nginx + Xray',
-        },
-        {
-            'tag': 'VLESS-REALITY-VISION',
-            'proto': f"TCP {layout.get('p3_port', 9443)}",
-            'owner': 'Xray',
-        },
-    ]
-    if vpn_state:
-        inbounds.extend([
+    db_inbounds = db_info.get('inbounds') or []
+    ovpn_endpoints = []
+    if db_inbounds:
+        inbounds = []
+        for ib_id, tag, remark, proto, port, enable in db_inbounds:
+            proto_l = str(proto or '').lower()
+            owner = 'Xray'
+            if proto_l == 'amneziawg':
+                owner = 'Embedded amneziawgnet'
+            elif proto_l == 'openvpn':
+                owner = f'systemd x-ui-openvpn@{ib_id}.service'
+                ovpn_endpoints.append(f'panel/api/inbounds/{ib_id}/ovpn/<client_email>')
+            elif tag == 'VLESS-TLS-XHTTP-H2':
+                owner = 'Nginx + Xray'
+            inbounds.append({
+                'tag': remark or tag or proto,
+                'proto': f'{proto} {port}' + (' (disabled)' if not enable else ''),
+                'owner': owner,
+            })
+    else:
+        inbounds = [
             {
-                'tag': 'WIREGUARD',
-                'proto': f"UDP {vpn_state.get('wg_port', 51820)} ({vpn_state.get('wg_subnet', DEFAULT_WG_SUBNET)})",
+                'tag': 'VLESS-REALITY-XHTTP-H2',
+                'proto': f"TCP {layout.get('p0_port', 8443)}",
                 'owner': 'Xray',
             },
             {
-                'tag': 'AMNEZIAWG-3.1',
-                'proto': f"UDP {vpn_state.get('awg_port', 29177)} ({vpn_state.get('awg_subnet', DEFAULT_AWG_SUBNET)})",
-                'owner': 'Embedded amneziawgnet',
+                'tag': 'VLESS-TLS-XHTTP-H2',
+                'proto': 'TCP 443 (Nginx TLS -> 127.0.0.1:19441)',
+                'owner': 'Nginx + Xray',
             },
             {
-                'tag': 'HYSTERIA2',
-                'proto': f"UDP {vpn_state.get('hy2_port', 24443)} (QUIC/TLS h3)",
+                'tag': 'VLESS-REALITY-VISION',
+                'proto': f"TCP {layout.get('p3_port', 9443)}",
                 'owner': 'Xray',
             },
-        ])
+        ]
+        if vpn_state:
+            inbounds.extend([
+                {
+                    'tag': 'WIREGUARD',
+                    'proto': f"UDP {vpn_state.get('wg_port', 51820)} ({vpn_state.get('wg_subnet', DEFAULT_WG_SUBNET)})",
+                    'owner': 'Xray',
+                },
+                {
+                    'tag': 'AMNEZIAWG-3.1',
+                    'proto': f"UDP {vpn_state.get('awg_port', 29177)} ({vpn_state.get('awg_subnet', DEFAULT_AWG_SUBNET)})",
+                    'owner': 'Embedded amneziawgnet',
+                },
+                {
+                    'tag': 'HYSTERIA2',
+                    'proto': f"UDP {vpn_state.get('hy2_port', 24443)} (QUIC/TLS h3)",
+                    'owner': 'Xray',
+                },
+            ])
 
     return {
         'panel_url': panel_url,
@@ -736,6 +763,7 @@ def collect_install_summary(
         'web_url': web_url,
         'active_placeholder': active_site,
         'subscription_urls': subscription_urls,
+        'ovpn_endpoints': ovpn_endpoints,
         'panel_version': panel_version,
         'binary_source': binary_source,
         'consistency_status': (consistency_result or {}).get('status'),
@@ -764,6 +792,9 @@ def format_install_summary(summary):
         lines.append('  Подписки          :')
         for key, url in sub_urls.items():
             lines.append(f'    - {key:<6}: {url}')
+    ovpn_eps = summary.get('ovpn_endpoints') or []
+    for ep in ovpn_eps:
+        lines.append(f'  OpenVPN .ovpn     : {ep}')
     lines.append('')
     lines.append(f"  Версия x-ui       : {summary.get('panel_version') or '3.11.0-work-sun'}")
     if summary.get('consistency_status'):
@@ -778,6 +809,7 @@ def format_install_summary(summary):
     lines.extend([
         '',
         '  Смена заглушки    : sudo 3xui-work-sun web set <site-id> --reload-nginx',
+        '  CLI управление    : sudo 3xui-work-sun {core check-update|core update|rollback --list|inbound verify-h2flow}',
         '  ВАЖНО: сохраните логин/пароль и смените стартовый пароль после входа в панель.',
         sep,
         '',
@@ -1147,6 +1179,12 @@ def main():
                         help='suppress readable credentials summary at the end of installation')
     parser.add_argument('--skip-panel-install', action='store_true',
                         help='deploy web/CLI/systemd templates without invoking preview_install.py')
+    parser.add_argument('--no-openvpn', action='store_true',
+                        help='skip OpenVPN (Error-Free) starter inbound provisioning')
+    parser.add_argument('--openvpn-port', type=int, default=41194,
+                        help='preferred UDP port for OpenVPN (Error-Free) inbound')
+    parser.add_argument('--no-starter-inbounds', action='store_true',
+                        help='skip optional starter h2Flow and OpenVPN inbounds')
     args, passthrough = parser.parse_known_args()
 
     requested_version = _validate_version_selector(args.version) if str(args.version or '').strip() else ''
@@ -1173,6 +1211,8 @@ def main():
             'project': contract.PROJECT_NAME,
             'active_placeholder': active_site,
             'requested_version': requested_version or _validate_release_tag(args.release_tag),
+            'openvpn_enabled': not (args.no_openvpn or args.no_starter_inbounds),
+            'openvpn_port': args.openvpn_port,
             'command': cmd,
         }, indent=2))
         return

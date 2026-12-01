@@ -2,6 +2,13 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [v1.3.1] — 2026-12-01
+
+### Added / Changed
+- **Самодостаточная установка в одну команду (`quick-install.sh`, 8 стартовых инбаундов «из коробки»):** чистая установка по умолчанию поднимает профиль ядра `jolymmiles-h2flow`, `VLESS XHTTP h2Flow` (7-й инбаунд) и `OpenVPN (Error-Free)` (8-й инбаунд через новый модуль `release/preview_openvpn.py` и CLI `3xui-work-sun inbound create-openvpn`), включая автоподбор свободного UDP-порта (`41194`), ECDSA P-256 PKI, NAT/UFW/nftables, systemd-сервис `x-ui-openvpn@<id>.service` и готовый профиль `/root/starter-openvpn.ovpn`.
+- **Новые управляемые флаги и строгий инвариант `--upgrade`:** добавлены `--no-openvpn`, `--ensure-openvpn`, `--openvpn-port`, `--openvpn-out-file`, `--no-h2flow-inbound`, `--no-starter-inbounds`. Режим `--upgrade` строго идемпотентен и сохраняет все существующие инбаунды, ключи, PKI, UUID и клиентов без дублирования.
+- **Актуализация документации и метаданных:** обновлены `README.md`, `docs/INSTALLATION.md`, `docs/OPERATIONS.md`, `docs/ARCHITECTURE.md`, `docs/UPGRADE_AND_ROLLBACK.md`, `docs/GUIDE_XRAY_CORE_AND_H2FLOW.md`, `docs/protocols/README.md` и `scripts/generate_release_notes.py`.
+
 ## [v1.3.0] — 2026-12-01
 
 ### Added / Changed

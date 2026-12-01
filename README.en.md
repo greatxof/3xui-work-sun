@@ -1,59 +1,53 @@
-# 3XUI-WORK-SUN
+# 🚀 3XUI-WORK-SUN
 
-Independent, production-hardened Debian 13 (`amd64`, `systemd`) server stack combining a hardened `3x-ui` panel (`3.11.0-work-sun`), `Xray` (`26.11.9`), strict two-domain `Nginx` + ACME TLS, an atomic multi-site offline HTML5 web placeholder manager, and **six independent native inbounds**.
+[![Release](https://img.shields.io/github/v/release/greatxof/3xui-work-sun?color=blue)](https://github.com/greatxof/3xui-work-sun/releases/latest)
+[![Core CI](https://github.com/greatxof/3xui-work-sun/actions/workflows/core-ci.yml/badge.svg)](https://github.com/greatxof/3xui-work-sun/actions/workflows/core-ci.yml)
+[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=greatxof_3xui-work-sun&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=greatxof_3xui-work-sun)
+![Go Pure-Go SQLite](https://img.shields.io/badge/Go-CGO__ENABLED%3D0%20Pure--Go%20SQLite-00ADD8)
+![Arch](https://img.shields.io/badge/arch-linux%2Famd64%20%7C%20linux%2Farm64-brightgreen)
 
-Repository: `https://github.com/greatxof/3xui-work-sun` (standalone repository, not a GitHub fork).
+Standalone, production-hardened Debian 13 (`systemd`) stack combining a Pure-Go SQLite `3x-ui` panel (`CGO_ENABLED=0`, static `linux/amd64` & `linux/arm64` binaries without `glibc`), `Jolymmiles/Xray-core` / `upstream`, strict two-domain `Nginx` + ACME TLS, five offline HTML5 web decoys, VPS country-flag inbound remarks, and **all 8 starter inbounds out of the box** — including `VLESS XHTTP h2Flow` and `OpenVPN (Error-Free)`.
 
-## Architecture Highlights
+Repository: `https://github.com/greatxof/3xui-work-sun` (public standalone repository, no `GH_TOKEN` or SSH keys required).
 
-- **Six Independent Native Inbounds**:
-  - `VLESS-REALITY-XHTTP-H2` (P0, TCP `8443`, Xray)
-  - `VLESS-TLS-XHTTP-H2` (P1, public TCP `443` via Nginx TLS → `127.0.0.1:19441`, Xray)
-  - `VLESS-REALITY-VISION` (P3, TCP `9443`, raw/`tcp` + `xtls-rprx-vision`, Xray)
-  - `WIREGUARD` (UDP `51820`, `10.89.8.0/24`, `noKernelTun: true`, MTU `1420`, pure WireGuard with zero AWG parameters, Xray)
-  - `AMNEZIAWG-3.1` (UDP `29177`, `10.88.32.0/24`, embedded `amneziawgnet` + `amneziawg-go 3.1.20260828` + `awg 3.1.20260812` + `HeaderProtectionKey`, `kernelMode: false`, MTU `1420`)
-  - `HYSTERIA2` (UDP `24443`, Hysteria v2 QUIC/TLS ALPN `h3`, strict system CA verification, Xray)
-- **Strict WireGuard / AmneziaWG 3.1 Isolation**: separate runtime owners, UDP listeners, keys, subnets, peers, and acceptance tests.
-- **Five Production Hardening Pillars (`H01–H05`)**:
-  - **H01**: True zero-downtime `AMNEZIAWG-3.1` peer CRUD via hot gRPC reconcile (`0` Xray restarts, `0` drops on surviving peers, `< 1 s` convergence).
-  - **H02**: Crash-safe atomic JSON journals (`O_CREAT|O_EXCL|O_NOFOLLOW`, `fsync` + dir `fsync` + integrity sidecars), fail-closed `RECOVERY_REQUIRED`, `SQLite PRAGMA integrity_check`, `veth` TOCTOU/ABA guard (`CAP_NET_ADMIN`), and verified hard power-cut recovery.
-  - **H03**: Independent WireGuard & AmneziaWG 3.1 PMTUD + encapsulation + PQ TLSv1.3 (`X25519MLKEM768`) matrix across client MTUs `1420..1280` while preserving server MTU `1420`.
-  - **H04**: 9-stage `SafeUpdater` (`CHECK → VERIFY → BACKUP → DRY_RUN → STAGING → TEST → DEPLOY → VERIFY_POST → COMPLETE`) with Ed25519 manifest signature checks, SHA256/ELF64 verification, and automatic rollback.
-  - **H05**: Ed25519-signed `release-manifest.json` + `.sig` and `scripts/verify_release_consistency.py` enforcing source-to-production parity.
-- **Multi-Site Offline Web Placeholders**: five byte-identical zero-external-request HTML5 sites (`xonix`, `screenlab-v2`, `ekranlab-offline`, `lode-runner`, `lode-runner-mac1984`) with atomic symlink switching (`3xui-work-sun web ...`), `/favicon.ico → 204`, zero Xray restarts, and zero VPN drops.
-
-## Quick Start (One-Line Public Install / Upgrade — No `GH_TOKEN` Required)
+## ⚡ One-Command Install & Upgrade
 
 ```bash
-# Clean install (6 native inbounds + Jolymmiles Xray-core + h2Flow inbound with REALITY auto Self-Steal):
+# Full clean install (8 starter inbounds out of the box, including OpenVPN Error-Free):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
-  --domain example.com \
+  --domain vpn.example.com \
   --sub-domain sub.example.com \
-  --acme-email admin@example.com \
-  --core jolymmiles-h2flow \
-  --with-h2flow-inbound \
-  --reality-mode auto
+  --acme-email admin@example.com
 
-# In-place upgrade over an existing host:
+# Skip OpenVPN (7 inbounds) or skip both optional starter inbounds (--no-starter-inbounds):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
-  --upgrade --core jolymmiles-h2flow
+  --domain vpn.example.com --sub-domain sub.example.com --no-openvpn
 
-# Manual CLI & verification after install:
-sudo 3xui-work-sun web list
-sudo 3xui-work-sun preflight check-config --config /opt/3xui-pro-fork/panel/bin/config.json --json
-sudo 3xui-work-sun inbound verify-h2flow --json
+# Idempotent in-place upgrade (creates /root/backups/3xui-work-sun/<UTC>-<VER>/ snapshot, preserves DB/PKI/clients):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade
 
-sudo python3 /opt/3xui-work-sun/scripts/verify_release_consistency.py \
-  --installed --require-signature
+# Pin release version or roll back:
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade --version v1.3.1
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --rollback --yes
 ```
 
-## Documentation Index
+## 🧩 8 Pre-Installed Inbounds
 
-- Primary Russian overview: [README.md](README.md)
-- Final Migration & Qualification Report (sections A–L, honest Quality Gates): [docs/FINAL_PROJECT_MIGRATION_REPORT.md](docs/FINAL_PROJECT_MIGRATION_REPORT.md)
-- Architecture & ADRs: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DECISIONS.md](docs/DECISIONS.md)
-- Installation, Upgrade & Recovery: [docs/INSTALLATION.md](docs/INSTALLATION.md), [docs/UPGRADE_AND_ROLLBACK.md](docs/UPGRADE_AND_ROLLBACK.md), [docs/RECOVERY.md](docs/RECOVERY.md)
-- Operations & Testing: [docs/OPERATIONS.md](docs/OPERATIONS.md), [docs/TESTING.md](docs/TESTING.md)
-- Protocols: [docs/protocols/README.md](docs/protocols/README.md)
-- Production Hardening (`H01–H05`): [docs/hardening01/H01_AWG_ZERO_DOWNTIME.md](docs/hardening01/H01_AWG_ZERO_DOWNTIME.md) … [H05](docs/hardening01/H05_RELEASE_CONSISTENCY.md)
-- Web Placeholders & Browser QA: [docs/web/README.md](docs/web/README.md), [docs/web/BROWSER_QA_REPORT.md](docs/web/BROWSER_QA_REPORT.md)
+1. `VLESS-REALITY-XHTTP-H2` (TCP `8443`, Xray)
+2. `VLESS-TLS-XHTTP-H2` (TCP `443` via Nginx TLS → `127.0.0.1:19441`, Xray)
+3. `VLESS-REALITY-VISION` (TCP `9443`, Raw TCP + `xtls-rprx-vision`, Xray)
+4. `WIREGUARD` (UDP `51820`, `10.89.8.0/24`, `noKernelTun: true`, MTU `1420`, Xray)
+5. `AMNEZIAWG-3.1` (UDP `29177`, `10.88.32.0/24`, embedded `amneziawgnet 3.1.20260828`, `HeaderProtectionKey`, zero-downtime H01 reconcile)
+6. `HYSTERIA2` (UDP `24443`, QUIC/TLS ALPN `h3`, Xray)
+7. `XHTTP-REALITY-ENC-H2FLOW` (TCP `10443`, XHTTP + REALITY Self-Steal + `VLESS Encryption` + `h2Flow`/`h2mux`)
+8. `OpenVPN (Error-Free)` (UDP `41194`, patched `openvpn-errorfree` managed via `x-ui-openvpn@<id>.service`, ECDSA P-256 PKI, `tls-crypt`, `.ovpn` endpoint `panel/api/inbounds/<id>/ovpn/<email>`)
+
+## Documentation
+
+- Primary overview (Russian): [README.md](README.md)
+- Installation & Flags: [docs/INSTALLATION.md](docs/INSTALLATION.md)
+- Operations & Diagnostics: [docs/OPERATIONS.md](docs/OPERATIONS.md)
+- Upgrade & Rollback: [docs/UPGRADE_AND_ROLLBACK.md](docs/UPGRADE_AND_ROLLBACK.md)
+- Architecture & Recovery: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DECISIONS.md](docs/DECISIONS.md), [docs/RECOVERY.md](docs/RECOVERY.md)
+- H2Flow Guide & Protocols: [docs/GUIDE_XRAY_CORE_AND_H2FLOW.md](docs/GUIDE_XRAY_CORE_AND_H2FLOW.md), [docs/protocols/README.md](docs/protocols/README.md)
+- Hardening (`H01–H05`): [H01](docs/hardening01/H01_AWG_ZERO_DOWNTIME.md) … [H05](docs/hardening01/H05_RELEASE_CONSISTENCY.md)

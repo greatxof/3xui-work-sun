@@ -9,12 +9,14 @@ try:
     import inbound_h2flow as h2flow_mod
     import panel_rollback as rollback_mod
     import path_safety
+    import preview_openvpn as ovpn_mod
     import xray_core_manager as core_mgr
     import xray_preflight as preflight
 except ImportError:  # pragma: no cover
     from release import inbound_h2flow as h2flow_mod
     from release import panel_rollback as rollback_mod
     from release import path_safety
+    from release import preview_openvpn as ovpn_mod
     from release import xray_core_manager as core_mgr
     from release import xray_preflight as preflight
 
@@ -165,6 +167,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_vfy.add_argument('--no-restart', action='store_true')
     p_vfy.add_argument('--json', action='store_true')
 
+    p_ovpn = ib_sub.add_parser(
+        'create-openvpn',
+        help='Idempotently provision starter OpenVPN (Error-Free) inbound and export .ovpn',
+    )
+    p_ovpn.add_argument('--port', type=int, default=ovpn_mod.OPENVPN_DEFAULT_PORT, help='Preferred UDP port (default: 41194)')
+    p_ovpn.add_argument('--explicit-port', action='store_true', help='Fail instead of auto-selecting if port is busy')
+    p_ovpn.add_argument('--server-host', help='Override public domain/IP for .ovpn remote host')
+    p_ovpn.add_argument('--subnet', default=ovpn_mod.OPENVPN_DEFAULT_SUBNET, help='OpenVPN IPv4 tunnel CIDR')
+    p_ovpn.add_argument('--email', default=ovpn_mod.OPENVPN_DEFAULT_CLIENT_EMAIL, help='Starter OpenVPN client email')
+    p_ovpn.add_argument('--out-ovpn', type=Path, help='Optional output file path for client .ovpn profile (0600)')
+    p_ovpn.add_argument('--panel-state-file', type=Path, default=ovpn_mod.DEFAULT_PANEL_STATE_FILE)
+    p_ovpn.add_argument('--no-verify-systemd', action='store_true', help='Skip waiting for x-ui-openvpn@<id>.service active state')
+    p_ovpn.add_argument('--json', action='store_true')
+
     # --- preflight ---
     pf_p = sub_root.add_parser('preflight', help='Xray v26.11.9+ preflight checks and safer config apply')
     pf_sub = pf_p.add_subparsers(dest='action', required=True)
@@ -229,7 +245,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     try:
-        for attr in ('config_path', 'state_file', 'backup_root', 'backup_dir', 'panel_state_file', 'db_path', 'out_file', 'config', 'candidate', 'data_dir', 'state_dir', 'opt_panel', 'opt_work_sun'):
+        for attr in ('config_path', 'state_file', 'backup_root', 'backup_dir', 'panel_state_file', 'db_path', 'out_file', 'out_ovpn', 'config', 'candidate', 'data_dir', 'state_dir', 'opt_panel', 'opt_work_sun'):
             if hasattr(args, attr):
                 setattr(args, attr, _opt_path(getattr(args, attr)))
         if hasattr(args, 'bin_path'):
@@ -386,6 +402,17 @@ def main(argv: list[str] | None = None) -> int:
                 )
                 _emit(res, args.json)
                 return 0 if res.get('status') in ('OK', 'REPAIRED') else 1
+            elif args.action == 'create-openvpn':
+                res = ovpn_mod.provision_openvpn_inbound(
+                    panel_state_file=args.panel_state_file,
+                    port=args.port,
+                    explicit_port=args.explicit_port,
+                    share_host=args.server_host,
+                    subnet=args.subnet,
+                    client_email=args.email,
+                    out_ovpn_path=args.out_ovpn,
+                    verify_systemd=not args.no_verify_systemd,
+                )
             else:
                 parser.error(f'unsupported inbound action: {args.action}')
                 return 2
@@ -449,7 +476,7 @@ def main(argv: list[str] | None = None) -> int:
 
         _emit(res, args.json)
         return 0
-    except (core_mgr.CoreManagerError, preflight.PreflightError, h2flow_mod.InboundH2FlowError, rollback_mod.RollbackError, OSError, ValueError) as exc:
+    except (core_mgr.CoreManagerError, preflight.PreflightError, h2flow_mod.InboundH2FlowError, ovpn_mod.OpenVPNProvisionError, rollback_mod.RollbackError, OSError, ValueError) as exc:
         if getattr(args, 'json', False):
             print(json.dumps({'status': 'ERROR', 'error': str(exc)}, ensure_ascii=False))
         else:

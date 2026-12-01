@@ -130,13 +130,13 @@
       "users"
     ]
   },
-  "generatedAtUtc": "2026-12-01T04:43:44Z",
+  "generatedAtUtc": "2026-12-01T09:30:25Z",
   "git": {
     "branch": "main",
-    "buildCommit": "9cee5460961f1f946cb7fbbabc7098f1c8f4cb88",
-    "releaseTag": "v1.3.0",
+    "buildCommit": "411990da166cf4f685fae19fdc1a222e5f0279ab",
+    "releaseTag": "v1.3.1",
     "repository": "https://github.com/greatxof/3xui-work-sun",
-    "sourceCommit": "9cee5460961f1f946cb7fbbabc7098f1c8f4cb88"
+    "sourceCommit": "411990da166cf4f685fae19fdc1a222e5f0279ab"
   },
   "project": "3xui-work-sun",
   "releaseFiles": {
@@ -145,7 +145,7 @@
     "configs/systemd/3xui-work-sun.service": "9c06f65adfbe55a45f65c4bcad002bb0c1a76ad2999c7fef70fa40da1e9cd8ba",
     "configs/systemd/x-ui-openvpn@.service": "2bcd2f281affdb7db64d1c0badc1795411067b46aed55ec9967e5560432049b5",
     "install.sh": "b2c8d38b221fc1e03a0ac45063c91e114aaafc993faee768f61a8acbeb151729",
-    "quick-install.sh": "16599a09fb209ca9f319bb0640caffc4c26f5891f46a478a078840cd41177066",
+    "quick-install.sh": "33ffc8204c9870d5e7a6f96a4a192ff8de914cfe180fcb8a87c0f39ede0a5a3d",
     "release/3xui-pro-fork-awg.service": "42cd710c66589711a7464e251beb57dba3e495ba78b1aca50e8154638a8bdcd4",
     "release/3xui-pro-fork.service": "4dab75591a00295e56b10f2a96a65e585bbe78216c332123e96aad1cd4f5bea1",
     "release/awg_config_candidate.py": "db1c55707a0fcf1b3557a8a91ffab4dc9d4f900c1f6d4d63371320a733a06a7b",
@@ -162,6 +162,7 @@
     "release/preview_hysteria2.py": "fea37eb3eda094f28dc3ce6377c365dde8346be92426f83ac7cd05ca433045f0",
     "release/preview_install.py": "cd45f16426a15e721d55bb0fdd104ce9465fb7ad4731ddb53d9cd53ee3014bc2",
     "release/preview_nginx_packages.py": "6e0f6f2de0930ef827db92ef6a147fa3b517ec2c54b0fa21d0b85fa58f2c8bb7",
+    "release/preview_openvpn.py": "c56f810fa537cec933f356dec2ac302ea03b2ef40ab67277e6de4f44f3036594",
     "release/preview_panel_api.py": "3216aa857d39aa31ea4ba4db44a272698ec6dc32481a14d85757211b2fe6cc4f",
     "release/preview_panel_inbounds.py": "a10a14defc3aa2edc0ee63a030f0828f776c3ff0ae52fd4e6e0f5f98a211c518",
     "release/preview_profiles.py": "57fe6e33a3c62c540f51cd9471fe0d38b0fe3e46dec1bfd804413c977f71b881",
@@ -172,15 +173,15 @@
     "release/recovery_journal.py": "2fe1cf665a29b1c960e03ae384004156f3d26104e63924d40b255e30bdc15a46",
     "release/release_contract.py": "a3fc145ead476d3023261a65c83896f34a987809650c964f1125c57ff6239101",
     "release/safe_updater.py": "6db8fce7181ab73088f5b327ac3c30f0dac146b4c8e6d096f380e2d19f37d7a8",
-    "release/universal_installer.py": "b94d8c3ad80f349f94b830f203cc9bbf28d2933237029a30f8cbc69b8c370c10",
+    "release/universal_installer.py": "14a173b00a6a75c18d99253fe4edac15d62c32113ed213c68c8361c509b06b4a",
     "release/upgrade_candidate.py": "ca94f08eef511cc53c11ba67145db86f89adc96c63775fc94fede7b0dcff6a8a",
     "release/veth_guard.py": "f3307432829b3aa1a35ee4cfeae715a1a35d4fe7fbe22b1ee7db6e14360e8bc3",
     "release/vps_geo_remark.py": "272f546de39654bf4889496c1e8aef12a2119a0179ec4b14f9313b7369fcc1e9",
-    "release/work_sun_cli.py": "8752a48717a0f419a26941390a15a350d0d577531f386a4c80e44c75c48a6e27",
+    "release/work_sun_cli.py": "5e49384f68dde4b71f880cfc5138891c5760d06433707852c66c009e7149a4cc",
     "release/xray_core_manager.py": "91ee00f9f4633611bf3906fc8c300653e270d8b7dd370af402f2039f0f6661a6",
     "release/xray_preflight.py": "ba67a30b3c39e25a873ddb40e90572122b869fa5aa9d2acdb89854334d0d62f7",
     "scripts/generate_release_manifest.py": "953063d66d7e8485b94bb10e573774988b0afca0527ef12347ee0ce4b289e6c0",
-    "scripts/generate_release_notes.py": "d909ea4d6336c17e0d81b6ee64a6d766b1fac33a69b9644cbf340d2f588074c6",
+    "scripts/generate_release_notes.py": "e035c47efc1433f39cc63feb44d151fae0f977df528c21055406c5a0535c805d",
     "scripts/mtu_pqtls_matrix.py": "fbcca9cc4df83dc7db2893c7c2cf70f3c0d50491e8e8335fbd516ef79cdc2122",
     "scripts/secret_scan.py": "004c19a5dd706993a1456eed2cd2fd267caea4fbc6751d48ddcff4e42812e94c",
     "scripts/verify_release_consistency.py": "f0bbb7c17b6a1987a8d82cf15cffe43ab5c97c55decf1790b2a9630f966fb1d7",

@@ -6,7 +6,7 @@
 - Права: `root`.
 - Доступный Python 3 (`>= 3.11`, в Debian 13 штатно `3.13`).
 - Два DNS-имени, указывающих на IPv4-адрес сервера (основной домен decoy/панели/P1 и отдельный домен подписок).
-- Свободные порты: TCP `80`, `443`, `8443`, `9443`; UDP `51820`, `29177`, `24443`.
+- Свободные порты: TCP `80`, `443`, `8443`, `9443`, `10443`; UDP `51820`, `29177`, `24443`, `41194`.
 - Ресурсы и ядро: минимум `512 MiB` свободного места на диске, минимум `128 MiB` доступной RAM (`MemAvailable`), символьное устройство `/dev/net/tun` и capability `CAP_NET_ADMIN`.
 
 ### 1.1. Системные и runtime-пакеты Debian 13 (`apt`)
@@ -50,26 +50,27 @@ sudo apt-get install -y --no-install-recommends wireguard-tools dnsutils iputils
 
 ## Установка из GitHub (публичный репозиторий)
 
-Репозиторий проекта: `https://github.com/greatxof/3xui-work-sun.git` (публичный репозиторий, ветка по умолчанию: `main`, релизный тег: `v1.1.0`). Авторизация GitHub (`GH_TOKEN`, PAT или SSH-ключи) **не требуется**.
+Репозиторий проекта: `https://github.com/greatxof/3xui-work-sun.git` (публичный репозиторий, ветка по умолчанию: `main`). Авторизация GitHub (`GH_TOKEN`, PAT или SSH-ключи) **не требуется**.
 
-### Установка в одну команду (`quick-install.sh`)
+### Установка в одну команду (`quick-install.sh`, все 8 инбаундов «из коробки»)
 
 ```bash
-# Стандартная установка 6 Inbounds:
+# Полная чистая установка: 6 базовых инбаундов + Jolymmiles/Xray-core + VLESS XHTTP h2Flow + OpenVPN (Error-Free) + 5 заглушек:
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
-  --domain example.com \
+  --domain vpn.example.com \
   --sub-domain sub.example.com \
   --acme-email admin@example.com \
   --web-placeholder xonix
 
-# Или с переключением на Jolymmiles/Xray-core и созданием h2Flow Inbound:
+# Без OpenVPN (7 инбаундов) или без стартовых h2Flow/OpenVPN (6 инбаундов):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
-  --domain example.com \
-  --sub-domain sub.example.com \
-  --acme-email admin@example.com \
-  --core jolymmiles-h2flow \
-  --with-h2flow-inbound \
-  --reality-mode auto
+  --domain vpn.example.com --sub-domain sub.example.com --no-openvpn
+
+# Идемпотентное обновление поверх установленного сервера (сохраняет SQLite, PKI OpenVPN и всех клиентов, создаёт бэкап /root/backups/3xui-work-sun/<UTC>-<VER>/):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade
+
+# Откат к последнему или указанному бэкапу:
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --rollback --yes
 ```
 
 > Переменная `GH_TOKEN` не нужна для публичного доступа; задавать её имеет смысл только опционально, если с IP-адреса сервера исчерпан анонимный rate-limit GitHub API.
@@ -158,9 +159,9 @@ sudo python3 /opt/3xui-work-sun/scripts/verify_release_consistency.py \
   --installed --prefix /opt/3xui-pro-fork --systemd-unit 3xui-pro-fork.service --require-signature
 ```
 
-## 2. Свежая установка 6 Inbounds + Web Placeholder
+## 2. Прямой вызов `./install.sh` (`release/universal_installer.py`)
 
-Точка входа: `./install.sh` → `release/universal_installer.py`:
+Точка входа базового 6-inbound слоя (`./install.sh` → `release/universal_installer.py`, вызывается автоматически из `quick-install.sh`):
 
 ```bash
 sudo ./install.sh \
@@ -183,20 +184,23 @@ sudo ./install.sh \
 | `--wg-port` / `--wg-subnet` | `51820` / `10.89.8.0/24` | Порт и подсеть чистого WireGuard |
 | `--awg-port` / `--awg-subnet` | `29177` / `10.88.32.0/24` | Порт и подсеть embedded AmneziaWG 3.1 |
 | `--hy2-port` | `24443` | UDP-порт Hysteria2 v2 |
-| `--panel-binary` | *авто (`dist/` или GitHub Release `v1.1.0`)* | Путь к локальному бинарнику `x-ui-linux-amd64` (`H01`) |
-| `--release-tag` | `v1.1.0` | Тег GitHub Release для автозагрузки бинарника `H01` |
+| `--panel-binary` | *авто (`dist/` или GitHub Release)* | Путь к локальному статическому бинарнику `x-ui-linux-<arch>` (`CGO_ENABLED=0`) |
+| `--release-tag` | `v1.3.1` | Тег GitHub Release для автозагрузки бинарников `x-ui` и `openvpn-errorfree` |
+| `--no-openvpn` | выкл | Пропустить автосоздание стартового инбаунда `OpenVPN (Error-Free)` |
+| `--openvpn-port` | `41194` | Предпочтительный UDP-порт для `OpenVPN (Error-Free)` |
+| `--no-starter-inbounds` | выкл | Пропустить дополнительные стартовые инбаунды (`h2Flow` и `OpenVPN`) |
 | `--no-print-credentials` | выкл | Не выводить итоговый блок с учётными данными панели |
 | `--dry-run` | выкл | Проверка параметров и окружения без мутации системы |
 | `--vless-only` | выкл | Legacy opt-out режим (3 VLESS + standalone `awg.service` на `/30`) |
 
 ## 3. Что выполняет установщик
 
-1. Проверяет Debian 13 `x86_64`, systemd и pinned-пакеты Nginx Security (`release/preview_nginx_packages.py`).
-2. Автоматически подготавливает стек закреплённых компонентов и пропатченный бинарник `panel/x-ui` (`3.11.0-work-sun`, `H01`) с проверкой SHA256 (из `--panel-binary`, `./dist/x-ui-linux-amd64`, `gh release` или GitHub API через токен/учётные данные `git`).
-3. Разворачивает бинарники `/opt/3xui-pro-fork`, каталог управления `/opt/3xui-work-sun` и CLI `/usr/local/bin/3xui-work-sun`.
-4. Создаёт 25-табличную SQLite БД, строгий двухдоменный Nginx-конфиг (`two-domain-strict.conf.template`), SAN-сертификат ACME и 6 управляемых inbounds.
+1. Проверяет Debian 13 (`amd64` / `arm64` для статических бинарников, `systemd`) и pinned-пакеты Nginx Security (`release/preview_nginx_packages.py`).
+2. Загружает статический pure-Go бинарник `panel/x-ui` (`CGO_ENABLED=0`, `modernc.org/sqlite`, без `glibc`) и `openvpn-errorfree` (`x86_64`/`aarch64`) из подписанного GitHub Release с проверкой Ed25519 и SHA-256.
+3. Разворачивает `/opt/3xui-pro-fork`, каталог управления `/opt/3xui-work-sun` и CLI `/usr/local/bin/3xui-work-sun`.
+4. Создаёт 25-табличную SQLite БД, строгий двухдоменный Nginx-конфиг (`two-domain-strict.conf.template` с терминацией TLS для панели и подписок), SAN-сертификат ACME и **все 8 стартовых инбаундов** (`VLESS REALITY XHTTP`, `VLESS TLS XHTTP`, `VLESS REALITY Vision`, `WireGuard`, `AmneziaWG 3.1`, `Hysteria2`, `VLESS XHTTP h2Flow`, `OpenVPN Error-Free` + ECDSA P-256 PKI + `x-ui-openvpn@<id>.service` + `/root/starter-openvpn.ovpn`).
 5. Инициализирует `/var/www/3xui-work-sun/` с правами `0755` на каталоги (независимо от `umask 077`), активирует выбранную заглушку и включает `/favicon.ico → 204`.
-6. Записывает `/var/lib/3xui-work-sun/installed-release.json`, запускает проверку `verify_release_consistency.py --installed --require-signature` и выводит полную сводку доступа (URL панели, логин, пароль, API-токен, URL подписок, веб-заглушка и порты 6 протоколов).
+6. Записывает `/var/lib/3xui-work-sun/installed-release.json`, проверяет `verify_release_consistency.py --installed --require-signature` и выводит полную сводку доступа (URL панели, логин, пароль, API-токен, URL подписок, путь к `.ovpn` и CLI-команды).
 
 ## 4. Деинсталляция (`uninstall.sh`)
 
