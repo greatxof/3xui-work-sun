@@ -34,8 +34,6 @@ RFC1918_BYPASS_CIDRS = (
 )
 _DEFAULT_ROUTE_CIDR = str(ipaddress.IPv4Network((0, 0)))
 _DEFAULT_CLIENT_ADDR = str(ipaddress.IPv4Interface((0x0A590802, 32)))
-_SPLIT_EXAMPLE_CDN = str(ipaddress.IPv4Network((0x68100000, 12)))
-_SPLIT_EXAMPLE_TG = str(ipaddress.IPv4Network((0x959AA000, 20)))
 _X25519_P = (1 << 255) - 19
 
 
@@ -152,12 +150,12 @@ def render_mikrotik_wireguard_rsc(
     mtu: int,
     client: dict,
     endpoint_host: str,
-    mode: str = 'split',
+    mode: str = 'full',
 ) -> str:
-    """Render a RouterOS 7.x WireGuard .rsc configuration script."""
-    norm_mode = str(mode or 'split').strip().lower()
-    if norm_mode not in ('split', 'full'):
-        raise RouterExportError(f'invalid mode {mode!r}: must be split or full')
+    """Render a full-tunnel RouterOS 7.x WireGuard .rsc configuration script."""
+    norm_mode = str(mode or 'full').strip().lower()
+    if norm_mode != 'full':
+        raise RouterExportError(f'invalid mode {mode!r}: only full mode is supported')
 
     server_pub = wireguard_public_key_from_private(server_private_key)
     priv_key = sanitize_routeros_value(client.get('privateKey') or '')
@@ -204,22 +202,22 @@ def render_mikrotik_wireguard_rsc(
     for cidr in RFC1918_BYPASS_CIDRS:
         lines.append(f'/ip firewall address-list add list=vpn-bypass-list address={cidr} comment="RFC1918/LAN bypass"')
 
-    if norm_mode == 'split':
-        lines.extend([
-            f'/ip firewall address-list add list=vpn-route-list address={_SPLIT_EXAMPLE_CDN} comment="Example CDN/AI subnet"',
-            f'/ip firewall address-list add list=vpn-route-list address={_SPLIT_EXAMPLE_TG} comment="Example Telegram subnet"',
-            '# RouterOS 7 domain-based split example (add any target domains):',
-            '# /ip firewall address-list add list=vpn-route-list address=chatgpt.com',
-            '# /ip firewall address-list add list=vpn-route-list address=youtube.com',
-            '/ip firewall mangle add chain=prerouting dst-address-list=vpn-bypass-list action=accept comment="Bypass LAN"',
-            f'/ip firewall mangle add chain=prerouting src-address-list=!vpn-bypass-list dst-address-list=vpn-route-list action=mark-routing new-routing-mark=vpn-wg passthrough=no comment="{comment}"',
-        ])
+    try:
+        ip_obj = ipaddress.ip_address(host)
+        is_ipv4 = ip_obj.version == 4
+    except ValueError:
+        is_ipv4 = False
+    if is_ipv4:
+        lines.append(f':local endpointIp "{host}"')
     else:
-        lines.extend([
-            f'/ip firewall address-list add list=vpn-bypass-list address="{host}" comment="VPN server endpoint"',
-            '/ip firewall mangle add chain=prerouting dst-address-list=vpn-bypass-list action=accept comment="Bypass LAN and VPN endpoint"',
-            f'/ip firewall mangle add chain=prerouting dst-address-list=!vpn-bypass-list action=mark-routing new-routing-mark=vpn-wg passthrough=no comment="{comment}"',
-        ])
+        lines.append(f':local endpointIp [:resolve "{host}"]')
+    lines.extend([
+        f':local wanGw [/ip route get ([/ip route find where dst-address={_DEFAULT_ROUTE_CIDR} active=yes routing-table=main]->0) gateway]',
+        '/ip route add dst-address=($endpointIp . "/32") gateway=$wanGw routing-table=main comment="Bypass VPN endpoint via main gateway"',
+        f'/ip firewall address-list add list=vpn-bypass-list address="{host}" comment="VPN server endpoint"',
+        '/ip firewall mangle add chain=prerouting dst-address-list=vpn-bypass-list action=accept comment="Bypass LAN and VPN endpoint"',
+        f'/ip firewall mangle add chain=prerouting dst-address-list=!vpn-bypass-list action=mark-routing new-routing-mark=vpn-wg passthrough=no comment="{comment}"',
+    ])
 
     return '\n'.join(lines) + '\n'
 
@@ -246,7 +244,7 @@ def export_router_profile(
     inbound_id: int,
     client_selector: str | None = None,
     target: str = 'mikrotik',
-    mode: str = 'split',
+    mode: str = 'full',
     endpoint_host: str | None = None,
     db_path: Path | None = None,
     out_path: Path | None = None,

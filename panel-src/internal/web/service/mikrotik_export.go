@@ -12,8 +12,7 @@ import (
 )
 
 const (
-	MikroTikModeSplit = "split"
-	MikroTikModeFull  = "full"
+	MikroTikModeFull = "full"
 )
 
 // SanitizeRouterOSValue strips control chars and RouterOS script-injection characters
@@ -68,10 +67,10 @@ func RenderMikroTikWireGuardRSC(
 	}
 	normMode := strings.ToLower(strings.TrimSpace(mode))
 	if normMode == "" {
-		normMode = MikroTikModeSplit
+		normMode = MikroTikModeFull
 	}
-	if normMode != MikroTikModeSplit && normMode != MikroTikModeFull {
-		return "", fmt.Errorf("invalid mikrotik mode %q: must be split or full", mode)
+	if normMode != MikroTikModeFull {
+		return "", fmt.Errorf("invalid mikrotik mode %q: only full mode is supported", mode)
 	}
 	if inbound.Protocol == model.AmneziaWG {
 		return "", fmt.Errorf("stock MikroTik RouterOS 7 does not support AmneziaWG 3.1 obfuscation (Jc/Jmin/Jmax/S1..S4/H1..H4); use native AmneziaWG .conf export")
@@ -158,19 +157,16 @@ func RenderMikroTikWireGuardRSC(
 		b.WriteString(fmt.Sprintf("/ip firewall address-list add list=vpn-bypass-list address=%s comment=\"RFC1918/LAN bypass\"\n", cidr))
 	}
 
-	if normMode == MikroTikModeSplit {
-		b.WriteString(fmt.Sprintf("/ip firewall address-list add list=vpn-route-list address=%s comment=\"Example CDN/AI subnet\"\n", cidrStr(104, 16, 0, 0, 12)))
-		b.WriteString(fmt.Sprintf("/ip firewall address-list add list=vpn-route-list address=%s comment=\"Example Telegram subnet\"\n", cidrStr(149, 154, 160, 0, 20)))
-		b.WriteString("# RouterOS 7 domain-based split example (add any target domains):\n")
-		b.WriteString("# /ip firewall address-list add list=vpn-route-list address=chatgpt.com\n")
-		b.WriteString("# /ip firewall address-list add list=vpn-route-list address=youtube.com\n")
-		b.WriteString("/ip firewall mangle add chain=prerouting dst-address-list=vpn-bypass-list action=accept comment=\"Bypass LAN\"\n")
-		b.WriteString(fmt.Sprintf("/ip firewall mangle add chain=prerouting src-address-list=!vpn-bypass-list dst-address-list=vpn-route-list action=mark-routing new-routing-mark=vpn-wg passthrough=no comment=\"%s\"\n", comment))
+	if ip := net.ParseIP(host); ip != nil && ip.To4() != nil {
+		b.WriteString(fmt.Sprintf(":local endpointIp \"%s\"\n", host))
 	} else {
-		b.WriteString(fmt.Sprintf("/ip firewall address-list add list=vpn-bypass-list address=\"%s\" comment=\"VPN server endpoint\"\n", host))
-		b.WriteString("/ip firewall mangle add chain=prerouting dst-address-list=vpn-bypass-list action=accept comment=\"Bypass LAN and VPN endpoint\"\n")
-		b.WriteString(fmt.Sprintf("/ip firewall mangle add chain=prerouting dst-address-list=!vpn-bypass-list action=mark-routing new-routing-mark=vpn-wg passthrough=no comment=\"%s\"\n", comment))
+		b.WriteString(fmt.Sprintf(":local endpointIp [:resolve \"%s\"]\n", host))
 	}
+	b.WriteString(fmt.Sprintf(":local wanGw [/ip route get ([/ip route find where dst-address=%s active=yes routing-table=main]->0) gateway]\n", anyRoute))
+	b.WriteString("/ip route add dst-address=($endpointIp . \"/32\") gateway=$wanGw routing-table=main comment=\"Bypass VPN endpoint via main gateway\"\n")
+	b.WriteString(fmt.Sprintf("/ip firewall address-list add list=vpn-bypass-list address=\"%s\" comment=\"VPN server endpoint\"\n", host))
+	b.WriteString("/ip firewall mangle add chain=prerouting dst-address-list=vpn-bypass-list action=accept comment=\"Bypass LAN and VPN endpoint\"\n")
+	b.WriteString(fmt.Sprintf("/ip firewall mangle add chain=prerouting dst-address-list=!vpn-bypass-list action=mark-routing new-routing-mark=vpn-wg passthrough=no comment=\"%s\"\n", comment))
 
 	return b.String(), nil
 }

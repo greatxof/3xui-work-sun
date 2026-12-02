@@ -12,6 +12,7 @@ try:
     import preview_openvpn as ovpn_mod
     import roscomvpn_sync as rosvpn_mod
     import router_export as router_mod
+    import security_hardening as sec_mod
     import sub_aggregator as subagg_mod
     import warp_presets as warp_mod
     import xray_core_manager as core_mgr
@@ -23,6 +24,7 @@ except ImportError:  # pragma: no cover
     from release import preview_openvpn as ovpn_mod
     from release import roscomvpn_sync as rosvpn_mod
     from release import router_export as router_mod
+    from release import security_hardening as sec_mod
     from release import sub_aggregator as subagg_mod
     from release import warp_presets as warp_mod
     from release import xray_core_manager as core_mgr
@@ -255,6 +257,19 @@ def build_parser() -> argparse.ArgumentParser:
         wp_mut.add_argument('--dry-run', action='store_true')
         wp_mut.add_argument('--json', action='store_true')
 
+    wp_clear = wp_sub.add_parser('clear', help='Remove all managed warp-masque presets')
+    wp_clear.add_argument('--db-path', type=Path, default=warp_mod.DEFAULT_DB_FILE)
+    wp_clear.add_argument('--config-path', type=Path, default=warp_mod.DEFAULT_XRAY_CONFIG_FILE)
+    wp_clear.add_argument('--bin-path', type=Path, default=warp_mod.DEFAULT_XRAY_BIN)
+    wp_clear.add_argument(
+        '--service',
+        default=warp_mod.DEFAULT_PANEL_SERVICE,
+        choices=('3xui-pro-fork.service', '3xui-pro-fork', 'x-ui.service', 'x-ui'),
+    )
+    wp_clear.add_argument('--no-restart', action='store_true')
+    wp_clear.add_argument('--dry-run', action='store_true')
+    wp_clear.add_argument('--json', action='store_true')
+
     rv_p = rt_sub.add_parser('roscomvpn', help='Manage hydraponique/roscomvpn-routing local cache')
     rv_sub = rv_p.add_subparsers(dest='rv_action', required=True)
 
@@ -277,7 +292,7 @@ def build_parser() -> argparse.ArgumentParser:
     rtr_exp.add_argument('--inbound', type=int, required=True, help='WireGuard inbound ID')
     rtr_exp.add_argument('--client', help='Client email or 0-based index (default: first client)')
     rtr_exp.add_argument('--target', default='mikrotik', choices=('mikrotik',), help='Target router OS')
-    rtr_exp.add_argument('--mode', default='split', choices=('split', 'full'), help='Routing mode')
+    rtr_exp.add_argument('--mode', default='full', choices=('full',), help='Routing mode (full tunnel)')
     rtr_exp.add_argument('--endpoint', help='Override public server endpoint host')
     rtr_exp.add_argument('--db-path', type=Path, default=router_mod.DEFAULT_DB_FILE)
     rtr_exp.add_argument('--out', type=Path, help='Optional output file path (.rsc)')
@@ -315,6 +330,25 @@ def build_parser() -> argparse.ArgumentParser:
     agg_ren.add_argument('--format', default='raw', choices=('raw', 'mihomo'))
     agg_ren.add_argument('--db-path', type=Path, default=subagg_mod.DEFAULT_DB_FILE)
     agg_ren.add_argument('--json', action='store_true')
+
+    # --- security ---
+    sec_p = sub_root.add_parser('security', help='Panel endpoint security hardening helpers')
+    sec_sub = sec_p.add_subparsers(dest='action', required=True)
+
+    sec_harden = sec_sub.add_parser(
+        'harden-endpoints',
+        help='Randomize default webPort (2053), subPath (/sub/), and subJsonPath (/json/) with atomic Nginx + SQLite rollback',
+    )
+    sec_harden.add_argument('--db-path', type=Path, default=sec_mod.DEFAULT_DB_FILE)
+    sec_harden.add_argument('--nginx-conf', type=Path, help='Override Nginx configuration path')
+    sec_harden.add_argument(
+        '--service',
+        default=sec_mod.DEFAULT_PANEL_SERVICE,
+        choices=('3xui-pro-fork.service', '3xui-pro-fork', 'x-ui.service', 'x-ui'),
+    )
+    sec_harden.add_argument('--backup-root', type=Path, default=sec_mod.DEFAULT_BACKUP_ROOT)
+    sec_harden.add_argument('--dry-run', action='store_true', help='Preview endpoint hardening without mutating files')
+    sec_harden.add_argument('--json', action='store_true')
 
     return parser
 
@@ -588,6 +622,17 @@ def main(argv: list[str] | None = None) -> int:
                         dry_run=args.dry_run,
                         restart=not args.no_restart,
                     )
+                elif args.wp_action == 'clear':
+                    res = warp_mod.mutate_preset(
+                        'all',
+                        apply=False,
+                        db_path=args.db_path,
+                        config_path=args.config_path,
+                        xray_bin=args.bin_path,
+                        service=args.service,
+                        dry_run=args.dry_run,
+                        restart=not args.no_restart,
+                    )
                 else:
                     parser.error(f'unsupported warp-preset action: {args.wp_action}')
                     return 2
@@ -648,13 +693,25 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 parser.error(f'unsupported sub-agg action: {args.action}')
                 return 2
+        elif args.section == 'security':
+            if args.action == 'harden-endpoints':
+                res = sec_mod.harden_endpoints(
+                    db_path=args.db_path,
+                    nginx_conf=args.nginx_conf,
+                    service=args.service,
+                    backup_root=args.backup_root,
+                    dry_run=args.dry_run,
+                )
+            else:
+                parser.error(f'unsupported security action: {args.action}')
+                return 2
         else:
             parser.error(f'unsupported section: {args.section}')
             return 2
 
         _emit(res, args.json)
         return 0
-    except (core_mgr.CoreManagerError, preflight.PreflightError, h2flow_mod.InboundH2FlowError, ovpn_mod.OpenVPNProvisionError, rollback_mod.RollbackError, warp_mod.WarpPresetError, rosvpn_mod.RoscomVPNSyncError, router_mod.RouterExportError, subagg_mod.SubAggregatorError, OSError, ValueError) as exc:
+    except (core_mgr.CoreManagerError, preflight.PreflightError, h2flow_mod.InboundH2FlowError, ovpn_mod.OpenVPNProvisionError, rollback_mod.RollbackError, warp_mod.WarpPresetError, rosvpn_mod.RoscomVPNSyncError, router_mod.RouterExportError, sec_mod.SecurityHardeningError, subagg_mod.SubAggregatorError, OSError, ValueError) as exc:
         if getattr(args, 'json', False):
             print(json.dumps({'status': 'ERROR', 'error': str(exc)}, ensure_ascii=False))
         else:

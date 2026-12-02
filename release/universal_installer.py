@@ -28,6 +28,7 @@ import backup_candidate as backup
 import path_safety
 import recovery_journal
 import release_contract as contract
+import security_hardening
 
 
 OPT_ROOT = Path('/opt/3xui-work-sun')
@@ -40,7 +41,7 @@ MIN_DISK_BYTES = 512 * 1024 * 1024
 MIN_RAM_BYTES = 128 * 1024 * 1024
 DEFAULT_WG_SUBNET = str(ipaddress.IPv4Network((int.from_bytes((10, 89, 8, 0), 'big'), 24)))
 DEFAULT_AWG_SUBNET = str(ipaddress.IPv4Network((int.from_bytes((10, 88, 32, 0), 'big'), 24)))
-DEFAULT_RELEASE_TAG = 'v1.4.1'
+DEFAULT_RELEASE_TAG = 'v1.4.2'
 DEFAULT_GITHUB_REPO = 'greatxof/3xui-work-sun'
 OPENVPN_ERRORFREE_BIN = Path('/usr/local/sbin/openvpn-errorfree')
 OPENVPN_CONFIG_DIR = Path('/etc/x-ui/openvpn')
@@ -757,6 +758,7 @@ def collect_install_summary(
     return {
         'panel_url': panel_url,
         'panel_path': panel_path,
+        'web_port': settings.get('webPort'),
         'username': username,
         'password': password,
         'api_token': panel_state.get('api_token'),
@@ -781,6 +783,7 @@ def format_install_summary(summary):
         '  3XUI-WORK-SUN — УСТАНОВКА ЗАВЕРШЕНА',
         sep,
         f"  URL панели        : {summary.get('panel_url') or 'см. /var/lib/3xui-pro-fork/preview-panel.json'}",
+        f"  Loopback порт     : 127.0.0.1:{summary.get('web_port') or '2053'}",
         f"  Логин             : {summary.get('username') or 'см. journalctl -u 3xui-pro-fork.service'}",
         f"  Пароль            : {summary.get('password') or 'используется существующий / смените в панели'}",
         f"  API Token         : {summary.get('api_token') or 'не задан'}",
@@ -1286,6 +1289,17 @@ def main():
                     if dst_sub.exists():
                         shutil.rmtree(dst_sub)
                     shutil.copytree(src_sub, dst_sub, symlinks=False)
+
+        if (
+            not args.skip_panel_install
+            and not args.migrate_panel_inbounds
+            and '--test-mode' not in passthrough
+            and (LEGACY_DATA / 'x-ui.db').is_file()
+        ):
+            security_hardening.harden_endpoints(
+                db_path=LEGACY_DATA / 'x-ui.db',
+                state_dir=LEGACY_DATA,
+            )
 
         write_installed_release_record(
             manifest_path=manifest_path,

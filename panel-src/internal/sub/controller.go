@@ -22,7 +22,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/openvpn"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
 )
 
@@ -855,8 +854,7 @@ func (a *SUBController) serveOpenVPNProfile(c *gin.Context) {
 	}
 	_, host, _, _ := a.subService.ResolveRequest(c)
 	subReq := a.subService.ForRequest(host)
-	opts := parseOpenVPNProfileOptions(c.Query("mode"), c.Query("routes"))
-	email, profile, status, err := subReq.ResolveOpenVPNProfileWithOptions(token, host, opts)
+	email, profile, status, err := subReq.ResolveOpenVPNProfile(token, host)
 	if err != nil {
 		c.Status(status)
 		return
@@ -869,20 +867,6 @@ func (a *SUBController) serveOpenVPNProfile(c *gin.Context) {
 		return
 	}
 	c.String(http.StatusOK, profile)
-}
-
-func parseOpenVPNProfileOptions(mode, rawRoutes string) openvpn.ClientProfileOptions {
-	opts := openvpn.ClientProfileOptions{
-		SplitRoute: strings.EqualFold(strings.TrimSpace(mode), "split"),
-	}
-	if strings.TrimSpace(rawRoutes) != "" {
-		for item := range strings.SplitSeq(rawRoutes, ",") {
-			if trimmed := strings.TrimSpace(item); trimmed != "" {
-				opts.Routes = append(opts.Routes, trimmed)
-			}
-		}
-	}
-	return opts
 }
 
 func asciiSafeFilename(raw string) string {

@@ -11,8 +11,6 @@ import {
   buildOpenVPNPanelExportUrl,
   downloadPanelExport,
   fetchPanelExportText,
-  type MikroTikExportMode,
-  type OpenVPNExportMode,
 } from '@/pages/clients/tunnelExport';
 
 export function MikroTikExportButtons({
@@ -24,19 +22,19 @@ export function MikroTikExportButtons({
 }) {
   const { t } = useTranslation();
   const [messageApi, messageContextHolder] = message.useMessage();
-  const [busyMode, setBusyMode] = useState<MikroTikExportMode | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  const handleDownload = async (mode: MikroTikExportMode) => {
-    setBusyMode(mode);
+  const handleDownload = async () => {
+    setBusy(true);
     try {
       await downloadPanelExport(
-        buildMikroTikPanelExportUrl(inboundId, email, mode),
-        buildMikroTikFileName(email, mode),
+        buildMikroTikPanelExportUrl(inboundId, email),
+        buildMikroTikFileName(email),
       );
     } catch {
       messageApi.error(t('somethingWentWrong'));
     } finally {
-      setBusyMode(null);
+      setBusy(false);
     }
   };
 
@@ -47,20 +45,11 @@ export function MikroTikExportButtons({
         <Button
           size="small"
           icon={<DownloadOutlined aria-hidden />}
-          loading={busyMode === 'split'}
-          disabled={busyMode !== null}
-          onClick={() => void handleDownload('split')}
+          loading={busy}
+          disabled={busy}
+          onClick={() => void handleDownload()}
         >
-          {t('pages.clients.mikrotikSplit')}
-        </Button>
-        <Button
-          size="small"
-          icon={<DownloadOutlined aria-hidden />}
-          loading={busyMode === 'full'}
-          disabled={busyMode !== null}
-          onClick={() => void handleDownload('full')}
-        >
-          {t('pages.clients.mikrotikFull')}
+          {t('pages.clients.mikrotikExport')}
         </Button>
       </Space>
     </>
@@ -80,12 +69,12 @@ export function OpenVPNExportButtons({
   const [messageApi, messageContextHolder] = message.useMessage();
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
-  const handleDownload = async (mode: OpenVPNExportMode) => {
-    setBusyAction(mode);
+  const handleDownload = async () => {
+    setBusyAction('download');
     try {
       await downloadPanelExport(
-        buildOpenVPNPanelExportUrl(inboundId, email, mode),
-        buildOpenVPNFileName(email, mode),
+        buildOpenVPNPanelExportUrl(inboundId, email),
+        buildOpenVPNFileName(email),
       );
     } catch {
       messageApi.error(t('somethingWentWrong'));
@@ -97,7 +86,7 @@ export function OpenVPNExportButtons({
   const handleCopy = async () => {
     setBusyAction('copy');
     try {
-      const profile = await fetchPanelExportText(buildOpenVPNPanelExportUrl(inboundId, email, 'full'));
+      const profile = await fetchPanelExportText(buildOpenVPNPanelExportUrl(inboundId, email));
       const ok = await ClipboardManager.copyText(profile);
       if (ok) messageApi.success(t('copied'));
     } catch {
@@ -115,20 +104,11 @@ export function OpenVPNExportButtons({
           size="small"
           type="primary"
           icon={<DownloadOutlined aria-hidden />}
-          loading={busyAction === 'full'}
+          loading={busyAction === 'download'}
           disabled={busyAction !== null}
-          onClick={() => void handleDownload('full')}
+          onClick={() => void handleDownload()}
         >
           {t('subscription.openvpnDownload')}
-        </Button>
-        <Button
-          size="small"
-          icon={<DownloadOutlined aria-hidden />}
-          loading={busyAction === 'split'}
-          disabled={busyAction !== null}
-          onClick={() => void handleDownload('split')}
-        >
-          {t('subscription.openvpnDownloadSplit')}
         </Button>
         {showCopy && (
           <Button

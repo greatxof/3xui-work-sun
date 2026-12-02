@@ -106,8 +106,7 @@
     "qrHint": "İstemci uygulamanızla tarayın. Bu kodu kimseyle paylaşmayın.",
     "saveQr": "QR'ı kaydet",
     "openvpnTitle": "OpenVPN (Error-Free)",
-    "openvpnDownload": "Download .ovpn",
-    "openvpnDownloadSplit": ".ovpn İndir (Split)"
+    "openvpnDownload": "Download .ovpn"
   },
   "menu": {
     "theme": "Tema",
@@ -1051,8 +1050,7 @@
       "renewIntervalDesc": "Süre dolduktan sonra önceki bitiş zamanına belirlenen sayıda 24 saatlik gün ekler ve istemci trafiğini sıfırlar. Ek bir sıfırlama istemiyorsanız bağımsız trafik sıfırlamalarını devre dışı bırakın.",
       "renewWeeklyDesc": "Takvim yenilemesi panelin saat diliminde gece yarısı gerçekleşir ve istemci trafiğini de sıfırlar. Ek bir sıfırlama istemiyorsanız bağımsız trafik sıfırlamalarını devre dışı bırakın.",
       "openvpnConfig": "OpenVPN (.ovpn)",
-      "mikrotikSplit": "MikroTik .rsc (Split)",
-      "mikrotikFull": "MikroTik .rsc (Full)"
+      "mikrotikExport": "MikroTik .rsc"
     },
     "groups": {
       "name": "İsim",

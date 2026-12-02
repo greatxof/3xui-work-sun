@@ -106,8 +106,7 @@
     "qrHint": "使用客户端应用扫描。请勿泄露此二维码。",
     "saveQr": "保存二维码",
     "openvpnTitle": "OpenVPN (Error-Free)",
-    "openvpnDownload": "Download .ovpn",
-    "openvpnDownloadSplit": "下载 .ovpn (Split)"
+    "openvpnDownload": "Download .ovpn"
   },
   "menu": {
     "theme": "主题",
@@ -1051,8 +1050,7 @@
       "renewIntervalDesc": "到期后从上次截止时间增加指定天数（每天 24 小时），并重置客户端流量。若不需要额外重置，请关闭独立的流量重置。",
       "renewWeeklyDesc": "日历续期按面板时区的午夜执行，并重置客户端流量。若不需要额外重置，请关闭独立的流量重置。",
       "openvpnConfig": "OpenVPN (.ovpn)",
-      "mikrotikSplit": "MikroTik .rsc (Split)",
-      "mikrotikFull": "MikroTik .rsc (Full)"
+      "mikrotikExport": "MikroTik .rsc"
     },
     "groups": {
       "name": "名称",

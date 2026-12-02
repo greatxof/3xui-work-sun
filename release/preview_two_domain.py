@@ -89,12 +89,15 @@ def settings():
 
 def desired_settings(domain, spec):
     sub = spec['subscription_domain']
-    return {'webBasePath': spec['panel_path'], 'webListen': '127.0.0.1', 'webPort': 2053,
+    web_port = int(spec.get('web_port') or 2053)
+    sub_path = spec.get('sub_path') or '/sub/'
+    sub_json_path = spec.get('sub_json_path') or '/json/'
+    return {'webBasePath': spec['panel_path'], 'webListen': '127.0.0.1', 'webPort': web_port,
             'webDomain': domain, 'subEnable': True, 'subListen': '127.0.0.1',
             'subPort': spec['subscription_port'], 'subDomain': sub,
-            'subCertFile': '', 'subKeyFile': '', 'subPath': '/sub/', 'subJsonEnable': True,
-            'subJsonPath': '/json/', 'subClashEnable': True, 'subClashPath': '/clash/',
-            'subURI': f'https://{sub}/sub/', 'subJsonURI': f'https://{sub}/json/',
+            'subCertFile': '', 'subKeyFile': '', 'subPath': sub_path, 'subJsonEnable': True,
+            'subJsonPath': sub_json_path, 'subClashEnable': True, 'subClashPath': '/clash/',
+            'subURI': f'https://{sub}{sub_path}', 'subJsonURI': f'https://{sub}{sub_json_path}',
             'subClashURI': f'https://{sub}/clash/'}
 
 
@@ -140,6 +143,7 @@ def panel_setup(domain, spec, fresh, atomic, regular, inspect):
         saved = {'phase': 'CONFIGURING', 'domain': domain, 'layout': spec, 'api_token': match[1]}
         atomic(PANEL_STATE, (json.dumps(saved) + '\n').encode(), 0o600)
     current = settings()
+    current_port = int(current.get('webPort') or 2053)
     base = current.get('webBasePath', '/') or '/'
     if not re.fullmatch(r'/(?:[A-Za-z0-9_-]+/)*', base):
         raise RuntimeError('unsupported existing panel base path')
@@ -149,7 +153,7 @@ def panel_setup(domain, spec, fresh, atomic, regular, inspect):
             raise RuntimeError('panel API redirect refused')
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
     def call(path, payload):
-        req = urllib.request.Request('http://127.0.0.1:2053' + base + 'panel/api/' + path,
+        req = urllib.request.Request(f'http://127.0.0.1:{current_port}' + base + 'panel/api/' + path,
               data=json.dumps(payload).encode(), headers={'Content-Type': 'application/json',
               'Authorization': 'Bearer ' + saved['api_token'], 'Host': current.get('webDomain') or domain})
         try:
@@ -204,6 +208,7 @@ def nginx(domain, port, sandbox, subscriptions, address, spec, use_work_sun_web=
     def tls(name):
         return f"listen 127.0.0.1:18443 ssl; http2 on; port_in_redirect off; server_name {name}; ssl_certificate {cert}; ssl_certificate_key {key}; {private_logs} if ($ssl_server_name != {name}) {{ return 421; }} if ($host != {name}) {{ return 421; }}"
     panel = spec['panel_path']
+    web_port = int(spec.get('web_port') or 2053)
     config += f"""
 map $http_upgrade $preview_connection_upgrade {{ default upgrade; '' close; }}
 server {{ listen 127.0.0.1:18443 ssl default_server; ssl_reject_handshake on; {private_logs} }}
@@ -214,7 +219,7 @@ server {{
         grpc_set_header Host {domain}; client_max_body_size 0; grpc_read_timeout 120s; grpc_send_timeout 120s; }}
     location = {panel.rstrip('/')} {{ return 308 {panel}; }}
     location ^~ {panel} {{
-        proxy_pass http://127.0.0.1:2053;
+        proxy_pass http://127.0.0.1:{web_port};
         proxy_http_version 1.1;
         proxy_set_header Host {domain};
         proxy_set_header X-Real-IP $remote_addr;

@@ -106,8 +106,7 @@
     "qrHint": "Naskenujte kód v klientskej aplikácii. Nikomu ho nesprístupňujte.",
     "saveQr": "Uložiť QR kód",
     "openvpnTitle": "OpenVPN (Error-Free)",
-    "openvpnDownload": "Download .ovpn",
-    "openvpnDownloadSplit": "Stiahnuť .ovpn (Split)"
+    "openvpnDownload": "Download .ovpn"
   },
   "menu": {
     "theme": "Vzhľad",
@@ -1051,8 +1050,7 @@
       "renewIntervalDesc": "Po skončení platnosti pridá nastavený počet 24-hodinových dní k predchádzajúcemu koncu platnosti a vynuluje spotrebu klienta. Samostatné nulovanie spotreby nechajte vypnuté, ak nechcete ďalšie nulovanie navyše.",
       "renewWeeklyDesc": "Kalendárne obnovenie prebieha o polnoci v časovom pásme panelu a vynuluje aj spotrebu klienta. Samostatné nulovanie spotreby nechajte vypnuté, ak nechcete ďalšie nulovanie navyše.",
       "openvpnConfig": "OpenVPN (.ovpn)",
-      "mikrotikSplit": "MikroTik .rsc (Split)",
-      "mikrotikFull": "MikroTik .rsc (Full)"
+      "mikrotikExport": "MikroTik .rsc"
     },
     "groups": {
       "name": "Názov",

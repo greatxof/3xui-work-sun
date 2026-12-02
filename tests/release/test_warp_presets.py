@@ -168,6 +168,25 @@ class WarpPresetsTests(unittest.TestCase):
                 restart=False,
             )
             self.assertEqual(removed['rulesCount'], 3)
+            self.assertEqual(removed['activePresets'], [])
+
+    def test_clean_install_and_upgrade_do_not_auto_enable_warp(self):
+        for rel in (
+            'quick-install.sh',
+            'install.sh',
+            'release/universal_installer.py',
+            'release/preview_install.py',
+        ):
+            text = (REPO_ROOT / rel).read_text(encoding='utf-8')
+            self.assertNotIn('regMasque', text, rel)
+            self.assertNotIn('warp-preset apply', text, rel)
+
+        default_cfg = json.loads(
+            (REPO_ROOT / 'panel-src/internal/web/service/config.json').read_text(encoding='utf-8')
+        )
+        status = warp_presets.inspect_template_status(default_cfg)
+        self.assertFalse(status['hasWarpMasque'])
+        self.assertEqual(status['activePresets'], [])
 
 
 if __name__ == '__main__':

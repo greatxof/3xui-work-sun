@@ -106,8 +106,7 @@
     "qrHint": "امسح الرمز بتطبيق العميل. لا تشارك هذا الرمز مع أحد.",
     "saveQr": "حفظ QR",
     "openvpnTitle": "OpenVPN (Error-Free)",
-    "openvpnDownload": "Download .ovpn",
-    "openvpnDownloadSplit": "تنزيل .ovpn (Split)"
+    "openvpnDownload": "Download .ovpn"
   },
   "menu": {
     "theme": "الثيم",
@@ -1051,8 +1050,7 @@
       "renewIntervalDesc": "بعد انتهاء الصلاحية، يُضاف عدد الأيام المحدد (24 ساعة لكل يوم) إلى الموعد النهائي السابق ويُعاد تعيين استهلاك العميل. أبقِ إعادة تعيين الاستهلاك المستقلة معطلة ما لم تكن تريد إعادة تعيين إضافية.",
       "renewWeeklyDesc": "يتم التجديد التقويمي عند منتصف الليل بتوقيت اللوحة ويُعاد أيضًا تعيين استهلاك العميل. أبقِ إعادة تعيين الاستهلاك المستقلة معطلة ما لم تكن تريد إعادة تعيين إضافية.",
       "openvpnConfig": "OpenVPN (.ovpn)",
-      "mikrotikSplit": "MikroTik .rsc (Split)",
-      "mikrotikFull": "MikroTik .rsc (Full)"
+      "mikrotikExport": "MikroTik .rsc"
     },
     "groups": {
       "name": "الاسم",

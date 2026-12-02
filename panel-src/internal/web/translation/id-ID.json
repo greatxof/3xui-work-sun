@@ -106,8 +106,7 @@
     "qrHint": "Pindai dengan aplikasi klien Anda. Jaga kerahasiaan kode ini.",
     "saveQr": "Simpan QR",
     "openvpnTitle": "OpenVPN (Error-Free)",
-    "openvpnDownload": "Download .ovpn",
-    "openvpnDownloadSplit": "Unduh .ovpn (Split)"
+    "openvpnDownload": "Download .ovpn"
   },
   "menu": {
     "theme": "Tema",
@@ -1051,8 +1050,7 @@
       "renewIntervalDesc": "Setelah kedaluwarsa, menambahkan jumlah hari yang ditentukan (24 jam per hari) ke batas waktu sebelumnya dan mereset trafik klien. Nonaktifkan reset trafik terpisah kecuali Anda menginginkan reset tambahan.",
       "renewWeeklyDesc": "Perpanjangan kalender dilakukan pada tengah malam menurut zona waktu panel dan juga mereset trafik klien. Nonaktifkan reset trafik terpisah kecuali Anda menginginkan reset tambahan.",
       "openvpnConfig": "OpenVPN (.ovpn)",
-      "mikrotikSplit": "MikroTik .rsc (Split)",
-      "mikrotikFull": "MikroTik .rsc (Full)"
+      "mikrotikExport": "MikroTik .rsc"
     },
     "groups": {
       "name": "Nama",

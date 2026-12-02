@@ -59,38 +59,40 @@ class RouterExportTests(unittest.TestCase):
         conn.commit()
         conn.close()
 
-    def test_mikrotik_split_full_and_injection_protection(self):
+    def test_mikrotik_full_only_and_injection_protection(self):
         with tempfile.TemporaryDirectory() as td:
             td_path = Path(td)
             db_path = td_path / 'x-ui.db'
-            out_path = td_path / 'wg-split.rsc'
+            out_path = td_path / 'wg-full.rsc'
             self._seed_db(db_path)
-
-            res_split = router_export.export_router_profile(
-                inbound_id=4,
-                client_selector='0',
-                target='mikrotik',
-                mode='split',
-                db_path=db_path,
-                out_path=out_path,
-            )
-            script = res_split['script']
-            self.assertTrue(out_path.is_file())
-            self.assertIn('persistent-keepalive=25s', script)
-            self.assertIn('/routing table add name=vpn-wg fib', script)
-            self.assertIn('list=vpn-route-list', script)
-            self.assertNotIn('\n/system reset-configuration', script)
-            self.assertNotIn('$cmd', script)
 
             res_full = router_export.export_router_profile(
                 inbound_id=4,
                 client_selector='0',
                 target='mikrotik',
-                mode='full',
                 db_path=db_path,
+                out_path=out_path,
             )
-            self.assertIn('dst-address-list=!vpn-bypass-list action=mark-routing', res_full['script'])
-            self.assertNotIn('list=vpn-route-list address=', res_full['script'])
+            script = res_full['script']
+            self.assertEqual(res_full['mode'], 'full')
+            self.assertTrue(out_path.is_file())
+            self.assertIn('persistent-keepalive=25s', script)
+            self.assertIn(':local endpointIp [:resolve "vpn.example.com"]', script)
+            self.assertIn('/ip route add dst-address=($endpointIp . "/32") gateway=$wanGw routing-table=main', script)
+            self.assertIn('/routing table add name=vpn-wg fib', script)
+            self.assertIn('dst-address-list=!vpn-bypass-list action=mark-routing new-routing-mark=vpn-wg', script)
+            self.assertNotIn('list=vpn-route-list', script)
+            self.assertNotIn('\n/system reset-configuration', script)
+            self.assertNotIn('$cmd', script)
+
+            with self.assertRaises(router_export.RouterExportError):
+                router_export.export_router_profile(
+                    inbound_id=4,
+                    client_selector='0',
+                    target='mikrotik',
+                    mode='split',
+                    db_path=db_path,
+                )
 
             # AmneziaWG refuses MikroTik .rsc cleanly.
             with self.assertRaises(router_export.RouterExportError):

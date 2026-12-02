@@ -103,6 +103,28 @@ class TwoDomainContracts(unittest.TestCase):
                 self.assertEqual(inbound['streamSettings']['realitySettings']['target'],'127.0.0.1:19444')
             if profile=='P3':self.assertEqual(outbound['settings']['vnext'][0]['users'][0]['flow'],'xtls-rprx-vision')
 
+    def test_desired_settings_and_nginx_respect_randomized_web_port_and_sub_paths(self):
+        custom_spec = {
+            **SPEC,
+            'web_port': 41234,
+            'sub_path': '/sub-012345abcdef/',
+            'sub_json_path': '/json-abcdef012345/',
+        }
+        desired = two.desired_settings(MAIN, custom_spec)
+        self.assertEqual(desired['webPort'], 41234)
+        self.assertEqual(desired['subPath'], '/sub-012345abcdef/')
+        self.assertEqual(desired['subJsonPath'], '/json-abcdef012345/')
+        self.assertEqual(desired['subURI'], f'https://{SUB}/sub-012345abcdef/')
+        self.assertEqual(desired['subJsonURI'], f'https://{SUB}/json-abcdef012345/')
+        cfg = two.nginx(
+            MAIN, 80, ('/cert', '/key'),
+            {'port': 2096, 'paths': ['/sub-012345abcdef/', '/json-abcdef012345/', '/clash/']},
+            '203.0.113.10', custom_spec,
+        ).decode()
+        self.assertIn('proxy_pass http://127.0.0.1:41234;', cfg)
+        self.assertIn('location ^~ /sub-012345abcdef/ {', cfg)
+        self.assertIn('location ^~ /json-abcdef012345/ {', cfg)
+
     def test_public_reality_port_conflict_refused(self):
         with mock.patch.object(transport,'FILES',{}), mock.patch.object(transport.socket,'socket'), mock.patch.object(transport.subprocess,'check_output',side_effect=lambda args,**kw:'foreign listener' if ':8443' in args[-1] else ''):
             with self.assertRaisesRegex(RuntimeError,'8443 already'):

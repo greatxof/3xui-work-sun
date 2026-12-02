@@ -186,6 +186,7 @@ def inspect_template_status(cfg: dict) -> dict:
             active_ids.add(pid)
     return {
         'hasWarpMasque': _has_warp_masque_outbound(cfg),
+        'activePresets': [p['id'] for p in PRESET_CATALOG if p['id'] in active_ids],
         'presets': [
             {
                 'id': p['id'],

@@ -72,7 +72,7 @@ function makeClient(overrides: Partial<ClientRecord> = {}): ClientRecord {
   };
 }
 
-describe('Client MikroTik .rsc and OpenVPN Split export buttons', () => {
+describe('Client full-only MikroTik .rsc and OpenVPN export buttons', () => {
   const originalBasePath = window.X_UI_BASE_PATH;
   let downloadSpy: ReturnType<typeof vi.spyOn> | null = null;
 
@@ -84,7 +84,7 @@ describe('Client MikroTik .rsc and OpenVPN Split export buttons', () => {
     vi.unstubAllGlobals();
   });
 
-  it('renders MikroTik .rsc (Split/Full) in ClientQrModal and ClientInfoModal with webBasePath and ASCII filenames', async () => {
+  it('renders a single full MikroTik .rsc button in ClientQrModal and ClientInfoModal with webBasePath and ASCII filename', async () => {
     window.X_UI_BASE_PATH = '/secret-panel/';
     vi.mocked(HttpUtil.get).mockResolvedValue({ success: true, msg: '', obj: [] });
     const fetchMock = vi.fn().mockResolvedValue({
@@ -117,34 +117,20 @@ describe('Client MikroTik .rsc and OpenVPN Split export buttons', () => {
     const wgHeader = await screen.findByText('WireGuard config');
     fireEvent.click(wgHeader);
 
-    const splitBtn = await screen.findByRole('button', { name: /MikroTik \.rsc \(Split\)/ });
-    const fullBtn = screen.getByRole('button', { name: /MikroTik \.rsc \(Full\)/ });
+    const mikrotikBtn = await screen.findByRole('button', { name: /^MikroTik \.rsc$/ });
+    expect(screen.queryByRole('button', { name: /Split/i })).toBeNull();
 
-    fireEvent.click(splitBtn);
+    fireEvent.click(mikrotikBtn);
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        '/secret-panel/panel/api/inbounds/4/mikrotik/alice_wg?mode=split',
+        '/secret-panel/panel/api/inbounds/4/mikrotik/alice_wg',
         { credentials: 'same-origin' },
       ),
     );
     await waitFor(() =>
       expect(downloadSpy).toHaveBeenCalledWith(
         '/interface wireguard add name=wg-vpn-4',
-        'alice_wg-mikrotik-split.rsc',
-      ),
-    );
-
-    fireEvent.click(fullBtn);
-    await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith(
-        '/secret-panel/panel/api/inbounds/4/mikrotik/alice_wg?mode=full',
-        { credentials: 'same-origin' },
-      ),
-    );
-    await waitFor(() =>
-      expect(downloadSpy).toHaveBeenCalledWith(
-        '/interface wireguard add name=wg-vpn-4',
-        'alice_wg-mikrotik-full.rsc',
+        'alice_wg-mikrotik.rsc',
       ),
     );
     unmount();
@@ -158,16 +144,16 @@ describe('Client MikroTik .rsc and OpenVPN Split export buttons', () => {
         onOpenChange={() => {}}
       />,
     );
-    expect(await screen.findByRole('button', { name: /MikroTik \.rsc \(Split\)/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /MikroTik \.rsc \(Full\)/ })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^MikroTik \.rsc$/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Split/i })).toBeNull();
   });
 
-  it('renders Download .ovpn and Download .ovpn (Split) for OpenVPN in ClientQrModal and ClientInfoModal', async () => {
+  it('renders only full Download .ovpn (no Split button) for OpenVPN in ClientQrModal and ClientInfoModal', async () => {
     window.X_UI_BASE_PATH = '/custom/';
     vi.mocked(HttpUtil.get).mockResolvedValue({ success: true, msg: '', obj: [] });
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
-      text: async () => 'client\nroute-nopull\n',
+      text: async () => 'client\ndev tun\nproto udp\n',
     });
     vi.stubGlobal('fetch', fetchMock);
     downloadSpy = vi.spyOn(FileManager, 'downloadTextFile').mockImplementation(() => {});
@@ -202,18 +188,18 @@ describe('Client MikroTik .rsc and OpenVPN Split export buttons', () => {
     const ovpnHeader = await screen.findByText('OpenVPN (.ovpn)');
     fireEvent.click(ovpnHeader);
 
-    const splitOvpnBtn = await screen.findByRole('button', { name: /Download \.ovpn \(Split\)/ });
-    expect(screen.getByRole('button', { name: /^Download \.ovpn$/ })).toBeTruthy();
+    const fullOvpnBtn = await screen.findByRole('button', { name: /^Download \.ovpn$/ });
+    expect(screen.queryByRole('button', { name: /Split/i })).toBeNull();
 
-    fireEvent.click(splitOvpnBtn);
+    fireEvent.click(fullOvpnBtn);
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
-        '/custom/panel/api/inbounds/8/ovpn/ovpn-user?mode=split',
+        '/custom/panel/api/inbounds/8/ovpn/ovpn-user',
         { credentials: 'same-origin' },
       ),
     );
     await waitFor(() =>
-      expect(downloadSpy).toHaveBeenCalledWith('client\nroute-nopull\n', 'ovpn-user-split.ovpn'),
+      expect(downloadSpy).toHaveBeenCalledWith('client\ndev tun\nproto udp\n', 'ovpn-user.ovpn'),
     );
     unmount();
 
@@ -226,11 +212,11 @@ describe('Client MikroTik .rsc and OpenVPN Split export buttons', () => {
         onOpenChange={() => {}}
       />,
     );
-    expect(await screen.findByRole('button', { name: /Download \.ovpn \(Split\)/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /^Download \.ovpn$/ })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^Download \.ovpn$/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Split/i })).toBeNull();
   });
 
-  it('renders export buttons in InboundInfoModal for WireGuard and OpenVPN, and hides them for VLESS', async () => {
+  it('renders full export buttons in InboundInfoModal for WireGuard and OpenVPN, and hides them for VLESS', async () => {
     vi.mocked(HttpUtil.get).mockResolvedValue({ success: true, msg: '', obj: [] });
 
     const wgDb = new DBInbound({
@@ -266,8 +252,8 @@ describe('Client MikroTik .rsc and OpenVPN Split export buttons', () => {
     const { unmount } = renderWithProviders(
       <InboundInfoModal open onClose={() => {}} dbInbound={wgDb} clientIndex={0} />,
     );
-    expect(await screen.findByRole('button', { name: /MikroTik \.rsc \(Split\)/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /MikroTik \.rsc \(Full\)/ })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /^MikroTik \.rsc$/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Split/i })).toBeNull();
     expect(screen.queryByRole('button', { name: /Download \.ovpn/ })).toBeNull();
     unmount();
 

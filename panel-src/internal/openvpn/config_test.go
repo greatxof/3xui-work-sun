@@ -95,20 +95,11 @@ func TestRenderServerConfigAndClientProfile(t *testing.T) {
 		t.Fatalf("expected key-direction 1 + <tls-auth> block, got:\n%s", authProfile)
 	}
 
-	splitProfile, err := RenderClientProfileWithOptions(inst, settings.Clients[0], "vpn.example.com", ClientProfileOptions{
-		SplitRoute: true,
-		Routes:     []string{"198.51.100.0/24"},
-	})
+	fullProfile, err := RenderClientProfileWithOptions(inst, settings.Clients[0], "vpn.example.com", ClientProfileOptions{})
 	if err != nil {
-		t.Fatalf("RenderClientProfileWithOptions(split) failed: %v", err)
+		t.Fatalf("RenderClientProfileWithOptions(full) failed: %v", err)
 	}
-	if !strings.Contains(splitProfile, "route-nopull\nroute 198.51.100.0 255.255.255.0\n") {
-		t.Fatalf("split profile missing route-nopull / route directive:\n%s", splitProfile)
-	}
-	if _, err := RenderClientProfileWithOptions(inst, settings.Clients[0], "vpn.example.com", ClientProfileOptions{
-		SplitRoute: true,
-		Routes:     []string{"not-a-cidr"},
-	}); err == nil {
-		t.Fatal("expected error for invalid split CIDR")
+	if strings.Contains(fullProfile, "route-nopull") || strings.Contains(fullProfile, "\nroute ") {
+		t.Fatalf("full profile must not contain split route directives:\n%s", fullProfile)
 	}
 }

@@ -1,8 +1,5 @@
 import { FileManager } from '@/utils';
 
-export type OpenVPNExportMode = 'full' | 'split';
-export type MikroTikExportMode = 'split' | 'full';
-
 export function sanitizeExportFileStem(raw: string | undefined): string {
   const cleaned = String(raw ?? '')
     .trim()
@@ -18,36 +15,20 @@ export function buildPanelApiUrl(relativePath: string): string {
   return `${normalizedBase}${cleanRel}`;
 }
 
-export function buildOpenVPNPanelExportUrl(
-  inboundId: number,
-  email: string,
-  mode: OpenVPNExportMode = 'full',
-): string {
-  const base = buildPanelApiUrl(`panel/api/inbounds/${inboundId}/ovpn/${encodeURIComponent(email)}`);
-  return mode === 'split' ? `${base}?mode=split` : base;
+export function buildOpenVPNPanelExportUrl(inboundId: number, email: string): string {
+  return buildPanelApiUrl(`panel/api/inbounds/${inboundId}/ovpn/${encodeURIComponent(email)}`);
 }
 
-export function buildOpenVPNFileName(email: string | undefined, mode: OpenVPNExportMode = 'full'): string {
-  const stem = sanitizeExportFileStem(email);
-  return mode === 'split' ? `${stem}-split.ovpn` : `${stem}.ovpn`;
+export function buildOpenVPNFileName(email: string | undefined): string {
+  return `${sanitizeExportFileStem(email)}.ovpn`;
 }
 
-export function buildMikroTikPanelExportUrl(
-  inboundId: number,
-  email: string,
-  mode: MikroTikExportMode,
-): string {
-  return buildPanelApiUrl(
-    `panel/api/inbounds/${inboundId}/mikrotik/${encodeURIComponent(email)}?mode=${mode}`,
-  );
+export function buildMikroTikPanelExportUrl(inboundId: number, email: string): string {
+  return buildPanelApiUrl(`panel/api/inbounds/${inboundId}/mikrotik/${encodeURIComponent(email)}`);
 }
 
-export function buildMikroTikFileName(
-  email: string | undefined,
-  mode: MikroTikExportMode,
-): string {
-  const stem = sanitizeExportFileStem(email);
-  return `${stem}-mikrotik-${mode}.rsc`;
+export function buildMikroTikFileName(email: string | undefined): string {
+  return `${sanitizeExportFileStem(email)}-mikrotik.rsc`;
 }
 
 export async function fetchPanelExportText(url: string): Promise<string> {

@@ -240,3 +240,31 @@ func TestMutateWarpPresetRollbackOnValidationFailure(t *testing.T) {
 		t.Fatalf("template was not rolled back on validation failure:\ngot:  %s\nwant: %s", stored, orig)
 	}
 }
+
+func TestDefaultXrayTemplateHasNoAutoWarpOrManagedPresets(t *testing.T) {
+	snap, err := InspectWarpPresets(xrayTemplateConfig)
+	if err != nil {
+		t.Fatalf("InspectWarpPresets(default) failed: %v", err)
+	}
+	if snap.HasWarpMasque {
+		t.Fatal("default xrayTemplateConfig must not pre-configure warp-masque outbound")
+	}
+	for _, p := range snap.Presets {
+		if p.Active {
+			t.Fatalf("default preset %q must be inactive (opt-in only)", p.ID)
+		}
+	}
+
+	var parsed map[string]any
+	if err := json.Unmarshal([]byte(xrayTemplateConfig), &parsed); err != nil {
+		t.Fatalf("unmarshal xrayTemplateConfig: %v", err)
+	}
+	rules := parsed["routing"].(map[string]any)["rules"].([]any)
+	tags := make([]string, 0, len(rules))
+	for _, r := range rules {
+		tags = append(tags, r.(map[string]any)["outboundTag"].(string))
+	}
+	if !slices.Equal(tags, []string{"api", "blocked", "blocked"}) {
+		t.Fatalf("default routing rule tags = %v, want [api blocked blocked]", tags)
+	}
+}

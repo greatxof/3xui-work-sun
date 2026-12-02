@@ -38,15 +38,21 @@ export default function WarpPresetsCard({ onApplied }: WarpPresetsCardProps) {
 
   useEffect(() => {
     let active = true;
-    void HttpUtil.get('/panel/api/xray/warp-presets').then((raw) => {
-      const res = raw as ApiMsg<WarpPresetsSnapshot>;
-      if (active && res?.success && res.obj) {
-        setSnapshot(res.obj);
-      }
-      if (active) {
-        setLoading(false);
-      }
-    });
+    void HttpUtil.get('/panel/api/xray/warp-presets')
+      .then((raw) => {
+        const res = raw as ApiMsg<WarpPresetsSnapshot>;
+        if (active && res?.success && res.obj) {
+          setSnapshot(res.obj);
+        }
+        if (active) {
+          setLoading(false);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
     return () => {
       active = false;
     };

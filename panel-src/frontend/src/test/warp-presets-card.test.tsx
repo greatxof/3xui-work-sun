@@ -84,4 +84,27 @@ describe('WarpPresetsCard', () => {
       }),
     );
   });
+
+  it('shows warning and disables preset apply buttons without auto-registering when warp-masque is absent', async () => {
+    vi.mocked(HttpUtil.get).mockResolvedValue({
+      success: true,
+      msg: '',
+      obj: {
+        hasWarpMasque: false,
+        presets: MOCK_SNAPSHOT.presets.map((p) => ({ ...p, active: false })),
+      },
+    });
+
+    renderWithProviders(<WarpPresetsCard />);
+
+    expect(
+      await screen.findByText(/Outbound tag 'warp-masque' not found in Xray config/i),
+    ).toBeTruthy();
+
+    const applyAllBtn = screen.getByRole('button', { name: /Apply AI \+ Streaming \+ Anti-Bot/i });
+    const googleBtn = screen.getByRole('button', { name: /Google \/ Gemini/ });
+    expect((applyAllBtn as HTMLButtonElement).disabled).toBe(true);
+    expect((googleBtn as HTMLButtonElement).disabled).toBe(true);
+    expect(HttpUtil.post).not.toHaveBeenCalled();
+  });
 });

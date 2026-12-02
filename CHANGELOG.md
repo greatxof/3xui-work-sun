@@ -2,6 +2,13 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [v1.4.2] — 2026-12-02
+
+### Added / Changed
+- **Чистый Full-экспорт для `OpenVPN (Error-Free)` и `MikroTik RouterOS 7 (.rsc)`:** удалены `Split`-кнопки и режим `?mode=split` из UI, API и CLI. В карточке клиента для `WireGuard` отображается единая кнопка **`MikroTik .rsc`** (`<client>-mikrotik.rsc`) с полноценным Full-туннелем (`/interface wireguard`, `persistent-keepalive=25s`, `/32` bypass-маршрут до endpoint VPS через основной шлюз без петли, `0.0.0.0/0` через туннель и `masquerade`), а для `OpenVPN (Error-Free)` — единая кнопка **`Скачать .ovpn`** (`<client>.ovpn`, без `route-nopull` и захардкоженных подсетей).
+- **`warp-masque` и пресеты маршрутизации строго opt-in:** при чистой установке и `--upgrade` исходящий `warp-masque` не регистрируется и пресеты не применяются автоматически; правила маршрутизации по умолчанию остаются чистыми (`api` → `blocked: geoip:private` → `blocked: bittorrent` → `direct`). Ручное подключение в веб-панели и CLI (`3xui-work-sun routing warp-preset list|status|apply|clear`) сохранено полностью.
+- **Устранение предупреждений безопасности (`webPort`, `subPath`, `subJsonPath`):** при чистой установке автоматически генерируются случайный свободный loopback-порт панели `webPort` (`20000..59999`, без `2053`), `subPath` (`/sub-<12hex>/`) и `subJsonPath` (`/json-<12hex>/`) с синхронизацией `x-ui.db` и Nginx. Для существующих серверов добавлена атомарная CLI-команда `3xui-work-sun security harden-endpoints [--dry-run] [--json]` с бэкапом, проверкой `nginx -t`, обновлением локального зеркала `roscomvpn` и автоматическим откатом при любой ошибке.
+
 ## [v1.4.1] — 2026-12-02
 
 ### Added / Changed
