@@ -5,10 +5,20 @@
 // called against a partial-row, a full form value, or a hand-built test
 // fixture without the caller projecting a whole object.
 
+import { SniffingSchema, type Sniffing } from '@/schemas/primitives/sniffing';
+
 const TLS_ELIGIBLE_PROTOCOLS = ['vmess', 'vless', 'trojan', 'shadowsocks'];
 const TLS_NETWORKS = ['tcp', 'ws', 'http', 'grpc', 'httpupgrade', 'xhttp'];
 const REALITY_ELIGIBLE_PROTOCOLS = ['vless', 'trojan'];
 const REALITY_NETWORKS = ['tcp', 'http', 'grpc', 'xhttp'];
+const DEFAULT_SNIFFING_PROTOCOLS = new Set([
+  'vless',
+  'vmess',
+  'trojan',
+  'shadowsocks',
+  'hysteria',
+  'wireguard',
+]);
 const STREAM_PROTOCOLS = [
   'vmess',
   'vless',
@@ -95,6 +105,18 @@ export function canEnableSniffing(values: { protocol: string }): boolean {
     values.protocol !== 'tuic' &&
     values.protocol !== 'openvpn'
   );
+}
+
+export function defaultSniffingForProtocol(protocol: string): Sniffing {
+  if (DEFAULT_SNIFFING_PROTOCOLS.has(protocol)) {
+    return SniffingSchema.parse({
+      enabled: true,
+      destOverride: ['http', 'tls', 'quic'],
+      metadataOnly: false,
+      routeOnly: true,
+    });
+  }
+  return SniffingSchema.parse({});
 }
 
 // Vision seed applies only when XTLS Vision (TCP/TLS) flow is selected

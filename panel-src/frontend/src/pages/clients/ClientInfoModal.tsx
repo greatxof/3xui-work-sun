@@ -21,6 +21,10 @@ import { QrPanel } from '@/pages/inbounds/qr';
 import ClientHwidListModal from '@/components/clients/ClientHwidList';
 import ConfigBlock from '@/components/clients/ConfigBlock';
 import {
+  MikroTikExportButtons,
+  OpenVPNExportButtons,
+} from '@/components/clients/ClientExportButtons';
+import {
   buildWireguardClientConfig,
   findWireguardInbounds,
   isWireguardClient,
@@ -30,6 +34,7 @@ import {
   findAmneziaWGInbounds,
   isAmneziaWGClient,
 } from './amneziawgConfig';
+import { findOpenVPNInbounds } from './openvpnConfig';
 import { tunnelConfigEndpoints, tunnelEndpointLabel } from './tunnelEndpoints';
 import type { HostRecord } from '@/schemas/api/host';
 import './ClientInfoModal.css';
@@ -209,6 +214,10 @@ export default function ClientInfoModal({
 
   const awgInbounds = useMemo(
     () => findAmneziaWGInbounds(client, inboundsById),
+    [client, inboundsById],
+  );
+  const ovpnInbounds = useMemo(
+    () => findOpenVPNInbounds(client, inboundsById),
     [client, inboundsById],
   );
   const awgConfigs = useMemo(() => {
@@ -806,10 +815,6 @@ export default function ClientInfoModal({
                     wgConfigs.length,
                     endpoint,
                   );
-                  const downloadMikroTik = (mode: 'split' | 'full') => {
-                    const url = `/panel/api/inbounds/${inbound.id}/mikrotik/${encodeURIComponent(client.email)}?mode=${mode}`;
-                    window.open(url, '_blank', 'noopener,noreferrer');
-                  };
                   return (
                     <div key={`wg-${inbound.id}-${endpoint}`}>
                       <ConfigBlock
@@ -819,21 +824,8 @@ export default function ClientInfoModal({
                         qrRemark={meta.qrRemark}
                         tagColor="cyan"
                       />
-                      <div style={{ display: 'flex', gap: 8, marginTop: 4, marginBottom: 8, flexWrap: 'wrap' }}>
-                        <Button
-                          size="small"
-                          icon={<DownloadOutlined aria-hidden />}
-                          onClick={() => downloadMikroTik('split')}
-                        >
-                          {t('pages.clients.mikrotikSplit')}
-                        </Button>
-                        <Button
-                          size="small"
-                          icon={<DownloadOutlined aria-hidden />}
-                          onClick={() => downloadMikroTik('full')}
-                        >
-                          {t('pages.clients.mikrotikFull')}
-                        </Button>
+                      <div style={{ marginBottom: 8 }}>
+                        <MikroTikExportButtons inboundId={inbound.id} email={client.email} />
                       </div>
                     </div>
                   );
@@ -862,6 +854,20 @@ export default function ClientInfoModal({
                     />
                   );
                 })}
+              </>
+            )}
+
+            {ovpnInbounds.length > 0 && client && (
+              <>
+                <Divider>{t('pages.clients.openvpnConfig')}</Divider>
+                {ovpnInbounds.map((inbound) => (
+                  <div key={`ovpn-${inbound.id}`} style={{ marginBottom: 8 }}>
+                    <div style={{ marginBottom: 6 }}>
+                      <Tag color="geekblue">{formatInboundLabel(inbound.tag, inbound.remark)}</Tag>
+                    </div>
+                    <OpenVPNExportButtons inboundId={inbound.id} email={client.email} showCopy />
+                  </div>
+                ))}
               </>
             )}
           </>

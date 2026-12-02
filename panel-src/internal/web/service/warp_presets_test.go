@@ -36,18 +36,66 @@ func sampleWarpTemplate(withWarpMasque bool) string {
 	return string(raw)
 }
 
-func TestWarpPresetsCatalogDoesNotIncludeBareGoogleInAI(t *testing.T) {
+func TestWarpPresetsCatalogExcludesGoogleFromAIAndRegistersOptionalGoogle(t *testing.T) {
 	aiDomains := WarpPresetAIDomains()
-	if len(aiDomains) == 0 {
-		t.Fatal("AI preset domains must not be empty")
+	if len(aiDomains) != 12 {
+		t.Fatalf("expected 12 AI preset domains, got %d: %v", len(aiDomains), aiDomains)
 	}
-	if slices.Contains(aiDomains, "google.com") {
-		t.Fatal("AI preset must NOT include broad google.com")
+	for _, d := range aiDomains {
+		lower := strings.ToLower(d)
+		if strings.Contains(lower, "google") || strings.Contains(lower, "gemini") || strings.Contains(lower, "labs.google") {
+			t.Fatalf("AI preset must NOT include Google/Gemini domain %q", d)
+		}
 	}
-	for _, want := range []string{"openai.com", "chatgpt.com", "claude.ai", "gemini.google.com", "aistudio.google.com", "perplexity.ai", "grok.com", "copilot.microsoft.com"} {
+	wantAI := []string{
+		"openai.com",
+		"chatgpt.com",
+		"oaistatic.com",
+		"oaiusercontent.com",
+		"sora.com",
+		"anthropic.com",
+		"claude.ai",
+		"claude.com",
+		"perplexity.ai",
+		"grok.com",
+		"x.ai",
+		"copilot.microsoft.com",
+	}
+	for _, want := range wantAI {
 		if !slices.Contains(aiDomains, want) {
 			t.Fatalf("AI preset missing expected domain %q", want)
 		}
+	}
+
+	var googleDef *WarpPresetDefinition
+	for _, def := range WarpPresetCatalog() {
+		if def.ID == "google" {
+			copyDef := def
+			googleDef = &copyDef
+			break
+		}
+	}
+	if googleDef == nil {
+		t.Fatal("expected optional google preset in catalog")
+	}
+	if googleDef.DefaultBase {
+		t.Fatal("google preset must be optional (DefaultBase = false)")
+	}
+	wantGoogle := []string{
+		"domain:google.com",
+		"domain:googleapis.com",
+		"domain:gstatic.com",
+		"domain:googleusercontent.com",
+		"domain:ggpht.com",
+		"domain:gvt1.com",
+		"domain:gvt2.com",
+		"domain:labs.google",
+		"domain:withgoogle.com",
+		"domain:recaptcha.net",
+		"domain:1e100.net",
+	}
+	if !slices.Equal(googleDef.Domains, wantGoogle) {
+		t.Fatalf("google preset domains = %v, want %v", googleDef.Domains, wantGoogle)
 	}
 }
 
@@ -104,10 +152,28 @@ func TestApplyWarpPresetsIdempotentAndOrderingInvariant(t *testing.T) {
 		t.Fatal("expected HasWarpMasque = true")
 	}
 	for _, p := range snap.Presets {
-		wantActive := p.ID != "youtube-antibot"
+		wantActive := p.DefaultBase
 		if p.Active != wantActive {
 			t.Errorf("preset %q active = %v, want %v", p.ID, p.Active, wantActive)
 		}
+	}
+
+	withGoogle, err := ApplyWarpPresetsToTemplate(twice, "google")
+	if err != nil {
+		t.Fatalf("apply google failed: %v", err)
+	}
+	var parsedWithGoogle map[string]any
+	if err := json.Unmarshal([]byte(withGoogle), &parsedWithGoogle); err != nil {
+		t.Fatalf("unmarshal withGoogle: %v", err)
+	}
+	rulesWithGoogle := parsedWithGoogle["routing"].(map[string]any)["rules"].([]any)
+	tagsWithGoogle := make([]string, 0, len(rulesWithGoogle))
+	for _, r := range rulesWithGoogle {
+		tagsWithGoogle = append(tagsWithGoogle, r.(map[string]any)["outboundTag"].(string))
+	}
+	wantTagsWithGoogle := []string{"api", "blocked", "warp-masque", "warp-masque", "warp-masque", "warp-masque", "direct"}
+	if !slices.Equal(tagsWithGoogle, wantTagsWithGoogle) {
+		t.Fatalf("outboundTag order with google = %v, want %v", tagsWithGoogle, wantTagsWithGoogle)
 	}
 }
 

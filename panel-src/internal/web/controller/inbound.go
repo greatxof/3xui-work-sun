@@ -178,7 +178,11 @@ func (a *InboundController) exportOpenVPNProfile(c *gin.Context) {
 		return
 	}
 	safeName := asciiSafeOpenVPNFilename(resolvedEmail)
-	c.Header("Content-Disposition", `attachment; filename="`+safeName+`.ovpn"`)
+	suffix := ".ovpn"
+	if opts.SplitRoute {
+		suffix = "-split.ovpn"
+	}
+	c.Header("Content-Disposition", `attachment; filename="`+safeName+suffix+`"`)
 	c.Data(status, "application/x-openvpn-profile", []byte(profile))
 }
 
@@ -199,7 +203,11 @@ func (a *InboundController) exportMikroTikProfile(c *gin.Context) {
 		return
 	}
 	safeName := asciiSafeOpenVPNFilename(resolvedEmail)
-	c.Header("Content-Disposition", `attachment; filename="`+safeName+`.rsc"`)
+	modeNorm := service.MikroTikModeSplit
+	if strings.EqualFold(mode, service.MikroTikModeFull) {
+		modeNorm = service.MikroTikModeFull
+	}
+	c.Header("Content-Disposition", `attachment; filename="`+safeName+`-mikrotik-`+modeNorm+`.rsc"`)
 	c.Data(status, "text/plain; charset=utf-8", []byte(script))
 }
 

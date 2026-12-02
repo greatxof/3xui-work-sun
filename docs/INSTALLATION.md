@@ -185,7 +185,7 @@ sudo ./install.sh \
 | `--awg-port` / `--awg-subnet` | `29177` / `10.88.32.0/24` | Порт и подсеть embedded AmneziaWG 3.1 |
 | `--hy2-port` | `24443` | UDP-порт Hysteria2 v2 |
 | `--panel-binary` | *авто (`dist/` или GitHub Release)* | Путь к локальному статическому бинарнику `x-ui-linux-<arch>` (`CGO_ENABLED=0`) |
-| `--release-tag` | `v1.4.0` | Тег GitHub Release для автозагрузки бинарников `x-ui` и `openvpn-errorfree` |
+| `--release-tag` | `v1.4.1` | Тег GitHub Release для автозагрузки бинарников `x-ui` и `openvpn-errorfree` |
 | `--no-openvpn` | выкл | Пропустить автосоздание стартового инбаунда `OpenVPN (Error-Free)` |
 | `--openvpn-port` | `41194` | Предпочтительный UDP-порт для `OpenVPN (Error-Free)` |
 | `--no-starter-inbounds` | выкл | Пропустить дополнительные стартовые инбаунды (`h2Flow` и `OpenVPN`) |

@@ -19,7 +19,7 @@ import {
   WireguardClientSchema,
 } from '@/schemas/protocols/inbound';
 import type { StreamSettings } from '@/schemas/api/inbound';
-import type { Sniffing } from '@/schemas/primitives';
+import { SniffingSchema, type Sniffing } from '@/schemas/primitives';
 import type { z } from 'zod';
 import {
   dropEmptyFinalMask,
@@ -215,7 +215,14 @@ export function rawInboundToFormValues(row: RawInboundRow): InboundFormValues {
       }
     }
   }
-  const sniffing = coerceJsonObject(row.sniffing) as unknown as Sniffing;
+  const rawSniffing = coerceJsonObject(row.sniffing);
+  let sniffing = rawSniffing as unknown as Sniffing;
+  if (Object.keys(rawSniffing).length > 0) {
+    const parsedSniffing = SniffingSchema.safeParse(rawSniffing);
+    if (parsedSniffing.success) {
+      sniffing = parsedSniffing.data;
+    }
+  }
 
   return {
     remark: row.remark ?? '',

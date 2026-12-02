@@ -17,6 +17,25 @@
   border-bottom: 0;
 }
 
+.upgrade-cmd-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12px;
+}
+
+.upgrade-cmd-box {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--ant-color-border-secondary);
+  border-radius: 8px;
+  background: var(--ant-color-fill-alter);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
 .actions-row {
   display: flex;
   flex-wrap: wrap;

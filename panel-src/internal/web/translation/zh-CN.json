@@ -106,7 +106,8 @@
     "qrHint": "使用客户端应用扫描。请勿泄露此二维码。",
     "saveQr": "保存二维码",
     "openvpnTitle": "OpenVPN (Error-Free)",
-    "openvpnDownload": "Download .ovpn"
+    "openvpnDownload": "Download .ovpn",
+    "openvpnDownloadSplit": "下载 .ovpn (Split)"
   },
   "menu": {
     "theme": "主题",
@@ -152,14 +153,10 @@
       "xrayUpdates": "Xray 更新",
       "xraySwitchClickDesk": "请谨慎选择，因为较旧版本可能与当前配置不兼容",
       "updatePanel": "更新面板",
-      "panelUpdateDesc": "这将把 3X-UI 更新到最新版本并重启面板服务。",
       "currentPanelVersion": "当前面板版本",
       "latestPanelVersion": "最新面板版本",
       "panelUpToDate": "面板已是最新",
-      "devChannel": "开发通道",
       "devChannelWarning": "开发版会跟踪 main 的每次提交，并非稳定版本，且无法自动降级。",
-      "currentCommit": "当前提交",
-      "latestCommit": "最新提交",
       "updateChannelChanged": "更新通道已切换",
       "xrayStatusUnknown": "未知",
       "xrayStatusRunning": "运行中",
@@ -215,13 +212,7 @@
       "xraySwitchVersionDialog": "您确定要更改 Xray 版本吗？",
       "xraySwitchVersionDialogDesc": "这将把 Xray 版本更改为 #version#。",
       "xraySwitchVersionPopover": "Xray 更新成功",
-      "panelUpdateDialog": "您确定要更新面板吗？",
-      "panelUpdateDialogDesc": "这将把 3X-UI 更新到 #version# 并重启面板服务。",
       "panelUpdateStartedPopover": "已开始更新面板",
-      "panelUpdateFailedTitle": "面板更新失败",
-      "panelUpdateFailedDesc": "更新未成功完成。请检查服务器日志，或在命令行运行「x-ui update」。",
-      "panelUpdateUnknownTitle": "无法确认更新是否已完成",
-      "panelUpdateUnknownDesc": "面板未能及时返回结果。请刷新页面查看当前版本，或检查服务器日志。",
       "geofileUpdateDialog": "您确定要更新地理文件吗？",
       "geofileUpdateDialogDesc": "这将更新 #filename# 文件。",
       "geofilesUpdateDialogDesc": "这将更新所有文件。",
@@ -297,7 +288,10 @@
       "xrayCurrentVersion": "Current Xray",
       "xrayLatestVersion": "Latest Xray",
       "xrayUpdateNow": "Update Xray",
-      "xrayUpToDate": "Xray is up to date"
+      "xrayUpToDate": "Xray is up to date",
+      "panelCliUpgradeDesc": "面板升级通过 CLI 安装器执行，包含 Ed25519 签名校验、SHA-256 校验与自动数据库备份。",
+      "upgradeCommandLabel": "通过 SSH 在服务器上执行：",
+      "copyUpgradeCommand": "复制命令"
     },
     "inbounds": {
       "totalDownUp": "总上传 / 下载",
@@ -2430,7 +2424,8 @@
         "missingOutbound": "Outbound tag 'warp-masque' not found in Xray config",
         "activeTag": "Active",
         "applied": "WARP MASQUE preset applied",
-        "removed": "WARP MASQUE preset removed"
+        "removed": "WARP MASQUE preset removed",
+        "googleTooltip": "将整个 Google 流量通过 WARP 路由，避免 Google 验证出现 IP 不一致；仅当 VPS 直连 IP 无法访问 Gemini 时启用"
       }
     },
     "hosts": {

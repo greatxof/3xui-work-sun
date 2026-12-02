@@ -35,7 +35,7 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
 ```bash
 # Установка конкретной подписанной версии (--version или переменная XUI_VERSION):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
-  --version v1.4.0 --domain vpn.example.com --sub-domain sub.example.com --acme-email admin@example.com
+  --version v1.4.1 --domain vpn.example.com --sub-domain sub.example.com --acme-email admin@example.com
 
 # Установка без OpenVPN (7 инбаундов) или без стартовых h2Flow/OpenVPN (6 базовых инбаундов):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
@@ -138,6 +138,11 @@ sudo 3xui-work-sun web set screenlab-v2 --reload-nginx
 sudo 3xui-work-sun web verify --url https://vpn.example.com/
 sudo 3xui-work-sun web rollback --reload-nginx
 3xui-work-sun web admin --port 18090
+
+# Пресеты warp-masque (ai без Google, streaming, antibot; опционально google и youtube-antibot)
+3xui-work-sun routing warp-preset list --json
+sudo 3xui-work-sun routing warp-preset apply all --json
+sudo 3xui-work-sun routing warp-preset apply google --json
 ```
 
 ---

@@ -2,6 +2,14 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [v1.4.1] — 2026-12-02
+
+### Added / Changed
+- **Пресеты маршрутизации `warp-masque` (`ai` без Google + опциональный `google`):** из базового пресета `ai` удалены все домены Google/Gemini для исключения конфликта `IP ≠ IP` на проверках Google; добавлен отдельный опциональный пресет `google` (полная экосистема Google: `google.com`, `googleapis.com`, `gstatic.com`, `googleusercontent.com`, `ggpht.com`, `gvt1.com`, `gvt2.com`, `labs.google`, `withgoogle.com`, `recaptcha.net`, `1e100.net`), не входящий в базовый набор `all` и включаемый отдельно в UI панели и CLI (`3xui-work-sun routing warp-preset apply google`) с сохранением строгого порядка правил (`api > blocked > warp-masque > user > direct`).
+- **Видимые кнопки экспорта `MikroTik .rsc` и `OpenVPN Split (.ovpn)` в карточке клиента:** на `/panel/clients` (QR и Info-модалки) и `/panel/inbounds` (Info-модалка) отображаются кнопки скачивания **`MikroTik .rsc (Split)`**, **`MikroTik .rsc (Full)`** для `WireGuard` и **`Скачать .ovpn (Split)`** для `OpenVPN (Error-Free)` с учётом `webBasePath` панели и безопасными ASCII-именами файлов.
+- **`Sniffing` по умолчанию и сохранение для `WireGuard`:** при создании новых Xray-инбаундов (`vless`, `vmess`, `trojan`, `shadowsocks`, `hysteria`, `wireguard`) автоматически выставляется `{"enabled": true, "destOverride": ["http", "tls", "quic"], "metadataOnly": false, "routeOnly": true}`; исправлен сброс `sniffing` при редактировании `WireGuard` в веб-интерфейсе и бэкенде.
+- **UX-модалка обновления панели:** кнопка обновления в шапке Дашборда открывает информационное окно с готовой командой `quick-install.sh --upgrade --version <tag>` (Ed25519 + SHA-256 + автобэкап) и кнопкой копирования без отправки запроса на отключённый in-panel self-update.
+
 ## [v1.4.0] — 2026-12-01
 
 ### Added / Changed

@@ -106,7 +106,8 @@
     "qrHint": "Pindai dengan aplikasi klien Anda. Jaga kerahasiaan kode ini.",
     "saveQr": "Simpan QR",
     "openvpnTitle": "OpenVPN (Error-Free)",
-    "openvpnDownload": "Download .ovpn"
+    "openvpnDownload": "Download .ovpn",
+    "openvpnDownloadSplit": "Unduh .ovpn (Split)"
   },
   "menu": {
     "theme": "Tema",
@@ -152,14 +153,10 @@
       "xrayUpdates": "Pembaruan Xray",
       "xraySwitchClickDesk": "Pilih dengan hati-hati, karena versi yang lebih lama mungkin tidak kompatibel dengan konfigurasi saat ini.",
       "updatePanel": "Perbarui Panel",
-      "panelUpdateDesc": "Ini akan memperbarui 3X-UI ke rilis terbaru dan me-restart layanan panel.",
       "currentPanelVersion": "Versi panel saat ini",
       "latestPanelVersion": "Versi panel terbaru",
       "panelUpToDate": "Panel sudah terbaru",
-      "devChannel": "Kanal dev",
       "devChannelWarning": "Build dev mengikuti setiap commit di main dan bukan rilis stabil — tidak ada penurunan versi otomatis.",
-      "currentCommit": "Commit saat ini",
-      "latestCommit": "Commit terbaru",
       "updateChannelChanged": "Kanal pembaruan diubah",
       "xrayStatusUnknown": "Tidak diketahui",
       "xrayStatusRunning": "Berjalan",
@@ -215,13 +212,7 @@
       "xraySwitchVersionDialog": "Apakah Anda yakin ingin mengubah versi Xray?",
       "xraySwitchVersionDialogDesc": "Ini akan mengubah versi Xray ke #version#.",
       "xraySwitchVersionPopover": "Xray berhasil diperbarui",
-      "panelUpdateDialog": "Apakah Anda benar-benar ingin memperbarui panel?",
-      "panelUpdateDialogDesc": "Ini akan memperbarui 3X-UI ke #version# dan me-restart layanan panel.",
       "panelUpdateStartedPopover": "Pembaruan panel dimulai",
-      "panelUpdateFailedTitle": "Pembaruan panel gagal",
-      "panelUpdateFailedDesc": "Pembaruan tidak selesai dengan sukses. Periksa log server, atau jalankan 'x-ui update' dari baris perintah.",
-      "panelUpdateUnknownTitle": "Tidak dapat memastikan pembaruan selesai",
-      "panelUpdateUnknownDesc": "Panel tidak melaporkan hasil tepat waktu. Muat ulang untuk memeriksa versi saat ini, atau periksa log server.",
       "geofileUpdateDialog": "Apakah Anda yakin ingin memperbarui geofile?",
       "geofileUpdateDialogDesc": "Ini akan memperbarui file #filename#.",
       "geofilesUpdateDialogDesc": "Ini akan memperbarui semua berkas.",
@@ -297,7 +288,10 @@
       "xrayCurrentVersion": "Current Xray",
       "xrayLatestVersion": "Latest Xray",
       "xrayUpdateNow": "Update Xray",
-      "xrayUpToDate": "Xray is up to date"
+      "xrayUpToDate": "Xray is up to date",
+      "panelCliUpgradeDesc": "Pembaruan panel dilakukan melalui installer CLI dengan verifikasi tanda tangan Ed25519, checksum SHA-256, dan pencadangan database otomatis.",
+      "upgradeCommandLabel": "Jalankan di server melalui SSH:",
+      "copyUpgradeCommand": "Salin perintah"
     },
     "inbounds": {
       "totalDownUp": "Total Terkirim/Diterima",
@@ -2430,7 +2424,8 @@
         "missingOutbound": "Outbound tag 'warp-masque' not found in Xray config",
         "activeTag": "Active",
         "applied": "WARP MASQUE preset applied",
-        "removed": "WARP MASQUE preset removed"
+        "removed": "WARP MASQUE preset removed",
+        "googleTooltip": "Merutekan seluruh Google melalui WARP untuk menghindari konflik IP pada pemeriksaan Google; aktifkan hanya jika Gemini tidak tersedia dari IP langsung VPS"
       }
     },
     "hosts": {

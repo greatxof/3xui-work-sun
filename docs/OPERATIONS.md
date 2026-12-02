@@ -82,9 +82,12 @@ sudo 3xui-work-sun core update --json
 sudo 3xui-work-sun inbound verify-h2flow --repair --json
 3xui-work-sun preflight check-config --config /opt/3xui-pro-fork/panel/bin/config.json --json
 
-# Пресеты маршрутизации warp-masque (ai, streaming, antibot, youtube-antibot):
+# Пресеты маршрутизации warp-masque:
+# - базовые (включаются кнопкой/командой all): ai (без Google), streaming, antibot
+# - опциональные (включаются отдельно): google, youtube-antibot
 3xui-work-sun routing warp-preset list --json
-sudo 3xui-work-sun routing warp-preset apply ai streaming antibot --json
+sudo 3xui-work-sun routing warp-preset apply all --json
+sudo 3xui-work-sun routing warp-preset apply google --json
 
 # Локальное зеркало правил hydraponique/roscomvpn-routing (Happ / Incy / Mihomo):
 sudo 3xui-work-sun routing roscomvpn sync --json

@@ -20,6 +20,7 @@ import {
   canEnableSniffing,
   canEnableStream,
   canEnableTls,
+  defaultSniffingForProtocol,
   isSS2022,
 } from '@/lib/xray/protocol-capabilities';
 import {
@@ -39,7 +40,6 @@ import {
 import { MASQUE_DEFAULT_PATH } from '@/schemas/protocols/stream/masque';
 import { NODE_ELIGIBLE_PROTOCOLS } from '@/lib/xray/node-protocols';
 import { VLESS_AUTH_LABEL_KEYS, vlessEncryptionAuthKind } from '@/lib/xray/vless-encryption';
-import { SniffingSchema } from '@/schemas/primitives/sniffing';
 import { TcpStreamSettingsSchema } from '@/schemas/protocols/stream/tcp';
 import { KcpStreamSettingsSchema } from '@/schemas/protocols/stream/kcp';
 import { WsStreamSettingsSchema } from '@/schemas/protocols/stream/ws';
@@ -174,7 +174,7 @@ function buildAddModeValues(): InboundFormValues {
       security: 'none',
       tcpSettings: TcpStreamSettingsSchema.parse({ header: { type: 'none' } }),
     },
-    sniffing: SniffingSchema.parse({}),
+    sniffing: defaultSniffingForProtocol('vless'),
     port: RandomUtil.randomInteger(10000, 60000),
     listen: '',
     tag: '',
@@ -520,6 +520,7 @@ export default function InboundFormModal({
       const next = getV('protocol') as string;
       const settings = createDefaultInboundSettings(next) ?? undefined;
       setV('settings', settings);
+      setV('sniffing', defaultSniffingForProtocol(next));
       if (!NODE_ELIGIBLE_PROTOCOLS[next]) {
         setV('nodeId', null);
       }

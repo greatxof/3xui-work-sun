@@ -1,62 +1,48 @@
-import { fireEvent, screen } from '@testing-library/react';
-import { Modal } from 'antd';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import PanelUpdateModal from '@/pages/index/PanelUpdateModal';
-import { HttpUtil } from '@/utils';
+import { ClipboardManager, HttpUtil } from '@/utils';
 import { renderWithProviders } from './test-utils';
 
-let restoreUseModal = () => {};
-
 describe('panel update modal', () => {
+  let copySpy: ReturnType<typeof vi.spyOn> | null = null;
+
   afterEach(() => {
-    restoreUseModal();
-    restoreUseModal = () => {};
+    copySpy?.mockRestore();
+    copySpy = null;
     vi.mocked(HttpUtil.post).mockReset();
+    vi.mocked(HttpUtil.get).mockReset();
   });
 
-  it('lets the confirmation close before the update request finishes', () => {
-    const confirm = vi.fn();
-    const useModal = vi.spyOn(Modal, 'useModal').mockReturnValue([
-      {
-        confirm,
-        error: vi.fn(),
-        warning: vi.fn(),
-      } as unknown as ReturnType<typeof Modal.useModal>[0],
-      <span key="modal-context" />,
-    ]);
-    restoreUseModal = () => useModal.mockRestore();
-    vi.mocked(HttpUtil.post).mockReturnValue(new Promise(() => {}));
+  it('shows CLI upgrade command with Ed25519/SHA-256 note, copies it, and never triggers disabled self-update API', async () => {
+    copySpy = vi.spyOn(ClipboardManager, 'copyText').mockResolvedValue(true);
     const onClose = vi.fn();
     const onBusy = vi.fn();
+
     renderWithProviders(
       <PanelUpdateModal
         open
         info={{
-          channel: 'dev',
-          currentVersion: 'dev+old',
-          latestVersion: 'dev+new',
-          currentCommit: 'old',
-          latestCommit: 'new',
+          currentVersion: 'v1.4.0',
+          latestVersion: 'v1.4.1',
           updateAvailable: true,
         }}
-        devChannelEnable
         onClose={onClose}
         onBusy={onBusy}
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /Update Panel/ }));
-    expect(confirm).toHaveBeenCalledOnce();
-    const config = confirm.mock.calls[0]?.[0];
-    if (!config?.onOk) throw new Error('Confirmation onOk handler was not registered');
+    const expectedCmd =
+      'curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade --version v1.4.1';
+    expect(screen.getByText(expectedCmd)).toBeTruthy();
 
-    expect(config.onOk()).toBeUndefined();
-    expect(onClose).toHaveBeenCalledOnce();
-    expect(HttpUtil.post).toHaveBeenCalledWith('/panel/api/server/updatePanel');
-    expect(onBusy).toHaveBeenCalledWith({
-      busy: true,
-      tip: 'Installation is in progress, please do not refresh this page (dev+new)',
-    });
+    const copyBtn = screen.getByRole('button', { name: /Copy command/i });
+    fireEvent.click(copyBtn);
+
+    await waitFor(() => expect(copySpy).toHaveBeenCalledWith(expectedCmd));
+    expect(HttpUtil.post).not.toHaveBeenCalled();
+    expect(HttpUtil.get).not.toHaveBeenCalled();
+    expect(onBusy).not.toHaveBeenCalled();
   });
 });

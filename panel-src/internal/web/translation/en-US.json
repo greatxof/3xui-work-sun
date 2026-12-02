@@ -106,7 +106,8 @@
     "qrHint": "Scan with your client app. Keep this code private.",
     "saveQr": "Save QR",
     "openvpnTitle": "OpenVPN (Error-Free)",
-    "openvpnDownload": "Download .ovpn"
+    "openvpnDownload": "Download .ovpn",
+    "openvpnDownloadSplit": "Download .ovpn (Split)"
   },
   "menu": {
     "theme": "Theme",
@@ -152,14 +153,10 @@
       "xrayUpdates": "Xray Updates",
       "xraySwitchClickDesk": "Choose carefully, as older versions may not be compatible with current configurations.",
       "updatePanel": "Update Panel",
-      "panelUpdateDesc": "This will update 3X-UI itself to the latest release and restart the panel service.",
       "currentPanelVersion": "Current panel version",
       "latestPanelVersion": "Latest panel version",
       "panelUpToDate": "Panel is up to date",
-      "devChannel": "Dev channel",
       "devChannelWarning": "Dev builds track every commit on main and aren't stable releases — there is no automatic downgrade.",
-      "currentCommit": "Current commit",
-      "latestCommit": "Latest commit",
       "updateChannelChanged": "Update channel changed",
       "xrayStatusUnknown": "Unknown",
       "xrayStatusRunning": "Running",
@@ -215,13 +212,7 @@
       "xraySwitchVersionDialog": "Do you really want to change the Xray version?",
       "xraySwitchVersionDialogDesc": "This will change the Xray version to #version#.",
       "xraySwitchVersionPopover": "Xray updated successfully",
-      "panelUpdateDialog": "Do you really want to update the panel?",
-      "panelUpdateDialogDesc": "This will update 3X-UI to #version# and restart the panel service.",
       "panelUpdateStartedPopover": "Panel update started",
-      "panelUpdateFailedTitle": "Panel update failed",
-      "panelUpdateFailedDesc": "The update did not finish successfully. Check the server logs, or run 'x-ui update' from the command line.",
-      "panelUpdateUnknownTitle": "Couldn't confirm the update finished",
-      "panelUpdateUnknownDesc": "The panel didn't report a result in time. Reload to check the current version, or check the server logs.",
       "geofileUpdateDialog": "Do you really want to update the geofile?",
       "geofileUpdateDialogDesc": "This will update the #filename# file.",
       "geofilesUpdateDialogDesc": "This will update all geofiles.",
@@ -297,7 +288,10 @@
       "xrayCurrentVersion": "Current Xray",
       "xrayLatestVersion": "Latest Xray",
       "xrayUpdateNow": "Update Xray",
-      "xrayUpToDate": "Xray is up to date"
+      "xrayUpToDate": "Xray is up to date",
+      "panelCliUpgradeDesc": "Panel updates are performed via the CLI installer with Ed25519 signature verification, SHA-256 checksums, and an automatic database backup.",
+      "upgradeCommandLabel": "Run on the server via SSH:",
+      "copyUpgradeCommand": "Copy command"
     },
     "inbounds": {
       "totalDownUp": "Total Sent/Received",
@@ -2551,7 +2545,8 @@
         "missingOutbound": "Outbound tag 'warp-masque' not found in Xray config",
         "activeTag": "Active",
         "applied": "WARP MASQUE preset applied",
-        "removed": "WARP MASQUE preset removed"
+        "removed": "WARP MASQUE preset removed",
+        "googleTooltip": "Routes all Google traffic via WARP to prevent IP mismatch on Google checks; enable only if Gemini is unavailable from the direct VPS IP"
       }
     }
   },

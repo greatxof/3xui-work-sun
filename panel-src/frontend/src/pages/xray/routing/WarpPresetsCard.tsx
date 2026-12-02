@@ -125,11 +125,10 @@ export default function WarpPresetsCard({ onApplied }: WarpPresetsCardProps) {
       <Space wrap size={[8, 8]}>
         {(snapshot?.presets ?? []).map((preset) => {
           const isBusy = busyAction === `apply:${preset.id}` || busyAction === `remove:${preset.id}`;
+          const tooltipText =
+            preset.id === 'google' ? t('pages.xray.warpPresets.googleTooltip') : preset.description;
           return (
-            <Tooltip
-              key={preset.id}
-              title={`${preset.description} (${preset.domains.length})`}
-            >
+            <Tooltip key={preset.id} title={`${tooltipText} (${preset.domains.length})`}>
               <Button
                 size="small"
                 type={preset.active ? 'primary' : 'default'}

@@ -106,7 +106,8 @@
     "qrHint": "İstemci uygulamanızla tarayın. Bu kodu kimseyle paylaşmayın.",
     "saveQr": "QR'ı kaydet",
     "openvpnTitle": "OpenVPN (Error-Free)",
-    "openvpnDownload": "Download .ovpn"
+    "openvpnDownload": "Download .ovpn",
+    "openvpnDownloadSplit": ".ovpn İndir (Split)"
   },
   "menu": {
     "theme": "Tema",
@@ -152,14 +153,10 @@
       "xrayUpdates": "Xray Güncellemeleri",
       "xraySwitchClickDesk": "Dikkatli seçin, eski sürümler mevcut yapılandırmalarla uyumlu olmayabilir.",
       "updatePanel": "Paneli Güncelle",
-      "panelUpdateDesc": "Bu işlem 3X-UI'yi en son sürüme güncelleyecek ve panel servisini yeniden başlatacaktır.",
       "currentPanelVersion": "Mevcut panel sürümü",
       "latestPanelVersion": "Panelin en son sürümü",
       "panelUpToDate": "Panel güncel",
-      "devChannel": "Geliştirme kanalı",
       "devChannelWarning": "Geliştirme yapıları main üzerindeki her commit'i izler ve kararlı sürüm değildir — otomatik geri alma yoktur.",
-      "currentCommit": "Geçerli commit",
-      "latestCommit": "Son commit",
       "updateChannelChanged": "Güncelleme kanalı değiştirildi",
       "xrayStatusUnknown": "Bilinmiyor",
       "xrayStatusRunning": "Çalışıyor",
@@ -215,13 +212,7 @@
       "xraySwitchVersionDialog": "Xray sürümünü gerçekten değiştirmek istiyor musunuz?",
       "xraySwitchVersionDialogDesc": "Bu işlem Xray sürümünü #version# olarak değiştirecektir.",
       "xraySwitchVersionPopover": "Xray başarıyla güncellendi",
-      "panelUpdateDialog": "Gerçekten paneli güncellemek istiyor musunuz?",
-      "panelUpdateDialogDesc": "Bu işlem 3X-UI'yi #version# sürümüne güncelleyecek ve panel servisini yeniden başlatacaktır.",
       "panelUpdateStartedPopover": "Panel güncellemesi başlatıldı",
-      "panelUpdateFailedTitle": "Panel güncellemesi başarısız oldu",
-      "panelUpdateFailedDesc": "Güncelleme başarıyla tamamlanamadı. Sunucu günlüklerini kontrol edin veya komut satırından 'x-ui update' çalıştırın.",
-      "panelUpdateUnknownTitle": "Güncellemenin tamamlandığı doğrulanamadı",
-      "panelUpdateUnknownDesc": "Panel zamanında bir sonuç bildirmedi. Geçerli sürümü kontrol etmek için sayfayı yenileyin veya sunucu günlüklerini kontrol edin.",
       "geofileUpdateDialog": "Geofile'ı gerçekten güncellemek istiyor musunuz?",
       "geofileUpdateDialogDesc": "Bu işlem #filename# dosyasını güncelleyecektir.",
       "geofilesUpdateDialogDesc": "Bu, tüm dosyaları güncelleyecektir.",
@@ -297,7 +288,10 @@
       "xrayCurrentVersion": "Current Xray",
       "xrayLatestVersion": "Latest Xray",
       "xrayUpdateNow": "Update Xray",
-      "xrayUpToDate": "Xray is up to date"
+      "xrayUpToDate": "Xray is up to date",
+      "panelCliUpgradeDesc": "Panel güncellemesi, Ed25519 imza doğrulaması, SHA-256 sağlama toplamları ve otomatik veritabanı yedeği ile CLI yükleyici üzerinden yapılır.",
+      "upgradeCommandLabel": "Sunucuda SSH üzerinden çalıştırın:",
+      "copyUpgradeCommand": "Komutu kopyala"
     },
     "inbounds": {
       "totalDownUp": "Toplam Gönderilen/Alınan",
@@ -2430,7 +2424,8 @@
         "missingOutbound": "Outbound tag 'warp-masque' not found in Xray config",
         "activeTag": "Active",
         "applied": "WARP MASQUE preset applied",
-        "removed": "WARP MASQUE preset removed"
+        "removed": "WARP MASQUE preset removed",
+        "googleTooltip": "Google kontrollerinde IP uyuşmazlığını önlemek için tüm Google trafiğini WARP üzerinden yönlendirir; yalnızca Gemini doğrudan VPS IP üzerinden erişilemiyorsa etkinleştirin"
       }
     },
     "hosts": {

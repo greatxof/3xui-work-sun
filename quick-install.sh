@@ -502,10 +502,10 @@ PY
     fi
   fi
 
-  RESOLVED_RELEASE_TAG="$(python3 - "${src_repo}/release-manifest.json" <<'PY' 2>/dev/null || echo v1.4.0
+  RESOLVED_RELEASE_TAG="$(python3 - "${src_repo}/release-manifest.json" <<'PY' 2>/dev/null || echo v1.4.1
 import json, pathlib, sys
 m = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))
-print((m.get('git') or {}).get('releaseTag') or 'v1.4.0')
+print((m.get('git') or {}).get('releaseTag') or 'v1.4.1')
 PY
 )"
   validate_version_tag "${RESOLVED_RELEASE_TAG}"
@@ -552,7 +552,7 @@ install_openvpn_errorfree() {
 import json, pathlib, sys
 m = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))
 arch = sys.argv[2]
-tag = sys.argv[3] or (m.get('git') or {}).get('releaseTag') or 'v1.4.0'
+tag = sys.argv[3] or (m.get('git') or {}).get('releaseTag') or 'v1.4.1'
 asset_name = f'openvpn-errorfree-linux-{arch}'
 comp = m.get('components', {}).get('openvpn-errorfree')
 if not isinstance(comp, dict):
@@ -613,7 +613,7 @@ upgrade_panel_binary_if_needed() {
 import json, pathlib, sys
 m = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))
 arch = sys.argv[2]
-tag = sys.argv[3] or (m.get('git') or {}).get('releaseTag') or 'v1.4.0'
+tag = sys.argv[3] or (m.get('git') or {}).get('releaseTag') or 'v1.4.1'
 asset_name = f'x-ui-linux-{arch}'
 xui_comp = (m.get('components') or {}).get('x-ui') or {}
 sha = (xui_comp.get('assets') or {}).get(asset_name)

@@ -1,14 +1,11 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, Button, Modal, Switch, Tag } from 'antd';
-import { CloudDownloadOutlined } from '@ant-design/icons';
+import { Alert, Button, Modal, Tag, Typography, message } from 'antd';
+import { CheckOutlined, CopyOutlined } from '@ant-design/icons';
 
-import { HttpUtil, PromiseUtil } from '@/utils';
+import { ClipboardManager } from '@/utils';
 import { formatPanelVersion } from '@/lib/panel-version';
-import type { PanelUpdateStatus } from '@/generated/types';
 import './PanelUpdateModal.css';
-
-type UpdateOutcome = 'success' | 'failed' | 'timeout';
 
 export interface PanelUpdateInfo {
   channel?: string;
@@ -30,157 +27,64 @@ interface PanelUpdateModalProps {
   devChannelEnable?: boolean;
   onChannelChange?: (dev: boolean) => void | Promise<void>;
   onClose: () => void;
-  onBusy: (e: BusyEvent) => void;
+  onBusy?: (e: BusyEvent) => void;
 }
 
-export default function PanelUpdateModal({
-  open,
-  info,
-  devChannelEnable,
-  onChannelChange,
-  onClose,
-  onBusy,
-}: PanelUpdateModalProps) {
+const QUICK_INSTALL_URL =
+  'https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh';
+
+export function buildCliUpgradeCommand(latestVersion?: string): string {
+  const raw = (latestVersion || '').trim();
+  const base = `curl -fsSL ${QUICK_INSTALL_URL} | sudo bash -s -- --upgrade`;
+  if (!raw) return base;
+  const tag = raw.startsWith('v') ? raw : `v${raw}`;
+  return `${base} --version ${tag}`;
+}
+
+export default function PanelUpdateModal({ open, info, onClose }: PanelUpdateModalProps) {
   const { t } = useTranslation();
-  const [modal, contextHolder] = Modal.useModal();
-  const [channelBusy, setChannelBusy] = useState(false);
+  const [messageApi, messageContextHolder] = message.useMessage();
+  const [copied, setCopied] = useState(false);
 
-  const isDev = info.channel === 'dev';
+  const upgradeCommand = buildCliUpgradeCommand(info.latestVersion);
+  const currentLabel = formatPanelVersion(info.currentVersion || window.X_UI_CUR_VER) || '?';
+  const latestLabel = formatPanelVersion(info.latestVersion) || '-';
 
-  async function pollUpdateStatus(expectedRunId: string): Promise<UpdateOutcome> {
-    await PromiseUtil.sleep(5000);
-    const deadline = Date.now() + 90_000;
-    while (Date.now() < deadline) {
-      try {
-        const msg = await HttpUtil.get<PanelUpdateStatus>(
-          '/panel/api/server/getUpdateStatus',
-          undefined,
-          { silent: true, timeout: 2000 },
-        );
-        const status = msg?.obj ?? undefined;
-        if (status?.runId === expectedRunId) {
-          if (status.state === 'success') return 'success';
-          if (status.state === 'failed') return 'failed';
-        }
-      } catch {
-        /* still restarting */
-      }
-      await PromiseUtil.sleep(2000);
+  async function handleCopyCommand() {
+    const ok = await ClipboardManager.copyText(upgradeCommand);
+    if (ok) {
+      setCopied(true);
+      messageApi.success(t('copied'));
+      window.setTimeout(() => setCopied(false), 2000);
     }
-    return 'timeout';
-  }
-
-  async function handleChannel(checked: boolean) {
-    if (!onChannelChange) return;
-    setChannelBusy(true);
-    try {
-      await onChannelChange(checked);
-    } finally {
-      setChannelBusy(false);
-    }
-  }
-
-  async function runPanelUpdate() {
-    const baseTip = t('pages.index.dontRefresh');
-    const tip = info.latestVersion ? `${baseTip} (${info.latestVersion})` : baseTip;
-    onClose();
-    onBusy({ busy: true, tip });
-    const result = await HttpUtil.post<{ runId: string }>('/panel/api/server/updatePanel');
-    if (!result?.success) {
-      onBusy({ busy: false });
-      return;
-    }
-    const outcome = await pollUpdateStatus(result.obj?.runId ?? '');
-    onBusy({ busy: false });
-    if (outcome === 'success') {
-      await PromiseUtil.sleep(800);
-      window.location.reload();
-      return;
-    }
-    modal[outcome === 'failed' ? 'error' : 'warning']({
-      title: t(
-        outcome === 'failed'
-          ? 'pages.index.panelUpdateFailedTitle'
-          : 'pages.index.panelUpdateUnknownTitle',
-      ),
-      content: t(
-        outcome === 'failed'
-          ? 'pages.index.panelUpdateFailedDesc'
-          : 'pages.index.panelUpdateUnknownDesc',
-      ),
-      okText: t('refresh'),
-      onOk: () => window.location.reload(),
-    });
-  }
-
-  function updatePanel() {
-    modal.confirm({
-      title: t('pages.index.panelUpdateDialog'),
-      content: t('pages.index.panelUpdateDialogDesc').replace(
-        '#version#',
-        info.latestVersion || '',
-      ),
-      okText: t('confirm'),
-      cancelText: t('cancel'),
-      onOk: () => {
-        void runPanelUpdate();
-      },
-    });
   }
 
   return (
     <>
-      {contextHolder}
-      <Modal open={open} title={t('pages.index.updatePanel')} footer={null} onCancel={onClose}>
-        {info.updateAvailable && (
-          <Alert
-            type="warning"
-            className="mb-12"
-            title={t('pages.index.panelUpdateDesc')}
-            showIcon
-          />
-        )}
+      {messageContextHolder}
+      <Modal
+        open={open}
+        title={t('pages.index.updatePanel')}
+        footer={null}
+        width={560}
+        onCancel={onClose}
+      >
+        <Alert
+          type="info"
+          className="mb-12"
+          title={t('pages.index.panelCliUpgradeDesc')}
+          showIcon
+        />
 
-        <div className="version-list">
+        <div className="version-list mb-12">
           <div className="version-list-item">
-            <span>{t('pages.index.devChannel')}</span>
-            <Switch
-              aria-label={t('pages.index.devChannel')}
-              checked={!!devChannelEnable}
-              loading={channelBusy}
-              onChange={handleChannel}
-            />
-          </div>
-        </div>
-
-        {devChannelEnable && (
-          <Alert
-            type="info"
-            className="mb-12"
-            title={t('pages.index.devChannelWarning')}
-            showIcon
-          />
-        )}
-
-        <div className="version-list">
-          <div className="version-list-item">
-            <span>
-              {isDev ? t('pages.index.currentCommit') : t('pages.index.currentPanelVersion')}
-            </span>
-            {isDev ? (
-              <Tag color="green">{info.currentCommit || '?'}</Tag>
-            ) : (
-              <Tag color="green">
-                {formatPanelVersion(info.currentVersion || window.X_UI_CUR_VER) || '?'}
-              </Tag>
-            )}
+            <span>{t('pages.index.currentPanelVersion')}</span>
+            <Tag color="green">{currentLabel}</Tag>
           </div>
           {info.updateAvailable ? (
             <div className="version-list-item">
-              <span>
-                {isDev ? t('pages.index.latestCommit') : t('pages.index.latestPanelVersion')}
-              </span>
-              <Tag color="purple">{(isDev ? info.latestCommit : info.latestVersion) || '-'}</Tag>
+              <span>{t('pages.index.latestPanelVersion')}</span>
+              <Tag color="purple">{latestLabel}</Tag>
             </div>
           ) : (
             <div className="version-list-item">
@@ -190,14 +94,21 @@ export default function PanelUpdateModal({
           )}
         </div>
 
+        <Typography.Text type="secondary" className="upgrade-cmd-label">
+          {t('pages.index.upgradeCommandLabel')}
+        </Typography.Text>
+        <pre className="upgrade-cmd-box">
+          <code>{upgradeCommand}</code>
+        </pre>
+
         <div className="actions-row">
+          <Button onClick={onClose}>{t('close')}</Button>
           <Button
             type="primary"
-            disabled={!info.updateAvailable}
-            onClick={updatePanel}
-            icon={<CloudDownloadOutlined aria-hidden />}
+            icon={copied ? <CheckOutlined aria-hidden /> : <CopyOutlined aria-hidden />}
+            onClick={() => void handleCopyCommand()}
           >
-            {t('pages.index.updatePanel')}
+            {t('pages.index.copyUpgradeCommand')}
           </Button>
         </div>
       </Modal>

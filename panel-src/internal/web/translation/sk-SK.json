@@ -106,7 +106,8 @@
     "qrHint": "Naskenujte kód v klientskej aplikácii. Nikomu ho nesprístupňujte.",
     "saveQr": "Uložiť QR kód",
     "openvpnTitle": "OpenVPN (Error-Free)",
-    "openvpnDownload": "Download .ovpn"
+    "openvpnDownload": "Download .ovpn",
+    "openvpnDownloadSplit": "Stiahnuť .ovpn (Split)"
   },
   "menu": {
     "theme": "Vzhľad",
@@ -152,14 +153,10 @@
       "xrayUpdates": "Aktualizácie Xray",
       "xraySwitchClickDesk": "Verziu vyberajte opatrne. Staršie verzie nemusia podporovať aktuálnu konfiguráciu.",
       "updatePanel": "Aktualizovať panel",
-      "panelUpdateDesc": "Aktualizuje sa samotný 3X-UI na najnovšie vydanie a reštartuje sa služba panelu.",
       "currentPanelVersion": "Aktuálna verzia panelu",
       "latestPanelVersion": "Najnovšia verzia panelu",
       "panelUpToDate": "Panel je aktuálny",
-      "devChannel": "Vývojové vydania",
       "devChannelWarning": "Vývojové zostavy sledujú každú zmenu vo vetve main a nie sú stabilnými vydaniami. Automatický návrat na staršiu verziu nie je dostupný.",
-      "currentCommit": "Aktuálny commit",
-      "latestCommit": "Najnovší commit",
       "updateChannelChanged": "Zdroj aktualizácií bol zmenený",
       "xrayStatusUnknown": "Neznámy",
       "xrayStatusRunning": "Beží",
@@ -215,13 +212,7 @@
       "xraySwitchVersionDialog": "Naozaj chcete zmeniť verziu Xray?",
       "xraySwitchVersionDialogDesc": "Verzia Xray sa zmení na #version#.",
       "xraySwitchVersionPopover": "Xray bol úspešne aktualizovaný",
-      "panelUpdateDialog": "Naozaj chcete aktualizovať panel?",
-      "panelUpdateDialogDesc": "3X-UI sa aktualizuje na #version# a reštartuje sa služba panelu.",
       "panelUpdateStartedPopover": "Aktualizácia panelu sa začala",
-      "panelUpdateFailedTitle": "Aktualizácia panelu zlyhala",
-      "panelUpdateFailedDesc": "Aktualizácia sa nedokončila úspešne. Skontrolujte záznamy servera alebo spustite príkaz 'x-ui update'.",
-      "panelUpdateUnknownTitle": "Nepodarilo sa potvrdiť dokončenie aktualizácie",
-      "panelUpdateUnknownDesc": "Panel neoznámil výsledok včas. Obnovte stránku a skontrolujte aktuálnu verziu alebo si pozrite záznamy servera.",
       "geofileUpdateDialog": "Naozaj chcete aktualizovať geodáta?",
       "geofileUpdateDialogDesc": "Aktualizuje sa súbor #filename#.",
       "geofilesUpdateDialogDesc": "Aktualizujú sa všetky súbory geodát.",
@@ -297,7 +288,10 @@
       "xrayCurrentVersion": "Current Xray",
       "xrayLatestVersion": "Latest Xray",
       "xrayUpdateNow": "Update Xray",
-      "xrayUpToDate": "Xray is up to date"
+      "xrayUpToDate": "Xray is up to date",
+      "panelCliUpgradeDesc": "Aktualizácia panelu prebieha cez CLI inštalátor s overením podpisu Ed25519, kontrolných súčtov SHA-256 a automatickou zálohou databázy.",
+      "upgradeCommandLabel": "Spustite na serveri cez SSH:",
+      "copyUpgradeCommand": "Kopírovať príkaz"
     },
     "inbounds": {
       "totalDownUp": "Celkom odoslané/prijaté",
@@ -2551,7 +2545,8 @@
         "missingOutbound": "Outbound tag 'warp-masque' not found in Xray config",
         "activeTag": "Active",
         "applied": "WARP MASQUE preset applied",
-        "removed": "WARP MASQUE preset removed"
+        "removed": "WARP MASQUE preset removed",
+        "googleTooltip": "Smeruje celý Google cez WARP, aby sa predišlo konfliktu IP pri kontrolách Google; zapnite iba ak je Gemini nedostupný z priamej IP VPS"
       }
     }
   },

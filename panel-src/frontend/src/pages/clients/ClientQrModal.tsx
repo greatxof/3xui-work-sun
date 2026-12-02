@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router';
-import { Alert, Button, Collapse, Empty, Modal, Segmented, Space, Spin, Tag, Typography, message } from 'antd';
-import { CopyOutlined, DownloadOutlined, LockOutlined } from '@ant-design/icons';
-import { ClipboardManager, FileManager, HttpUtil } from '@/utils';
+import { Alert, Button, Collapse, Empty, Modal, Segmented, Spin, Tag, Typography } from 'antd';
+import { LockOutlined } from '@ant-design/icons';
+import { HttpUtil } from '@/utils';
 import type { HappLinkResult } from '@/generated/types';
 import { HappLinkResultSchema } from '@/generated/zod';
 import { isPostQuantumLink } from '@/lib/xray/inbound-link';
@@ -11,6 +11,10 @@ import { LinkTags, linkMetaText, parseLinkParts } from '@/lib/xray/link-label';
 import { QrPanel } from '@/pages/inbounds/qr';
 import type { ClientRecord, InboundOption } from '@/hooks/useClients';
 import { formatTunnelConfigMeta } from '@/lib/inbounds/label';
+import {
+  MikroTikExportButtons,
+  OpenVPNExportButtons,
+} from '@/components/clients/ClientExportButtons';
 import {
   buildWireguardClientConfig,
   findWireguardInbounds,
@@ -22,11 +26,7 @@ import {
   isAmneziaWGClient,
 } from './amneziawgConfig';
 import { buildTuicClientConfig, findTuicInbound, isTuicClient } from './tuicConfig';
-import {
-  buildOpenVPNDownloadUrl,
-  buildOpenVPNPanelExportUrl,
-  findOpenVPNInbounds,
-} from './openvpnConfig';
+import { buildOpenVPNDownloadUrl, findOpenVPNInbounds } from './openvpnConfig';
 import { tunnelConfigEndpoints, tunnelEndpointLabel } from './tunnelEndpoints';
 import type { HostRecord } from '@/schemas/api/host';
 
@@ -219,61 +219,9 @@ function OpenvpnQrSection({
   client: ClientRecord;
   downloadUrl: string;
 }) {
-  const { t } = useTranslation();
-  const [messageApi, messageContextHolder] = message.useMessage();
-  const [busy, setBusy] = useState(false);
-
-  const fetchProfileText = async () => {
-    const resp = await fetch(buildOpenVPNPanelExportUrl(inbound.id, client.email), {
-      credentials: 'same-origin',
-    });
-    if (!resp.ok) {
-      throw new Error(`HTTP ${resp.status}`);
-    }
-    return resp.text();
-  };
-
-  const handleDownload = async () => {
-    setBusy(true);
-    try {
-      const profile = await fetchProfileText();
-      FileManager.downloadTextFile(profile, `${client.email || 'client'}.ovpn`);
-    } catch {
-      messageApi.error(t('somethingWentWrong'));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleCopyConfig = async () => {
-    setBusy(true);
-    try {
-      const profile = await fetchProfileText();
-      const ok = await ClipboardManager.copyText(profile);
-      if (ok) messageApi.success(t('copied'));
-    } catch {
-      messageApi.error(t('somethingWentWrong'));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      {messageContextHolder}
-      <Space wrap>
-        <Button
-          type="primary"
-          icon={<DownloadOutlined aria-hidden />}
-          loading={busy}
-          onClick={handleDownload}
-        >
-          {t('subscription.openvpnDownload')}
-        </Button>
-        <Button icon={<CopyOutlined aria-hidden />} loading={busy} onClick={handleCopyConfig}>
-          {t('copy')}
-        </Button>
-      </Space>
+      <OpenVPNExportButtons inboundId={inbound.id} email={client.email} showCopy />
       {downloadUrl ? (
         <QrPanel
           value={downloadUrl}
@@ -578,7 +526,12 @@ function ClientQrModalContent({
       out.push({
         key: `wg-config-${inbound.id}-${endpoint}`,
         label,
-        children: <QrPanel value={text} remark={meta.qrRemark} downloadName={meta.fileName} />,
+        children: (
+          <div>
+            <QrPanel value={text} remark={meta.qrRemark} downloadName={meta.fileName} />
+            {client?.email && <MikroTikExportButtons inboundId={inbound.id} email={client.email} />}
+          </div>
+        ),
       });
     });
     awgConfigs.forEach(({ inbound, endpoint, text }) => {

@@ -38,14 +38,43 @@ def _sample_cfg(with_warp_masque: bool = True) -> dict:
 
 
 class WarpPresetsTests(unittest.TestCase):
-    def test_ai_preset_excludes_broad_google_domain(self):
+    def test_ai_preset_excludes_google_and_registers_optional_google(self):
         presets = {p['id']: p for p in warp_presets.list_presets()}
         ai_domains = presets['ai']['domains']
-        self.assertNotIn('domain:google.com', ai_domains)
-        self.assertIn('domain:gemini.google.com', ai_domains)
-        self.assertIn('domain:aistudio.google.com', ai_domains)
-        self.assertIn('domain:openai.com', ai_domains)
-        self.assertIn('domain:claude.ai', ai_domains)
+        self.assertEqual(len(ai_domains), 12)
+        for dom in ai_domains:
+            lower = dom.lower()
+            self.assertNotIn('google', lower)
+            self.assertNotIn('gemini', lower)
+            self.assertNotIn('labs.google', lower)
+        for want in (
+            'domain:openai.com',
+            'domain:chatgpt.com',
+            'domain:claude.ai',
+            'domain:perplexity.ai',
+            'domain:grok.com',
+            'domain:copilot.microsoft.com',
+        ):
+            self.assertIn(want, ai_domains)
+
+        self.assertIn('google', presets)
+        self.assertFalse(presets['google']['defaultBase'])
+        self.assertEqual(
+            presets['google']['domains'],
+            [
+                'domain:google.com',
+                'domain:googleapis.com',
+                'domain:gstatic.com',
+                'domain:googleusercontent.com',
+                'domain:ggpht.com',
+                'domain:gvt1.com',
+                'domain:gvt2.com',
+                'domain:labs.google',
+                'domain:withgoogle.com',
+                'domain:recaptcha.net',
+                'domain:1e100.net',
+            ],
+        )
         self.assertFalse(presets['youtube-antibot']['defaultBase'])
 
     def test_apply_requires_warp_masque_outbound(self):
@@ -68,8 +97,24 @@ class WarpPresetsTests(unittest.TestCase):
         active = {p['id']: p['active'] for p in status['presets']}
         self.assertEqual(
             active,
-            {'ai': True, 'streaming': True, 'antibot': True, 'youtube-antibot': False},
+            {
+                'ai': True,
+                'streaming': True,
+                'antibot': True,
+                'google': False,
+                'youtube-antibot': False,
+            },
         )
+
+        with_google = warp_presets.apply_presets_to_config(twice, 'google')
+        rules_g = with_google['routing']['rules']
+        self.assertEqual(
+            [r['outboundTag'] for r in rules_g],
+            ['api', 'blocked', 'warp-masque', 'warp-masque', 'warp-masque', 'warp-masque', 'direct'],
+        )
+        status_g = warp_presets.inspect_template_status(with_google)
+        active_g = {p['id']: p['active'] for p in status_g['presets']}
+        self.assertTrue(active_g['google'])
 
     def test_remove_preserves_user_rules_and_dry_run_db(self):
         with tempfile.TemporaryDirectory() as td:

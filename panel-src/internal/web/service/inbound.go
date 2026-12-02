@@ -1273,6 +1273,27 @@ func (s *InboundService) normalizeMtprotoXrayPort(inbound *model.Inbound, oldSet
 	return nil
 }
 
+const defaultXrayInboundSniffing = `{"enabled":true,"destOverride":["http","tls","quic"],"metadataOnly":false,"routeOnly":true}`
+
+func isDefaultSniffingProtocol(protocol model.Protocol) bool {
+	switch protocol {
+	case model.VLESS, model.VMESS, model.Trojan, model.Shadowsocks, model.Hysteria, model.WireGuard:
+		return true
+	default:
+		return false
+	}
+}
+
+func normalizeInboundSniffingOnAdd(inbound *model.Inbound) {
+	if inbound == nil || !isDefaultSniffingProtocol(inbound.Protocol) {
+		return
+	}
+	trimmed := strings.TrimSpace(inbound.Sniffing)
+	if trimmed == "" || trimmed == "{}" {
+		inbound.Sniffing = defaultXrayInboundSniffing
+	}
+}
+
 // AddInbound creates a new inbound configuration.
 // It validates port uniqueness, client email uniqueness, and required fields,
 // then saves the inbound to the database and optionally adds it to the running Xray instance.
@@ -1287,6 +1308,7 @@ func (s *InboundService) AddInbound(inbound *model.Inbound) (*model.Inbound, boo
 	inbound.TrafficResetDay = normalizeTrafficResetDay(inbound.TrafficResetDay)
 	// Normalize streamSettings based on protocol
 	s.normalizeStreamSettings(inbound)
+	normalizeInboundSniffingOnAdd(inbound)
 	if !s.FromNodeSync {
 		if err := validateInboundTLSCertificates(inbound.StreamSettings); err != nil {
 			return inbound, false, err
@@ -2192,7 +2214,14 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) (*model.Inbound, 
 		oldInbound.DisableFlow = inbound.DisableFlow
 		oldInbound.Settings = inbound.Settings
 		oldInbound.StreamSettings = inbound.StreamSettings
-		oldInbound.Sniffing = inbound.Sniffing
+		trimmedSniffing := strings.TrimSpace(inbound.Sniffing)
+		if isDefaultSniffingProtocol(inbound.Protocol) &&
+			(trimmedSniffing == "" || trimmedSniffing == "{}") &&
+			strings.TrimSpace(oldInbound.Sniffing) != "" {
+			inbound.Sniffing = oldInbound.Sniffing
+		} else {
+			oldInbound.Sniffing = inbound.Sniffing
+		}
 		if strings.TrimSpace(inbound.ShareAddrStrategy) == "" {
 			normalizeInboundShareAddress(oldInbound)
 			inbound.ShareAddrStrategy = oldInbound.ShareAddrStrategy

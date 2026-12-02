@@ -3,6 +3,7 @@ import { formatInboundLabel } from '@/lib/inbounds/label';
 import { joinConfLines } from '@/lib/xray/conf-lines';
 import { preferPublicHost, resolveShareHost } from '@/lib/xray/inbound-link';
 import type { ClientRecord, InboundOption } from '@/hooks/useClients';
+export { buildMikroTikFileName, buildMikroTikPanelExportUrl } from './tunnelExport';
 
 export function isWireguardClient(client: ClientRecord | null | undefined): boolean {
   if (!client) return false;

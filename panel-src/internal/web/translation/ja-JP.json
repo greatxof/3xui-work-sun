@@ -106,7 +106,8 @@
     "qrHint": "クライアントアプリでスキャンしてください。このコードは他人に見せないでください。",
     "saveQr": "QR を保存",
     "openvpnTitle": "OpenVPN (Error-Free)",
-    "openvpnDownload": "Download .ovpn"
+    "openvpnDownload": "Download .ovpn",
+    "openvpnDownloadSplit": ".ovpn をダウンロード (Split)"
   },
   "menu": {
     "theme": "テーマ",
@@ -152,14 +153,10 @@
       "xrayUpdates": "Xrayの更新",
       "xraySwitchClickDesk": "慎重に選択してください。古いバージョンは現在の設定と互換性がない可能性があります。",
       "updatePanel": "パネルを更新",
-      "panelUpdateDesc": "これにより3X-UIが最新リリースに更新され、パネルサービスが再起動されます。",
       "currentPanelVersion": "現在のパネルバージョン",
       "latestPanelVersion": "最新のパネルバージョン",
       "panelUpToDate": "パネルは最新です",
-      "devChannel": "開発チャンネル",
       "devChannelWarning": "開発ビルドは main の各コミットを追跡し、安定版ではありません。自動ダウングレードはありません。",
-      "currentCommit": "現在のコミット",
-      "latestCommit": "最新のコミット",
       "updateChannelChanged": "更新チャンネルを変更しました",
       "xrayStatusUnknown": "不明",
       "xrayStatusRunning": "実行中",
@@ -215,13 +212,7 @@
       "xraySwitchVersionDialog": "Xrayのバージョンを本当に変更しますか？",
       "xraySwitchVersionDialogDesc": "Xrayのバージョンが#version#に変更されます。",
       "xraySwitchVersionPopover": "Xrayの更新が成功しました",
-      "panelUpdateDialog": "本当にパネルを更新しますか？",
-      "panelUpdateDialogDesc": "これにより3X-UIが#version#に更新され、パネルサービスが再起動されます。",
       "panelUpdateStartedPopover": "パネルの更新を開始しました",
-      "panelUpdateFailedTitle": "パネルの更新に失敗しました",
-      "panelUpdateFailedDesc": "更新が正常に完了しませんでした。サーバーのログを確認するか、コマンドラインで「x-ui update」を実行してください。",
-      "panelUpdateUnknownTitle": "更新が完了したか確認できませんでした",
-      "panelUpdateUnknownDesc": "パネルから時間内に結果が報告されませんでした。再読み込みして現在のバージョンを確認するか、サーバーのログを確認してください。",
       "geofileUpdateDialog": "ジオファイルを本当に更新しますか？",
       "geofileUpdateDialogDesc": "これにより#filename#ファイルが更新されます。",
       "geofilesUpdateDialogDesc": "これにより、すべてのファイルが更新されます。",
@@ -297,7 +288,10 @@
       "xrayCurrentVersion": "Current Xray",
       "xrayLatestVersion": "Latest Xray",
       "xrayUpdateNow": "Update Xray",
-      "xrayUpToDate": "Xray is up to date"
+      "xrayUpToDate": "Xray is up to date",
+      "panelCliUpgradeDesc": "パネルの更新は、Ed25519 署名検証・SHA-256 チェックサム・自動 DB バックアップ付きの CLI インストーラーで行います。",
+      "upgradeCommandLabel": "サーバー上で SSH 経由で実行:",
+      "copyUpgradeCommand": "コマンドをコピー"
     },
     "inbounds": {
       "totalDownUp": "総アップロード / ダウンロード",
@@ -2430,7 +2424,8 @@
         "missingOutbound": "Outbound tag 'warp-masque' not found in Xray config",
         "activeTag": "Active",
         "applied": "WARP MASQUE preset applied",
-        "removed": "WARP MASQUE preset removed"
+        "removed": "WARP MASQUE preset removed",
+        "googleTooltip": "Google の検査での IP 不一致を防ぐため Google 全体を WARP 経由にします。VPS の直接 IP から Gemini にアクセスできない場合のみ有効にしてください"
       }
     },
     "hosts": {

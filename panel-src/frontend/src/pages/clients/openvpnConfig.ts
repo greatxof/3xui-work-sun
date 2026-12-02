@@ -1,4 +1,5 @@
 import type { ClientRecord, InboundOption } from '@/hooks/useClients';
+export { buildOpenVPNFileName, buildOpenVPNPanelExportUrl } from './tunnelExport';
 
 export function findOpenVPNInbounds(
   client: ClientRecord | null | undefined,
@@ -24,10 +25,4 @@ export function buildOpenVPNDownloadUrl(
     return `${normalized}ovpn/${encodeURIComponent(token)}.ovpn`;
   }
   return `${window.location.origin}/sub/ovpn/${encodeURIComponent(token)}.ovpn`;
-}
-
-export function buildOpenVPNPanelExportUrl(inboundId: number, email: string): string {
-  const basePath = window.X_UI_BASE_PATH || '/';
-  const normalized = basePath.endsWith('/') ? basePath : `${basePath}/`;
-  return `${normalized}panel/api/inbounds/${inboundId}/ovpn/${encodeURIComponent(email)}`;
 }

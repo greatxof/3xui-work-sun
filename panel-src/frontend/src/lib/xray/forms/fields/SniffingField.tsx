@@ -13,27 +13,21 @@ interface SniffingFieldProps {
 export default function SniffingField({ value, onChange, enableLabel }: SniffingFieldProps) {
   const [form] = Form.useForm();
   const [initial] = useState(() => value ?? SniffingSchema.parse({}));
+  const valueRef = useRef(value);
+  useEffect(() => {
+    valueRef.current = value;
+  }, [value]);
   const onChangeRef = useRef(onChange);
   useEffect(() => {
     onChangeRef.current = onChange;
   });
-  const lastEmitted = useRef(JSON.stringify(initial));
-
-  const sniffing = Form.useWatch('sniffing', { form, preserve: true }) as Sniffing | undefined;
-
-  useEffect(() => {
-    if (sniffing === undefined) return;
-    const serialized = JSON.stringify(sniffing);
-    if (serialized === lastEmitted.current) return;
-    lastEmitted.current = serialized;
-    onChangeRef.current?.(sniffing);
-  }, [sniffing]);
+  const lastSerialized = useRef(JSON.stringify(initial));
 
   useEffect(() => {
     if (value === undefined) return;
     const serialized = JSON.stringify(value);
-    if (serialized === lastEmitted.current) return;
-    lastEmitted.current = serialized;
+    if (serialized === lastSerialized.current) return;
+    lastSerialized.current = serialized;
     form.setFieldsValue({ sniffing: value });
   }, [value, form]);
 
@@ -46,6 +40,16 @@ export default function SniffingField({ value, onChange, enableLabel }: Sniffing
       wrapperCol={{ sm: { span: 14 } }}
       labelWrap
       initialValues={{ sniffing: initial }}
+      onValuesChange={(_changed, allValues) => {
+        const next = {
+          ...(valueRef.current ?? SniffingSchema.parse({})),
+          ...((allValues as { sniffing?: Partial<Sniffing> }).sniffing ?? {}),
+        } as Sniffing;
+        const serialized = JSON.stringify(next);
+        if (serialized === lastSerialized.current) return;
+        lastSerialized.current = serialized;
+        onChangeRef.current?.(next);
+      }}
     >
       <SniffingFields name={['sniffing']} form={form} enableLabel={enableLabel} />
     </Form>

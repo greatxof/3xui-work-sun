@@ -18,6 +18,10 @@ import {
 } from '@/lib/xray/inbound-link';
 import { inboundFromDb } from '@/lib/xray/inbound-from-db';
 import { withHostEndpoints } from '@/lib/hosts/host-link';
+import {
+  MikroTikExportButtons,
+  OpenVPNExportButtons,
+} from '@/components/clients/ClientExportButtons';
 
 import {
   buildInboundInfo,
@@ -611,6 +615,20 @@ export default function InboundInfoModal({
               </a>
             </div>
           )}
+        </>
+      )}
+
+      {dbInbound.isWireguard && clientSettings?.email && (
+        <>
+          <Divider>{t('pages.clients.wireguardConfig')}</Divider>
+          <MikroTikExportButtons inboundId={dbInbound.id} email={clientSettings.email} />
+        </>
+      )}
+
+      {inbound.protocol === Protocols.OPENVPN && clientSettings?.email && (
+        <>
+          <Divider>{t('pages.clients.openvpnConfig')}</Divider>
+          <OpenVPNExportButtons inboundId={dbInbound.id} email={clientSettings.email} showCopy />
         </>
       )}
     </>
@@ -1240,8 +1258,35 @@ export default function InboundInfoModal({
                       </div>
                     ),
                 )}
+                {(() => {
+                  const peerEmail =
+                    inbound.clients[idx]?.email ||
+                    (peer as { email?: string }).email ||
+                    '';
+                  return peerEmail ? (
+                    <div style={{ marginBottom: 8 }}>
+                      <MikroTikExportButtons inboundId={dbInbound.id} email={peerEmail} />
+                    </div>
+                  ) : null;
+                })()}
               </Fragment>
             ))}
+        </>
+      )}
+
+      {inbound?.protocol === Protocols.OPENVPN && inbound.clients.length > 0 && (
+        <>
+          <Divider>{t('pages.clients.openvpnConfig')}</Divider>
+          {inbound.clients.map((c, idx) =>
+            c.email ? (
+              <div key={`ovpn-peer-${idx}`} style={{ marginBottom: 10 }}>
+                <div style={{ marginBottom: 4 }}>
+                  <Tag color="geekblue">{c.email}</Tag>
+                </div>
+                <OpenVPNExportButtons inboundId={dbInbound.id} email={c.email} showCopy />
+              </div>
+            ) : null,
+          )}
         </>
       )}
 

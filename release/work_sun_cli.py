@@ -242,7 +242,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     for wp_act in ('apply', 'remove'):
         wp_mut = wp_sub.add_parser(wp_act, help=f'{wp_act.capitalize()} warp-masque preset(s)')
-        wp_mut.add_argument('preset', choices=('ai', 'streaming', 'antibot', 'youtube-antibot', 'all'))
+        wp_mut.add_argument('preset', choices=('ai', 'streaming', 'antibot', 'google', 'youtube-antibot', 'all'))
         wp_mut.add_argument('--db-path', type=Path, default=warp_mod.DEFAULT_DB_FILE)
         wp_mut.add_argument('--config-path', type=Path, default=warp_mod.DEFAULT_XRAY_CONFIG_FILE)
         wp_mut.add_argument('--bin-path', type=Path, default=warp_mod.DEFAULT_XRAY_BIN)
