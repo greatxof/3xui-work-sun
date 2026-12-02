@@ -267,6 +267,23 @@ class SecurityHardeningTests(unittest.TestCase):
             self.assertEqual(vals['subPath'], '/sub/')
             self.assertEqual(vals['subJsonPath'], '/json/')
 
+    def test_top_level_bin_wrapper_dispatches_security_harden_endpoints(self):
+        with tempfile.TemporaryDirectory() as td:
+            db_path = Path(td) / 'x-ui.db'
+            _seed_db(db_path)
+            wrapper = REPO_ROOT / 'bin' / '3xui-work-sun'
+            proc = subprocess.run(
+                [sys.executable, str(wrapper), 'security', 'harden-endpoints', '--dry-run', '--json', '--db-path', str(db_path)],
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            payload = json.loads(proc.stdout)
+            self.assertEqual(payload['status'], 'dry_run')
+            self.assertTrue(payload['changed'])
+
 
 if __name__ == '__main__':
     unittest.main()
