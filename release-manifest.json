@@ -5,7 +5,7 @@
     "panel/bin/geoip.dat": "a6271d3c96361d96156e6d3f7cf1550ef21b00d2f951deb772f464db91e89ac5",
     "panel/bin/geosite.dat": "e16ee9af893247f9c8b15c5259e5c0a6ae491b85ee351c22f1954e696ebb8997",
     "panel/bin/xray-linux-amd64": "e87bce586acdb9136aa5b1f1d9c8db9f1ea1d145b6d86368c7f6f662f9f6a66d",
-    "panel/x-ui": "57ca1839f875c694adabb4e4f0344210e7a4c894eb05f580f1d4ee9cd3acd4c7"
+    "panel/x-ui": "8a031242ec390e91fdaaa8c5e517523ba22ba332b5b66b086d9a1e9e25490960"
   },
   "compiler": {
     "go": "go1.27.3",
@@ -55,11 +55,11 @@
     },
     "x-ui": {
       "assets": {
-        "x-ui-linux-amd64": "57ca1839f875c694adabb4e4f0344210e7a4c894eb05f580f1d4ee9cd3acd4c7",
-        "x-ui-linux-arm64": "076784039345dceeca165a63a9181de38dafb508ec6effc9a17969cfdd7fdff6"
+        "x-ui-linux-amd64": "8a031242ec390e91fdaaa8c5e517523ba22ba332b5b66b086d9a1e9e25490960",
+        "x-ui-linux-arm64": "5d5f6e8684fb7aa0ef0d3c3d86b681a3d67e3b96608f8165e907eceafb7186bd"
       },
       "binaryPath": "panel/x-ui",
-      "sha256": "57ca1839f875c694adabb4e4f0344210e7a4c894eb05f580f1d4ee9cd3acd4c7",
+      "sha256": "8a031242ec390e91fdaaa8c5e517523ba22ba332b5b66b086d9a1e9e25490960",
       "version": "3.11.0-work-sun"
     },
     "xray": {
@@ -130,13 +130,13 @@
       "users"
     ]
   },
-  "generatedAtUtc": "2026-12-02T09:21:49Z",
+  "generatedAtUtc": "2026-12-02T09:26:38Z",
   "git": {
     "branch": "main",
-    "buildCommit": "0f399867698d95951c99bf6e71133a13619c1ac7",
+    "buildCommit": "1f57b9b99911bfc12dabc3672352c1468da276a7",
     "releaseTag": "v1.4.3",
     "repository": "https://github.com/greatxof/3xui-work-sun",
-    "sourceCommit": "0f399867698d95951c99bf6e71133a13619c1ac7"
+    "sourceCommit": "1f57b9b99911bfc12dabc3672352c1468da276a7"
   },
   "project": "3xui-work-sun",
   "releaseFiles": {
@@ -193,7 +193,7 @@
     "uninstall.sh": "c6898504d56a105aef25834b9181d7c5a23836239d4784cdc81a5c182d30fb75",
     "upgrade.sh": "7d93e66b6345b079c51dd94fca9d933e4f1a0ca629be898c14213be8df84442b"
   },
-  "releaseStatus": "CANDIDATE",
+  "releaseStatus": "RELEASED",
   "schemaVersion": 1,
   "signature": {
     "algorithm": "Ed25519",
