@@ -1,11 +1,22 @@
 import { FileManager } from '@/utils';
 
+function isEdgePunctuation(ch: string): boolean {
+  return ch === '.' || ch === '_' || ch === '-';
+}
+
 export function sanitizeExportFileStem(raw: string | undefined): string {
-  const cleaned = String(raw ?? '')
+  const replaced = String(raw ?? '')
     .trim()
-    .replaceAll(/[^A-Za-z0-9._@-]+/g, '_')
-    .replaceAll(/^[._-]+|[._-]+$/g, '');
-  return cleaned || 'client';
+    .replaceAll(/[^A-Za-z0-9._@-]+/g, '_');
+  let start = 0;
+  let end = replaced.length;
+  while (start < end && isEdgePunctuation(replaced[start])) {
+    start += 1;
+  }
+  while (end > start && isEdgePunctuation(replaced[end - 1])) {
+    end -= 1;
+  }
+  return replaced.slice(start, end) || 'client';
 }
 
 export function buildPanelApiUrl(relativePath: string): string {

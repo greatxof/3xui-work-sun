@@ -44,7 +44,6 @@ OPENVPN_RESERVED_PORTS = frozenset({
 _CLIENT_EMAIL_RE = re.compile(r'^[A-Za-z0-9._@+-]{1,128}$')
 _SUB_ID_RE = re.compile(r'^[A-Za-z0-9_-]{4,128}$')
 _DOMAIN_OR_HOST_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9.:_-]{0,252}$')
-_LOOPBACK_HOST = str(ipaddress.IPv4Address(0x7F000001))
 _DEFAULT_WEB_PORT = 2053
 
 
@@ -260,7 +259,7 @@ def export_client_ovpn(
     safe_email = validate_client_email(email)
     encoded_email = urllib.parse.quote(safe_email, safe='')
     port = int(getattr(api, 'port', _DEFAULT_WEB_PORT) or _DEFAULT_WEB_PORT)
-    url = f'http://{_LOOPBACK_HOST}:{port}{api.path}panel/api/inbounds/{int(inbound_id)}/ovpn/{encoded_email}'
+    url = f'http://127.0.0.1:{port}{api.path}panel/api/inbounds/{int(inbound_id)}/ovpn/{encoded_email}'
     request = urllib.request.Request(
         url,
         headers={

@@ -1,12 +1,9 @@
 """Pinned panel API client: loopback only, no redirects or secret-bearing errors."""
-import ipaddress
 import json
 import re
 import urllib.error
 import urllib.parse
 import urllib.request
-
-_LOOPBACK_HOST = str(ipaddress.IPv4Address(0x7F000001))
 
 
 class PanelAPIError(RuntimeError):
@@ -37,7 +34,7 @@ class PanelAPI:
         content = 'application/x-www-form-urlencoded' if form else 'application/json'
         data = None if payload is None else (urllib.parse.urlencode(payload).encode() if form else json.dumps(payload).encode())
         request = urllib.request.Request(
-            f'http://{_LOOPBACK_HOST}:{self.port}{self.path}panel/api/{route}',
+            f'http://127.0.0.1:{self.port}{self.path}panel/api/{route}',
             data=data,
             headers={'Host': self.domain, 'Authorization': 'Bearer ' + self.token, 'Content-Type': content},
         )

@@ -5,7 +5,7 @@
     "panel/bin/geoip.dat": "a6271d3c96361d96156e6d3f7cf1550ef21b00d2f951deb772f464db91e89ac5",
     "panel/bin/geosite.dat": "e16ee9af893247f9c8b15c5259e5c0a6ae491b85ee351c22f1954e696ebb8997",
     "panel/bin/xray-linux-amd64": "e87bce586acdb9136aa5b1f1d9c8db9f1ea1d145b6d86368c7f6f662f9f6a66d",
-    "panel/x-ui": "907c97b1bd97e69708b6a0ebb18eb9607aa4147ba7a74e4f42e6b21cb504d80f"
+    "panel/x-ui": "7f653d748d92f522d522b9c457a6784803584c66f3f56f17b6673e9b84e00b62"
   },
   "compiler": {
     "go": "go1.27.3",
@@ -55,11 +55,11 @@
     },
     "x-ui": {
       "assets": {
-        "x-ui-linux-amd64": "907c97b1bd97e69708b6a0ebb18eb9607aa4147ba7a74e4f42e6b21cb504d80f",
-        "x-ui-linux-arm64": "b07ec0b5a6688ebc2161e3e5afb6bedf64f30f41573397673305ad908b585c0c"
+        "x-ui-linux-amd64": "7f653d748d92f522d522b9c457a6784803584c66f3f56f17b6673e9b84e00b62",
+        "x-ui-linux-arm64": "f6a8b7ba9097c4a3ac68929bb7c77cbd3647ae8fea16cc6697bb6629e9eccd28"
       },
       "binaryPath": "panel/x-ui",
-      "sha256": "907c97b1bd97e69708b6a0ebb18eb9607aa4147ba7a74e4f42e6b21cb504d80f",
+      "sha256": "7f653d748d92f522d522b9c457a6784803584c66f3f56f17b6673e9b84e00b62",
       "version": "3.11.0-work-sun"
     },
     "xray": {
@@ -130,13 +130,13 @@
       "users"
     ]
   },
-  "generatedAtUtc": "2026-12-02T06:37:09Z",
+  "generatedAtUtc": "2026-12-02T06:45:15Z",
   "git": {
     "branch": "main",
-    "buildCommit": "3e3ee2808a6da602489a7fa6ca6cccf817053970",
+    "buildCommit": "61c67bce0dee6308f1688442aca184b22f483117",
     "releaseTag": "v1.4.2",
     "repository": "https://github.com/greatxof/3xui-work-sun",
-    "sourceCommit": "3e3ee2808a6da602489a7fa6ca6cccf817053970"
+    "sourceCommit": "61c67bce0dee6308f1688442aca184b22f483117"
   },
   "project": "3xui-work-sun",
   "releaseFiles": {
@@ -162,8 +162,8 @@
     "release/preview_hysteria2.py": "fea37eb3eda094f28dc3ce6377c365dde8346be92426f83ac7cd05ca433045f0",
     "release/preview_install.py": "cd45f16426a15e721d55bb0fdd104ce9465fb7ad4731ddb53d9cd53ee3014bc2",
     "release/preview_nginx_packages.py": "6e0f6f2de0930ef827db92ef6a147fa3b517ec2c54b0fa21d0b85fa58f2c8bb7",
-    "release/preview_openvpn.py": "6711ae8283964f9e392f7146372eb167a51f7294346de7811ee6867e9f8020a3",
-    "release/preview_panel_api.py": "ce4c30653c87fae64e7d239b7011d6daf7676d640a2797ba479767652ce3ffe4",
+    "release/preview_openvpn.py": "dfb562c33f26f736ec87b1573dbe1522e9c70304d62b5ffd2571f3d37d4f8451",
+    "release/preview_panel_api.py": "ffcf7fa36ab994b55366d556003d718904d8dba48f051da2ff2eedb1a53fb2de",
     "release/preview_panel_inbounds.py": "a10a14defc3aa2edc0ee63a030f0828f776c3ff0ae52fd4e6e0f5f98a211c518",
     "release/preview_profiles.py": "57fe6e33a3c62c540f51cd9471fe0d38b0fe3e46dec1bfd804413c977f71b881",
     "release/preview_transport.py": "63f4c57062cf83334ba8b93d7e01608445ebfdb0a0dab543f547becc52cb59ff",
