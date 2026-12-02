@@ -176,7 +176,7 @@ sudo ./install.sh \
 | Флаг | По умолчанию | Описание |
 |---|---|---|
 | `--domain` | *(обязательно)* | Основной домен (decoy, P1 Nginx TLS, закрытый путь панели) |
-| `--sub-domain` | *(обязательно)* | Выделенный домен подписок (`/sub/`, `/json/`, `/clash/`) |
+| `--sub-domain` | *(обязательно)* | Выделенный домен подписок (рандомизированные `/sub-<12hex>/`, `/json-<12hex>/`, `/clash/`, `/mihomo/`) |
 | `--acme-email` | *(опционально)* | Email для выпуска SAN-сертификата Let's Encrypt |
 | `--public-bind` | *автоопределение по A-записи DNS* | Явное указание публичного IPv4 сервера при необходимости |
 | `--web-placeholder` | `xonix` | Начальная заглушка (`xonix`, `screenlab-v2`, `ekranlab-offline`, `lode-runner`, `lode-runner-mac1984`) |
@@ -185,7 +185,7 @@ sudo ./install.sh \
 | `--awg-port` / `--awg-subnet` | `29177` / `10.88.32.0/24` | Порт и подсеть embedded AmneziaWG 3.1 |
 | `--hy2-port` | `24443` | UDP-порт Hysteria2 v2 |
 | `--panel-binary` | *авто (`dist/` или GitHub Release)* | Путь к локальному статическому бинарнику `x-ui-linux-<arch>` (`CGO_ENABLED=0`) |
-| `--release-tag` | `v1.4.2` | Тег GitHub Release для автозагрузки бинарников `x-ui` и `openvpn-errorfree` |
+| `--release-tag` | `v1.4.3` | Тег GitHub Release для автозагрузки бинарников `x-ui` и `openvpn-errorfree` |
 | `--no-openvpn` | выкл | Пропустить автосоздание стартового инбаунда `OpenVPN (Error-Free)` |
 | `--openvpn-port` | `41194` | Предпочтительный UDP-порт для `OpenVPN (Error-Free)` |
 | `--no-starter-inbounds` | выкл | Пропустить дополнительные стартовые инбаунды (`h2Flow` и `OpenVPN`) |

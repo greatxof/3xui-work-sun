@@ -15,8 +15,12 @@ dist/
 *.exe
 *.out
 x-ui-linux-amd64
+x-ui-linux-arm64
 *.tar.gz.tmp
 *.sig.tmp
+*.tmp
+*.bak
+*.log
 
 # Sensitive runtime & test state
 *.db
@@ -24,6 +28,8 @@ x-ui-linux-amd64
 *.db-shm
 *.sqlite
 *.key
+*.pem
+!configs/release/release-signing-pub.pem
 *privkey*.pem
 *release-signing-priv*
 secrets/

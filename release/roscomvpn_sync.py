@@ -2,6 +2,7 @@
 """SSRF-safe hydraponique/roscomvpn-routing synchronizer and cache manager for 3xui-work-sun."""
 from __future__ import annotations
 
+import datetime
 import hashlib
 import http.client
 import io
@@ -32,6 +33,7 @@ MAX_JSON_BYTES = 2 * 1024 * 1024
 MAX_BIN_BYTES = 8 * 1024 * 1024
 MAX_EXTRACTED_BYTES = 8 * 1024 * 1024
 MAX_REDIRECTS = 5
+DEFAULT_SYNC_INTERVAL_HOURS = 6
 SAFE_FILENAME_RE = re.compile(r'^[a-z0-9._-]+\.(mrs|dat|yaml|json)$')
 
 DEFAULT_ENDPOINTS = {
@@ -223,6 +225,23 @@ def _write_db_setting(db_path: Path, key: str, payload: dict) -> None:
         conn.close()
 
 
+def _format_utc_rfc3339(ts: int) -> str:
+    return datetime.datetime.fromtimestamp(int(ts), tz=datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def _enrich_sync_meta(meta: dict, interval_hours: int = DEFAULT_SYNC_INTERVAL_HOURS) -> dict:
+    out = dict(meta)
+    out['syncIntervalHours'] = int(out.get('syncIntervalHours') or interval_hours)
+    last_ts = int(out.get('lastSyncAt') or 0)
+    if last_ts > 0:
+        out['lastSyncedAt'] = _format_utc_rfc3339(last_ts)
+        out['nextSyncAt'] = _format_utc_rfc3339(last_ts + out['syncIntervalHours'] * 3600)
+    else:
+        out.setdefault('lastSyncedAt', '')
+        out.setdefault('nextSyncAt', _format_utc_rfc3339(int(time.time()) + out['syncIntervalHours'] * 3600))
+    return out
+
+
 def get_status(
     *,
     cache_dir: Path | None = None,
@@ -249,6 +268,7 @@ def get_status(
                     'updatedAt': int(p.stat().st_mtime),
                 }
     meta['files'] = files
+    meta = _enrich_sync_meta(meta)
     return {
         'cacheDir': str(cdir),
         'fileCount': len(files),
@@ -348,13 +368,13 @@ def sync_now(
             'updatedAt': now_ts,
         }
 
-    meta = {
+    meta = _enrich_sync_meta({
         'status': 'degraded' if errors else 'ok',
         'lastSyncAt': now_ts,
         'lastError': '; '.join(errors) if errors else '',
         'sourceRepo': 'hydraponique/roscomvpn-routing',
         'files': files_meta,
-    }
+    })
     if not dry_run:
         _write_db_setting(dpath, 'roscomvpnSyncMeta', meta)
     return {

@@ -223,7 +223,8 @@ func (s *SubClashService) getClash(subId string, host string, legacy bool, mode 
 		"rules": []string{"MATCH,PROXY"},
 	}
 
-	if smartMode && !(s.enableRouting && strings.TrimSpace(s.clashRules) != "") {
+	useCustomClashRules := s.enableRouting && strings.TrimSpace(s.clashRules) != "" && !isRoscomvpnManagedClashRules(s.clashRules)
+	if smartMode && !useCustomClashRules {
 		overlay := DefaultRoscomVPNManager.BuildSmartMihomoOverlay(realProxyNames, mirrorBaseURL, rosCfg.UseLocalMirror)
 		for k, v := range overlay {
 			config[k] = v

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Card, Select, Space, Switch, Tag, Typography, message } from 'antd';
+import { Alert, Button, Card, Select, Space, Switch, Tag, Typography, message } from 'antd';
 import { CloudDownloadOutlined, CopyOutlined, SyncOutlined } from '@ant-design/icons';
 
 import { ClipboardManager, HttpUtil } from '@/utils';
@@ -21,15 +21,30 @@ export interface RoscomVpnStatusPayload {
   meta: {
     status: string;
     lastSyncAt: number;
+    lastSyncedAt?: string;
+    nextSyncAt?: string;
+    syncIntervalHours?: number;
     lastError?: string;
     sourceRepo?: string;
     files?: Record<string, { name: string; sha256: string; size: number; updatedAt: number }>;
   };
+  lastSyncedAt?: string;
+  nextSyncAt?: string;
+  syncIntervalHours?: number;
+  lastError?: string;
   cachedGeo: boolean;
   cachedMihomo: boolean;
   mirrorBaseUrl: string;
   happDeeplink: string;
   incyDeeplink: string;
+}
+
+function formatLastSynced(iso?: string, unixSec?: number): string {
+  const date = iso ? new Date(iso) : unixSec && unixSec > 0 ? new Date(unixSec * 1000) : null;
+  if (!date || Number.isNaN(date.getTime())) {
+    return '';
+  }
+  return date.toLocaleString();
 }
 
 interface ApiMsg<T = unknown> {
@@ -107,6 +122,13 @@ export default function RoscomVpnSection({ mode }: RoscomVpnSectionProps) {
   const metaStatus = status?.meta?.status || 'never_synced';
   const fileCount = Object.keys(status?.meta?.files || {}).length;
   const statusColor = metaStatus === 'ok' ? 'green' : metaStatus === 'degraded' ? 'orange' : 'default';
+  const formattedLastSync = formatLastSynced(
+    status?.lastSyncedAt || status?.meta?.lastSyncedAt,
+    status?.meta?.lastSyncAt,
+  );
+  const intervalHours =
+    status?.syncIntervalHours || status?.meta?.syncIntervalHours || cfg?.syncIntervalHours || 6;
+  const lastError = status?.lastError || status?.meta?.lastError || '';
 
   const deeplink = mode === 'happ' ? status?.happDeeplink : mode === 'incy' ? status?.incyDeeplink : '';
 
@@ -122,6 +144,14 @@ export default function RoscomVpnSection({ mode }: RoscomVpnSectionProps) {
           <Tag color={statusColor}>
             {metaStatus} ({fileCount})
           </Tag>
+          <Typography.Text type="secondary" style={{ fontSize: 12, fontWeight: 400 }}>
+            {formattedLastSync
+              ? t('pages.settings.roscomvpn.lastSynced', { time: formattedLastSync })
+              : t('pages.settings.roscomvpn.neverSynced')}
+          </Typography.Text>
+          {cfg?.autoSync !== false && (
+            <Tag color="blue">{t('pages.settings.roscomvpn.autoSyncBadge', { hours: intervalHours })}</Tag>
+          )}
         </Space>
       }
       extra={
@@ -137,6 +167,15 @@ export default function RoscomVpnSection({ mode }: RoscomVpnSectionProps) {
       }
     >
       {messageContextHolder}
+      {lastError && (
+        <Alert
+          type="warning"
+          showIcon
+          banner
+          style={{ marginBottom: 8 }}
+          title={t('pages.settings.roscomvpn.syncWarningKeepingCache', { error: lastError })}
+        />
+      )}
       <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 8 }}>
         {t('pages.settings.roscomvpn.desc')}
       </Typography.Text>

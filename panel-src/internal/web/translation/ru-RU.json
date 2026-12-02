@@ -1881,7 +1881,11 @@
         "clashSmartModeDesc": "Включает группы Auto (url-test), Fallback, AI и Fake-IP DNS в конфиге Clash/Mihomo",
         "profileSelect": "Профиль маршрутизации",
         "profileSelectDesc": "Выберите пресет правил (Default, Whitelist, JsonSub или Выкл)",
-        "copyDeeplink": "Копировать deeplink маршрутизации"
+        "copyDeeplink": "Копировать deeplink маршрутизации",
+        "lastSynced": "Обновлено: {time}",
+        "neverSynced": "Ещё не синхронизировано",
+        "autoSyncBadge": "Автообновление: каждые {hours} ч",
+        "syncWarningKeepingCache": "Последняя фоновая синхронизация не удалась (действующий кеш сохранён): {error}"
       }
     },
     "xray": {

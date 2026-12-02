@@ -12,8 +12,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	yaml "github.com/goccy/go-yaml"
 )
@@ -173,6 +175,15 @@ func TestRoscomVPNManagerSyncMirrorFallbackAndSmartOutputs(t *testing.T) {
 	if meta.Status != "ok" || len(meta.Files) < 15 {
 		t.Fatalf("unexpected sync meta: status=%s files=%d", meta.Status, len(meta.Files))
 	}
+	if meta.SyncIntervalHours != 6 {
+		t.Fatalf("SyncIntervalHours = %d, want 6", meta.SyncIntervalHours)
+	}
+	if _, err := time.Parse(time.RFC3339, meta.LastSyncedAt); err != nil {
+		t.Fatalf("invalid LastSyncedAt %q: %v", meta.LastSyncedAt, err)
+	}
+	if _, err := time.Parse(time.RFC3339, meta.NextSyncAt); err != nil {
+		t.Fatalf("invalid NextSyncAt %q: %v", meta.NextSyncAt, err)
+	}
 
 	// Verify ServeMirrorFile blocks path traversal and serves valid .mrs/.dat files.
 	if _, _, _, ok := mgr.ServeMirrorFile("../etc/passwd"); ok {
@@ -239,6 +250,12 @@ func TestRoscomVPNManagerSyncMirrorFallbackAndSmartOutputs(t *testing.T) {
 		t.Fatalf("validateClashRouteGraph failed on smart Mihomo config: %v", err)
 	}
 	providers := fullCfg["rule-providers"].(map[string]any)
+	for provName, rawProv := range providers {
+		provMap := rawProv.(map[string]any)
+		if provMap["interval"] != 43200 {
+			t.Fatalf("rule-provider %s interval = %v, want 43200", provName, provMap["interval"])
+		}
+	}
 	ruProv := providers["category-ru"].(map[string]any)
 	if ruProv["url"] != mirrorURL+"geosite-category-ru.mrs" {
 		t.Fatalf("rule-provider URL = %v, want local mirror URL", ruProv["url"])
@@ -252,13 +269,136 @@ func TestRoscomVPNManagerSyncMirrorFallbackAndSmartOutputs(t *testing.T) {
 		t.Fatalf("generated Mihomo YAML did not parse: %v", err)
 	}
 
-	// Verify graceful fallback preserves existing cache when upstream returns 500.
+	// Verify graceful fallback preserves existing cache and ok status when upstream returns 500.
 	failAll.Store(true)
-	_, err = mgr.SyncNow(context.Background())
+	errMeta, err := mgr.SyncNow(context.Background())
 	if err == nil {
 		t.Fatal("expected error when upstream returns 500")
 	}
+	if errMeta.Status != "ok" || errMeta.LastError == "" {
+		t.Fatalf("expected working cache status to stay ok with LastError recorded, got status=%q err=%q", errMeta.Status, errMeta.LastError)
+	}
 	if !mgr.HasCachedGeoFiles() || !mgr.HasCachedMihomoRuleSets() {
 		t.Fatal("existing cache must be preserved when sync fails")
+	}
+	dataAfterFail, _, _, ok := mgr.ServeMirrorFile("geosite-category-ru.mrs")
+	if !ok || string(dataAfterFail) != "mrs-gs-ru" {
+		t.Fatalf("cached file mutated after failed sync: ok=%v data=%q", ok, string(dataAfterFail))
+	}
+}
+
+func TestRoscomVPNAutoSyncSchedulerAndConcurrency(t *testing.T) {
+	if def := DefaultRoscomVPNConfig(); def.SyncIntervalHours != 6 {
+		t.Fatalf("DefaultRoscomVPNConfig().SyncIntervalHours = %d, want 6", def.SyncIntervalHours)
+	}
+
+	geoipBytes := []byte("GEOIP-SCHED")
+	geositeBytes := []byte("GEOSITE-SCHED")
+	geoipTgz := buildTestTarGz(t, map[string][]byte{
+		"mihomo/private.mrs": []byte("mrs-gi-priv"),
+		"mihomo/direct.mrs":  []byte("mrs-gi-direct"),
+	})
+	geositeTgz := buildTestTarGz(t, map[string][]byte{
+		"mihomo/private.mrs":     []byte("mrs-gs-priv"),
+		"mihomo/category-ru.mrs": []byte("mrs-gs-ru"),
+		"mihomo/whitelist.mrs":   []byte("mrs-gs-wl"),
+		"mihomo/category-ads.mrs": []byte("mrs-gs-ads"),
+		"mihomo/win-spy.mrs":     []byte("mrs-gs-spy"),
+		"mihomo/youtube.mrs":     []byte("mrs-gs-yt"),
+		"mihomo/telegram.mrs":    []byte("mrs-gs-tg"),
+		"mihomo/github.mrs":      []byte("mrs-gs-gh"),
+		"mihomo/google-play.mrs": []byte("mrs-gs-gp"),
+		"mihomo/microsoft.mrs":   []byte("mrs-gs-ms"),
+		"mihomo/apple.mrs":       []byte("mrs-gs-apple"),
+	})
+	happJSON := `{"Name":"RoscomVPN","GlobalProxy":"true","Geoipurl":"https://upstream.invalid/geoip.dat","Geositeurl":"https://upstream.invalid/geosite.dat"}`
+
+	var hitCount atomic.Int32
+	mux := http.NewServeMux()
+	handle := func(pattern string, payload []byte) {
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
+			if pattern == "/mihomo/default.yaml" {
+				hitCount.Add(1)
+			}
+			_, _ = w.Write(payload)
+		})
+	}
+	handle("/happ/default.json", []byte(happJSON))
+	handle("/happ/whitelist.json", []byte(happJSON))
+	handle("/happ/jsonsub.json", []byte(happJSON))
+	handle("/incy/default.json", []byte(happJSON))
+	handle("/incy/whitelist.json", []byte(happJSON))
+	handle("/incy/jsonsub.json", []byte(happJSON))
+	handle("/mihomo/default.yaml", []byte("mode: rule\nrules:\n  - MATCH,PROXY\n"))
+	handle("/geoip.dat", geoipBytes)
+	handle("/geoip.dat.sha256", []byte(sha256Hex(geoipBytes)+"  geoip.dat\n"))
+	handle("/geosite.dat", geositeBytes)
+	handle("/geosite.dat.sha256", []byte(sha256Hex(geositeBytes)+"  geosite.dat\n"))
+	handle("/geoip-mihomo.tar.gz", geoipTgz)
+	handle("/geosite-mihomo.tar.gz", geositeTgz)
+
+	srv := httptest.NewTLSServer(mux)
+	defer srv.Close()
+
+	mgr := NewRoscomVPNManager(t.TempDir(), srv.Client(), false)
+	mgr.urlValidator = func(context.Context, string) error { return nil }
+	mgr.startupDelayOverride = -1
+	mgr.schedIntervalOverride = 30 * time.Millisecond
+	mgr.endpoints = RoscomVPNEndpoints{
+		HappJSON: map[string]string{
+			"default":   srv.URL + "/happ/default.json",
+			"whitelist": srv.URL + "/happ/whitelist.json",
+			"jsonsub":   srv.URL + "/happ/jsonsub.json",
+		},
+		IncyJSON: map[string]string{
+			"default":   srv.URL + "/incy/default.json",
+			"whitelist": srv.URL + "/incy/whitelist.json",
+			"jsonsub":   srv.URL + "/incy/jsonsub.json",
+		},
+		MihomoYAML:    srv.URL + "/mihomo/default.yaml",
+		GeoIPDat:      srv.URL + "/geoip.dat",
+		GeoIPSHA256:   srv.URL + "/geoip.dat.sha256",
+		GeoIPMihomo:   srv.URL + "/geoip-mihomo.tar.gz",
+		GeositeDat:    srv.URL + "/geosite.dat",
+		GeositeSHA256: srv.URL + "/geosite.dat.sha256",
+		GeositeMihomo: srv.URL + "/geosite-mihomo.tar.gz",
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	mgr.StartAutoSync(ctx)
+	mgr.StartAutoSync(ctx) // idempotent second start
+
+	deadline := time.Now().Add(3 * time.Second)
+	for hitCount.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(15 * time.Millisecond)
+	}
+	if hitCount.Load() < 2 {
+		t.Fatalf("expected startup + scheduled sync ticks (>=2), got %d", hitCount.Load())
+	}
+
+	// Concurrent manual and scheduled sync calls must serialize cleanly without race/error.
+	var wg sync.WaitGroup
+	for i := range 4 {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			trig := "manual"
+			if idx%2 == 0 {
+				trig = "scheduled"
+			}
+			if _, err := mgr.SyncWithTrigger(ctx, trig); err != nil {
+				t.Errorf("concurrent SyncWithTrigger(%s) failed: %v", trig, err)
+			}
+		}(i)
+	}
+	wg.Wait()
+
+	mgr.StopAutoSync()
+	hitsAfterStop := hitCount.Load()
+	time.Sleep(80 * time.Millisecond)
+	if hitCount.Load() != hitsAfterStop {
+		t.Fatalf("scheduler continued ticking after StopAutoSync: before=%d after=%d", hitsAfterStop, hitCount.Load())
 	}
 }

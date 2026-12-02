@@ -104,6 +104,9 @@ class RoscomVPNSyncTests(unittest.TestCase):
             status = roscomvpn_sync.get_status(cache_dir=cache_dir, db_path=db_path)
             self.assertTrue(status['hasGeoFiles'])
             self.assertEqual(status['meta']['status'], 'ok')
+            self.assertEqual(status['meta']['syncIntervalHours'], 6)
+            self.assertTrue(status['meta']['lastSyncedAt'].endswith('Z'))
+            self.assertTrue(status['meta']['nextSyncAt'].endswith('Z'))
 
 
 if __name__ == '__main__':

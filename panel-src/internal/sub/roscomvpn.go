@@ -35,12 +35,14 @@ import (
 )
 
 const (
-	roscomvpnConfigSettingKey   = "roscomvpnConfig"
-	roscomvpnSyncMetaSettingKey = "roscomvpnSyncMeta"
-	roscomvpnMaxJSONBytes       = 2 << 20
-	roscomvpnMaxBinaryBytes     = 8 << 20
-	roscomvpnMaxExtractedBytes  = 8 << 20
-	roscomvpnMaxRedirects       = 5
+	roscomvpnConfigSettingKey       = "roscomvpnConfig"
+	roscomvpnSyncMetaSettingKey     = "roscomvpnSyncMeta"
+	defaultRoscomvpnSyncIntervalHrs = 6
+	mihomoRuleProviderIntervalSec   = 43200
+	roscomvpnMaxJSONBytes           = 2 << 20
+	roscomvpnMaxBinaryBytes         = 8 << 20
+	roscomvpnMaxExtractedBytes      = 8 << 20
+	roscomvpnMaxRedirects           = 5
 )
 
 var safeRoscomvpnMirrorFilenameRe = regexp.MustCompile(`^[a-z0-9._-]+\.(mrs|dat|yaml|json)$`)
@@ -56,12 +58,12 @@ type RoscomVPNConfig struct {
 	IncyProfile       string `json:"incyProfile"` // default | whitelist | jsonsub | off
 }
 
-// DefaultRoscomVPNConfig returns the default v1.4.0 roscomvpn-routing configuration.
+// DefaultRoscomVPNConfig returns the default roscomvpn-routing configuration (6h auto-sync).
 func DefaultRoscomVPNConfig() RoscomVPNConfig {
 	return RoscomVPNConfig{
 		Enabled:           true,
 		AutoSync:          true,
-		SyncIntervalHours: 24,
+		SyncIntervalHours: defaultRoscomvpnSyncIntervalHrs,
 		UseLocalMirror:    true,
 		ClashSmartMode:    true,
 		HappProfile:       "default",
@@ -74,7 +76,7 @@ func NormalizeRoscomVPNConfig(cfg *RoscomVPNConfig) {
 		return
 	}
 	if cfg.SyncIntervalHours <= 0 {
-		cfg.SyncIntervalHours = 24
+		cfg.SyncIntervalHours = defaultRoscomvpnSyncIntervalHrs
 	} else if cfg.SyncIntervalHours > 168 {
 		cfg.SyncIntervalHours = 168
 	}
@@ -101,11 +103,14 @@ type RoscomVPNCachedFile struct {
 
 // RoscomVPNSyncMeta tracks synchronization state in the settings table.
 type RoscomVPNSyncMeta struct {
-	Status     string                          `json:"status"`
-	LastSyncAt int64                           `json:"lastSyncAt"`
-	LastError  string                          `json:"lastError,omitempty"`
-	SourceRepo string                          `json:"sourceRepo"`
-	Files      map[string]RoscomVPNCachedFile  `json:"files,omitempty"`
+	Status            string                         `json:"status"`
+	LastSyncAt        int64                          `json:"lastSyncAt"`
+	LastSyncedAt      string                         `json:"lastSyncedAt,omitempty"`
+	NextSyncAt        string                         `json:"nextSyncAt,omitempty"`
+	SyncIntervalHours int                            `json:"syncIntervalHours"`
+	LastError         string                         `json:"lastError,omitempty"`
+	SourceRepo        string                         `json:"sourceRepo"`
+	Files             map[string]RoscomVPNCachedFile `json:"files,omitempty"`
 }
 
 // RoscomVPNEndpoints holds upstream URLs (overridable in unit tests).
@@ -146,13 +151,18 @@ func DefaultRoscomVPNEndpoints() RoscomVPNEndpoints {
 
 // RoscomVPNManager synchronizes, validates, caches, and serves roscomvpn-routing rulesets.
 type RoscomVPNManager struct {
-	mu           sync.Mutex
-	cacheDir     string
-	client       *http.Client
-	endpoints    RoscomVPNEndpoints
-	persistDB    bool
-	now          func() time.Time
-	urlValidator func(context.Context, string) error
+	mu                    sync.Mutex
+	cacheDir              string
+	client                *http.Client
+	endpoints             RoscomVPNEndpoints
+	persistDB             bool
+	now                   func() time.Time
+	urlValidator          func(context.Context, string) error
+	schedMu               sync.Mutex
+	schedCancel           context.CancelFunc
+	schedDone             chan struct{}
+	schedIntervalOverride time.Duration
+	startupDelayOverride  time.Duration
 }
 
 // DefaultRoscomVPNManager is the shared panel instance.
@@ -339,6 +349,21 @@ func (m *RoscomVPNManager) LoadSyncMeta() RoscomVPNSyncMeta {
 			}
 		}
 	}
+	cfg := m.LoadConfig()
+	intervalHours := cfg.SyncIntervalHours
+	if intervalHours <= 0 {
+		intervalHours = defaultRoscomvpnSyncIntervalHrs
+	}
+	meta.SyncIntervalHours = intervalHours
+	if meta.LastSyncAt > 0 {
+		lastTime := time.Unix(meta.LastSyncAt, 0).UTC()
+		meta.LastSyncedAt = lastTime.Format(time.RFC3339)
+		if cfg.Enabled && cfg.AutoSync {
+			meta.NextSyncAt = lastTime.Add(time.Duration(intervalHours) * time.Hour).Format(time.RFC3339)
+		}
+	} else if cfg.Enabled && cfg.AutoSync {
+		meta.NextSyncAt = m.now().UTC().Add(time.Duration(intervalHours) * time.Hour).Format(time.RFC3339)
+	}
 	return meta
 }
 
@@ -491,105 +516,128 @@ func extractSafeMRSArchive(tarGz []byte, prefix string) (map[string][]byte, erro
 	return out, nil
 }
 
-// SyncNow fetches, validates, and atomically caches all roscomvpn-routing artifacts.
-// On failure, existing valid cached files remain intact.
-func (m *RoscomVPNManager) SyncNow(ctx context.Context) (RoscomVPNSyncMeta, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	if ctx == nil {
-		ctx = context.Background()
+func stageAndCommitFiles(cacheDir string, staged map[string][]byte) error {
+	if err := os.MkdirAll(cacheDir, 0o750); err != nil {
+		return err
 	}
-	cacheDir := m.resolvedCacheDir()
-	nowUnix := m.now().Unix()
-	staged := map[string][]byte{}
+	stageDir, err := os.MkdirTemp(cacheDir, ".stage-roscomvpn-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(stageDir)
 
-	validateJSON := func(raw []byte) error {
-		var obj map[string]any
-		if err := json.Unmarshal(raw, &obj); err != nil {
-			return err
+	stagedNames := make([]string, 0, len(staged))
+	for fname, data := range staged {
+		if len(data) == 0 {
+			return fmt.Errorf("empty artifact payload for %s", fname)
 		}
-		if len(obj) == 0 {
-			return errors.New("empty json profile")
+		tmpPath := filepath.Join(stageDir, fname)
+		if err := os.WriteFile(tmpPath, data, 0o644); err != nil {
+			return fmt.Errorf("stage write %s: %w", fname, err)
 		}
+		info, err := os.Stat(tmpPath)
+		if err != nil || info.Size() == 0 || info.Size() != int64(len(data)) {
+			return fmt.Errorf("stage verify %s failed", fname)
+		}
+		stagedNames = append(stagedNames, fname)
+	}
+	for _, fname := range stagedNames {
+		if err := os.Rename(filepath.Join(stageDir, fname), filepath.Join(cacheDir, fname)); err != nil {
+			return fmt.Errorf("commit %s: %w", fname, err)
+		}
+	}
+	return nil
+}
+
+func validateRoscomvpnJSONObject(raw []byte) error {
+	var obj map[string]any
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return err
+	}
+	if len(obj) == 0 {
+		return errors.New("empty json profile")
+	}
+	return nil
+}
+
+func (m *RoscomVPNManager) fetchJSONProfiles(
+	ctx context.Context,
+	prefix string,
+	urls map[string]string,
+	staged map[string][]byte,
+) []string {
+	var errs []string
+	for name, u := range urls {
+		raw, err := m.fetchBytes(ctx, u, roscomvpnMaxJSONBytes)
+		if err != nil {
+			errs = append(errs, fmt.Sprintf("%s-%s: %v", prefix, name, err))
+			continue
+		}
+		if err := validateRoscomvpnJSONObject(raw); err != nil {
+			errs = append(errs, fmt.Sprintf("%s-%s json: %v", prefix, name, err))
+			continue
+		}
+		staged[prefix+"-"+name+".json"] = raw
+	}
+	return errs
+}
+
+func (m *RoscomVPNManager) fetchMihomoYAML(ctx context.Context, staged map[string][]byte) []string {
+	if m.endpoints.MihomoYAML == "" {
 		return nil
 	}
+	raw, err := m.fetchBytes(ctx, m.endpoints.MihomoYAML, roscomvpnMaxJSONBytes)
+	if err != nil {
+		return []string{fmt.Sprintf("mihomo-default.yaml: %v", err)}
+	}
+	var doc map[string]any
+	if yErr := yaml.Unmarshal(raw, &doc); yErr != nil || len(doc) == 0 {
+		return []string{fmt.Sprintf("mihomo-default.yaml parse: %v", yErr)}
+	}
+	staged["mihomo-default.yaml"] = raw
+	return nil
+}
 
+func (m *RoscomVPNManager) fetchVerifiedDat(
+	ctx context.Context,
+	filename, datURL, shaURL string,
+	staged map[string][]byte,
+) []string {
+	if datURL == "" {
+		return nil
+	}
+	datRaw, err := m.fetchBytes(ctx, datURL, roscomvpnMaxBinaryBytes)
+	if err != nil {
+		return []string{fmt.Sprintf("%s: %v", filename, err)}
+	}
+	if shaURL != "" {
+		if errMsg := m.verifyDatSHA256(ctx, filename, datRaw, shaURL); errMsg != "" {
+			return []string{errMsg}
+		}
+	}
+	staged[filename] = datRaw
+	return nil
+}
+
+func (m *RoscomVPNManager) verifyDatSHA256(ctx context.Context, filename string, datRaw []byte, shaURL string) string {
+	shaRaw, sErr := m.fetchBytes(ctx, shaURL, 1024)
+	if sErr != nil {
+		return fmt.Sprintf("%s.sha256: %v", filename, sErr)
+	}
+	want, pErr := parseSHA256Text(shaRaw)
+	if pErr != nil {
+		return fmt.Sprintf("%s.sha256 parse: %v", filename, pErr)
+	}
+	sum := sha256.Sum256(datRaw)
+	got := hex.EncodeToString(sum[:])
+	if got != want {
+		return fmt.Sprintf("%s sha256 mismatch: got %s want %s", filename, got, want)
+	}
+	return ""
+}
+
+func (m *RoscomVPNManager) fetchMihomoArchives(ctx context.Context, staged map[string][]byte) []string {
 	var errs []string
-
-	for name, u := range m.endpoints.HappJSON {
-		raw, err := m.fetchBytes(ctx, u, roscomvpnMaxJSONBytes)
-		if err != nil {
-			errs = append(errs, fmt.Sprintf("happ-%s: %v", name, err))
-			continue
-		}
-		if err := validateJSON(raw); err != nil {
-			errs = append(errs, fmt.Sprintf("happ-%s json: %v", name, err))
-			continue
-		}
-		staged["happ-"+name+".json"] = raw
-	}
-
-	for name, u := range m.endpoints.IncyJSON {
-		raw, err := m.fetchBytes(ctx, u, roscomvpnMaxJSONBytes)
-		if err != nil {
-			errs = append(errs, fmt.Sprintf("incy-%s: %v", name, err))
-			continue
-		}
-		if err := validateJSON(raw); err != nil {
-			errs = append(errs, fmt.Sprintf("incy-%s json: %v", name, err))
-			continue
-		}
-		staged["incy-"+name+".json"] = raw
-	}
-
-	if m.endpoints.MihomoYAML != "" {
-		raw, err := m.fetchBytes(ctx, m.endpoints.MihomoYAML, roscomvpnMaxJSONBytes)
-		if err != nil {
-			errs = append(errs, fmt.Sprintf("mihomo-default.yaml: %v", err))
-		} else {
-			var doc map[string]any
-			if yErr := yaml.Unmarshal(raw, &doc); yErr != nil || len(doc) == 0 {
-				errs = append(errs, fmt.Sprintf("mihomo-default.yaml parse: %v", yErr))
-			} else {
-				staged["mihomo-default.yaml"] = raw
-			}
-		}
-	}
-
-	syncDat := func(filename, datURL, shaURL string) {
-		if datURL == "" {
-			return
-		}
-		datRaw, err := m.fetchBytes(ctx, datURL, roscomvpnMaxBinaryBytes)
-		if err != nil {
-			errs = append(errs, fmt.Sprintf("%s: %v", filename, err))
-			return
-		}
-		if shaURL != "" {
-			shaRaw, sErr := m.fetchBytes(ctx, shaURL, 1024)
-			if sErr != nil {
-				errs = append(errs, fmt.Sprintf("%s.sha256: %v", filename, sErr))
-				return
-			}
-			want, pErr := parseSHA256Text(shaRaw)
-			if pErr != nil {
-				errs = append(errs, fmt.Sprintf("%s.sha256 parse: %v", filename, pErr))
-				return
-			}
-			sum := sha256.Sum256(datRaw)
-			got := hex.EncodeToString(sum[:])
-			if got != want {
-				errs = append(errs, fmt.Sprintf("%s sha256 mismatch: got %s want %s", filename, got, want))
-				return
-			}
-		}
-		staged[filename] = datRaw
-	}
-
-	syncDat("geoip.dat", m.endpoints.GeoIPDat, m.endpoints.GeoIPSHA256)
-	syncDat("geosite.dat", m.endpoints.GeositeDat, m.endpoints.GeositeSHA256)
-
 	for _, pair := range []struct {
 		prefix string
 		url    string
@@ -614,21 +662,88 @@ func (m *RoscomVPNManager) SyncNow(ctx context.Context) (RoscomVPNSyncMeta, erro
 			staged[fname] = content
 		}
 	}
+	return errs
+}
+
+func (m *RoscomVPNManager) fetchAllArtifacts(ctx context.Context) (map[string][]byte, []string) {
+	staged := map[string][]byte{}
+	var errs []string
+	errs = append(errs, m.fetchJSONProfiles(ctx, "happ", m.endpoints.HappJSON, staged)...)
+	errs = append(errs, m.fetchJSONProfiles(ctx, "incy", m.endpoints.IncyJSON, staged)...)
+	errs = append(errs, m.fetchMihomoYAML(ctx, staged)...)
+	errs = append(errs, m.fetchVerifiedDat(ctx, "geoip.dat", m.endpoints.GeoIPDat, m.endpoints.GeoIPSHA256, staged)...)
+	errs = append(errs, m.fetchVerifiedDat(ctx, "geosite.dat", m.endpoints.GeositeDat, m.endpoints.GeositeSHA256, staged)...)
+	errs = append(errs, m.fetchMihomoArchives(ctx, staged)...)
+	return staged, errs
+}
+
+func normalizeSyncTrigger(trigger string) string {
+	switch strings.ToLower(strings.TrimSpace(trigger)) {
+	case "startup", "scheduled", "manual":
+		return strings.ToLower(strings.TrimSpace(trigger))
+	default:
+		return "manual"
+	}
+}
+
+// SyncNow fetches, validates, and atomically caches all roscomvpn-routing artifacts.
+// On failure, existing valid cached files remain intact.
+func (m *RoscomVPNManager) SyncNow(ctx context.Context) (RoscomVPNSyncMeta, error) {
+	return m.SyncWithTrigger(ctx, "manual")
+}
+
+func (m *RoscomVPNManager) recordSyncFailure(
+	meta RoscomVPNSyncMeta,
+	hasWorkingCache bool,
+	intervalHours int,
+	errMsg string,
+) (RoscomVPNSyncMeta, error) {
+	if !hasWorkingCache {
+		meta.Status = "error"
+	} else if meta.Status == "" || meta.Status == "never_synced" {
+		meta.Status = "ok"
+	}
+	meta.LastError = errMsg
+	meta.NextSyncAt = m.now().UTC().Add(time.Duration(intervalHours) * time.Hour).Format(time.RFC3339)
+	m.saveSyncMeta(meta)
+	logger.Warningf("roscomvpn-routing sync failed: %s, keeping existing cache", errMsg)
+	return meta, errors.New(errMsg)
+}
+
+// SyncWithTrigger executes a single-flight serialized sync with explicit trigger telemetry.
+func (m *RoscomVPNManager) SyncWithTrigger(ctx context.Context, trigger string) (RoscomVPNSyncMeta, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	trig := normalizeSyncTrigger(trigger)
+	started := time.Now()
+	cacheDir := m.resolvedCacheDir()
+	staged, errs := m.fetchAllArtifacts(ctx)
 
 	meta := m.LoadSyncMeta()
-	if len(staged) == 0 {
-		meta.Status = "error"
-		meta.LastError = strings.Join(errs, "; ")
-		m.saveSyncMeta(meta)
-		return meta, errors.New(meta.LastError)
+	cfg := m.LoadConfig()
+	intervalHours := cfg.SyncIntervalHours
+	if intervalHours <= 0 {
+		intervalHours = defaultRoscomvpnSyncIntervalHrs
+	}
+	meta.SyncIntervalHours = intervalHours
+	hasWorkingCache := len(meta.Files) > 0 && m.HasCachedGeoFiles()
+
+	if len(staged) == 0 || (len(errs) > 0 && hasWorkingCache) {
+		return m.recordSyncFailure(meta, hasWorkingCache, intervalHours, strings.Join(errs, "; "))
 	}
 
+	if err := stageAndCommitFiles(cacheDir, staged); err != nil {
+		errs = append(errs, err.Error())
+		return m.recordSyncFailure(meta, hasWorkingCache, intervalHours, strings.Join(errs, "; "))
+	}
+
+	nowUTC := m.now().UTC()
+	nowUnix := nowUTC.Unix()
 	for fname, data := range staged {
-		dest := filepath.Join(cacheDir, fname)
-		if err := atomicWriteFile(dest, data); err != nil {
-			errs = append(errs, fmt.Sprintf("write %s: %v", fname, err))
-			continue
-		}
 		sum := sha256.Sum256(data)
 		meta.Files[fname] = RoscomVPNCachedFile{
 			Name:      fname,
@@ -637,36 +752,142 @@ func (m *RoscomVPNManager) SyncNow(ctx context.Context) (RoscomVPNSyncMeta, erro
 			UpdatedAt: nowUnix,
 		}
 	}
-
 	meta.LastSyncAt = nowUnix
+	meta.LastSyncedAt = nowUTC.Format(time.RFC3339)
+	meta.NextSyncAt = nowUTC.Add(time.Duration(intervalHours) * time.Hour).Format(time.RFC3339)
 	if len(errs) > 0 {
 		meta.Status = "degraded"
 		meta.LastError = strings.Join(errs, "; ")
-	} else {
-		meta.Status = "ok"
-		meta.LastError = ""
-	}
-	m.saveSyncMeta(meta)
-	if len(errs) > 0 {
+		m.saveSyncMeta(meta)
+		logger.Warningf("roscomvpn-routing sync failed: %s, keeping existing cache", meta.LastError)
 		return meta, fmt.Errorf("roscomvpn partial sync: %s", meta.LastError)
 	}
+	meta.Status = "ok"
+	meta.LastError = ""
+	m.saveSyncMeta(meta)
+	logger.Infof("roscomvpn-routing sync ok: files=%d, duration=%s, trigger=%s",
+		len(meta.Files), time.Since(started).Round(time.Millisecond), trig)
 	return meta, nil
+}
+
+func (m *RoscomVPNManager) isSyncDue(cfg RoscomVPNConfig, interval time.Duration) bool {
+	if !cfg.Enabled || !cfg.AutoSync {
+		return false
+	}
+	meta := m.LoadSyncMeta()
+	if len(meta.Files) == 0 || !m.HasCachedGeoFiles() || !m.HasCachedMihomoRuleSets() {
+		return true
+	}
+	if meta.LastSyncAt <= 0 {
+		return true
+	}
+	return m.now().Sub(time.Unix(meta.LastSyncAt, 0)) >= interval
+}
+
+func (m *RoscomVPNManager) resolveAutoSyncTimings() (int, time.Duration, time.Duration) {
+	cfg := m.LoadConfig()
+	intervalHours := cfg.SyncIntervalHours
+	if intervalHours <= 0 {
+		intervalHours = defaultRoscomvpnSyncIntervalHrs
+	}
+	interval := time.Duration(intervalHours) * time.Hour
+	if m.schedIntervalOverride > 0 {
+		interval = m.schedIntervalOverride
+	}
+	startupDelay := 2 * time.Second
+	if m.startupDelayOverride < 0 {
+		startupDelay = 0
+	} else if m.startupDelayOverride > 0 {
+		startupDelay = m.startupDelayOverride
+	}
+	return intervalHours, interval, startupDelay
+}
+
+func (m *RoscomVPNManager) runAutoSyncLoop(
+	ctx context.Context,
+	done chan struct{},
+	startupDelay, interval time.Duration,
+) {
+	defer close(done)
+	if startupDelay > 0 {
+		timer := time.NewTimer(startupDelay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+	}
+
+	curCfg := m.LoadConfig()
+	if curCfg.Enabled && curCfg.AutoSync && m.isSyncDue(curCfg, interval) {
+		_, _ = m.SyncWithTrigger(ctx, "startup")
+	}
+
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			tickCfg := m.LoadConfig()
+			if tickCfg.Enabled && tickCfg.AutoSync {
+				_, _ = m.SyncWithTrigger(ctx, "scheduled")
+			}
+		}
+	}
+}
+
+// StartAutoSync launches the background 6h roscomvpn-routing sync scheduler.
+func (m *RoscomVPNManager) StartAutoSync(parentCtx context.Context) {
+	m.schedMu.Lock()
+	if m.schedCancel != nil {
+		m.schedMu.Unlock()
+		return
+	}
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	ctx, cancel := context.WithCancel(parentCtx)
+	done := make(chan struct{})
+	m.schedCancel = cancel
+	m.schedDone = done
+	m.schedMu.Unlock()
+
+	intervalHours, interval, startupDelay := m.resolveAutoSyncTimings()
+	logger.Infof("roscomvpn-routing auto-sync scheduler started (interval=%dh)", intervalHours)
+	go m.runAutoSyncLoop(ctx, done, startupDelay, interval)
+}
+
+// StopAutoSync cancels the background auto-sync goroutine and waits for exit.
+func (m *RoscomVPNManager) StopAutoSync() {
+	m.schedMu.Lock()
+	cancel := m.schedCancel
+	done := m.schedDone
+	m.schedCancel = nil
+	m.schedDone = nil
+	m.schedMu.Unlock()
+
+	if cancel != nil {
+		cancel()
+	}
+	if done != nil {
+		<-done
+	}
 }
 
 // SyncIfDue refreshes roscomvpn-routing when autoSync is enabled and cache is stale or absent.
 func (m *RoscomVPNManager) SyncIfDue(ctx context.Context) {
 	cfg := m.LoadConfig()
-	if !cfg.Enabled || !cfg.AutoSync {
-		return
-	}
-	meta := m.LoadSyncMeta()
 	interval := time.Duration(cfg.SyncIntervalHours) * time.Hour
-	if meta.Status == "ok" && meta.LastSyncAt > 0 && m.now().Sub(time.Unix(meta.LastSyncAt, 0)) < interval {
+	if interval <= 0 {
+		interval = defaultRoscomvpnSyncIntervalHrs * time.Hour
+	}
+	if !m.isSyncDue(cfg, interval) {
 		return
 	}
-	if _, err := m.SyncNow(ctx); err != nil {
-		logger.Warningf("roscomvpn background sync warning: %v", err)
-	}
+	_, _ = m.SyncWithTrigger(ctx, "scheduled")
 }
 
 func (m *RoscomVPNManager) readCachedFile(filename string) ([]byte, string, bool) {
@@ -967,19 +1188,19 @@ func (m *RoscomVPNManager) BuildSmartMihomoOverlay(
 		const gsBase = "https://cdn.jsdelivr.net/gh/hydraponique/roscomvpn-geosite/release/mihomo/"
 		const giBase = "https://cdn.jsdelivr.net/gh/hydraponique/roscomvpn-geoip/release/mihomo/"
 		providers = map[string]any{
-			"private-domains": makeProvider("domain", "geosite-private.mrs", gsBase+"private.mrs", 2592000),
-			"private-ips":     makeProvider("ipcidr", "geoip-private.mrs", giBase+"private.mrs", 2592000),
-			"category-ru":     makeProvider("domain", "geosite-category-ru.mrs", gsBase+"category-ru.mrs", 86400),
-			"whitelist":       makeProvider("domain", "geosite-whitelist.mrs", gsBase+"whitelist.mrs", 86400),
-			"direct-ips":      makeProvider("ipcidr", "geoip-direct.mrs", giBase+"direct.mrs", 86400),
-			"category-ads":    makeProvider("domain", "geosite-category-ads.mrs", gsBase+"category-ads.mrs", 86400),
-			"win-spy":         makeProvider("domain", "geosite-win-spy.mrs", gsBase+"win-spy.mrs", 86400),
-			"youtube":         makeProvider("domain", "geosite-youtube.mrs", gsBase+"youtube.mrs", 86400),
-			"telegram":        makeProvider("domain", "geosite-telegram.mrs", gsBase+"telegram.mrs", 86400),
-			"github":          makeProvider("domain", "geosite-github.mrs", gsBase+"github.mrs", 86400),
-			"google-play":     makeProvider("domain", "geosite-google-play.mrs", gsBase+"google-play.mrs", 86400),
-			"microsoft":       makeProvider("domain", "geosite-microsoft.mrs", gsBase+"microsoft.mrs", 86400),
-			"apple":           makeProvider("domain", "geosite-apple.mrs", gsBase+"apple.mrs", 86400),
+			"private-domains": makeProvider("domain", "geosite-private.mrs", gsBase+"private.mrs", mihomoRuleProviderIntervalSec),
+			"private-ips":     makeProvider("ipcidr", "geoip-private.mrs", giBase+"private.mrs", mihomoRuleProviderIntervalSec),
+			"category-ru":     makeProvider("domain", "geosite-category-ru.mrs", gsBase+"category-ru.mrs", mihomoRuleProviderIntervalSec),
+			"whitelist":       makeProvider("domain", "geosite-whitelist.mrs", gsBase+"whitelist.mrs", mihomoRuleProviderIntervalSec),
+			"direct-ips":      makeProvider("ipcidr", "geoip-direct.mrs", giBase+"direct.mrs", mihomoRuleProviderIntervalSec),
+			"category-ads":    makeProvider("domain", "geosite-category-ads.mrs", gsBase+"category-ads.mrs", mihomoRuleProviderIntervalSec),
+			"win-spy":         makeProvider("domain", "geosite-win-spy.mrs", gsBase+"win-spy.mrs", mihomoRuleProviderIntervalSec),
+			"youtube":         makeProvider("domain", "geosite-youtube.mrs", gsBase+"youtube.mrs", mihomoRuleProviderIntervalSec),
+			"telegram":        makeProvider("domain", "geosite-telegram.mrs", gsBase+"telegram.mrs", mihomoRuleProviderIntervalSec),
+			"github":          makeProvider("domain", "geosite-github.mrs", gsBase+"github.mrs", mihomoRuleProviderIntervalSec),
+			"google-play":     makeProvider("domain", "geosite-google-play.mrs", gsBase+"google-play.mrs", mihomoRuleProviderIntervalSec),
+			"microsoft":       makeProvider("domain", "geosite-microsoft.mrs", gsBase+"microsoft.mrs", mihomoRuleProviderIntervalSec),
+			"apple":           makeProvider("domain", "geosite-apple.mrs", gsBase+"apple.mrs", mihomoRuleProviderIntervalSec),
 		}
 		rules = append(rules,
 			"RULE-SET,private-ips,DIRECT,no-resolve",
@@ -1097,4 +1318,59 @@ func sortSubLinksByPriority(links []string) []string {
 		return linkPriorityRank(out[i]) < linkPriorityRank(out[j])
 	})
 	return out
+}
+
+func isRoscomvpnManagedClashRules(raw string) bool {
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	if lower == "" {
+		return false
+	}
+	return strings.Contains(lower, "roscomvpn-routing") || strings.Contains(lower, "/roscomvpn/mihomo-")
+}
+
+func isRoscomvpnRoutingJSON(obj map[string]any) bool {
+	if name, ok := obj["Name"].(string); ok && strings.Contains(strings.ToLower(name), "roscomvpn") {
+		return true
+	}
+	for _, key := range []string{"Geoipurl", "Geositeurl"} {
+		val, ok := obj[key].(string)
+		if !ok {
+			continue
+		}
+		vLower := strings.ToLower(val)
+		if strings.Contains(vLower, "/roscomvpn/") || strings.Contains(vLower, "hydraponique/roscomvpn") {
+			return true
+		}
+	}
+	return false
+}
+
+func isRoscomvpnManagedRoutingValue(raw string) bool {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return false
+	}
+	lower := strings.ToLower(trimmed)
+	if strings.Contains(lower, "roscomvpn-routing") || strings.Contains(lower, "/roscomvpn/") {
+		return true
+	}
+	payload := ""
+	for _, prefix := range []string{"happ://routing/onadd/", "happ://routing/add/", "incy://routing/onadd/"} {
+		if strings.HasPrefix(lower, prefix) {
+			payload = trimmed[len(prefix):]
+			break
+		}
+	}
+	if payload == "" {
+		return false
+	}
+	decoded, err := decodeRoutingBase64(payload)
+	if err != nil {
+		return false
+	}
+	var obj map[string]any
+	if err := json.Unmarshal(decoded, &obj); err != nil {
+		return false
+	}
+	return isRoscomvpnRoutingJSON(obj)
 }

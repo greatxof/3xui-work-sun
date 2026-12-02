@@ -96,6 +96,8 @@ sudo 3xui-work-sun security harden-endpoints --dry-run --json
 sudo 3xui-work-sun security harden-endpoints --json
 
 # Локальное зеркало правил hydraponique/roscomvpn-routing (Happ / Incy / Mihomo):
+# В процессе x-ui работает фоновый 6-часовой планировщик (логи в journalctl -u 3xui-pro-fork.service),
+# отдающий Profile-Update-Interval: 12 (Happ/Incy) и interval: 43200 (Mihomo) с текущим subPath.
 sudo 3xui-work-sun routing roscomvpn sync --json
 3xui-work-sun routing roscomvpn status --json
 

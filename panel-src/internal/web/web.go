@@ -23,6 +23,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/eventbus"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
 	"github.com/mhsanaei/3x-ui/v3/internal/mtproto"
+	"github.com/mhsanaei/3x-ui/v3/internal/sub"
 	"github.com/mhsanaei/3x-ui/v3/internal/tuic"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/cronspec"
@@ -396,6 +397,9 @@ func (s *Server) startTask(restartXray bool, loc *time.Location) {
 	remoteRoutingJob := job.NewRemoteRoutingJob()
 	_, _ = s.cron.AddJob(cadenceRemoteRouting, remoteRoutingJob)
 	common.GoRecover("remote-routing-warm", remoteRoutingJob.Run)
+
+	// Start dedicated 6h background auto-sync scheduler for roscomvpn-routing.
+	sub.DefaultRoscomVPNManager.StartAutoSync(s.ctx)
 
 	// check client ips from log file every day
 	_, _ = s.cron.AddJob("@daily", job.NewClearLogsJob())
@@ -810,6 +814,7 @@ func (s *Server) StopPanelOnly() error {
 func (s *Server) stop(stopXray bool, stopTgBot bool) error {
 	service.SetReconcileWakeup(nil)
 	s.cancel()
+	sub.DefaultRoscomVPNManager.StopAutoSync()
 	var err1 error
 	var err2 error
 	if s.httpServer != nil {

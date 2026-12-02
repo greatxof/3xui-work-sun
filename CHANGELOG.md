@@ -2,6 +2,15 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [v1.4.3] — 2026-12-02
+
+### Added / Changed
+- **Гарантированный 6-часовой фоновый автосинк `hydraponique/roscomvpn-routing`:** внутри процесса `x-ui` запущен выделенный жизненный цикл планировщика (`StartAutoSync` / `StopAutoSync`) с интервалом по умолчанию `6` часов, проверкой актуальности кеша при старте панели, сериализацией через mutex (без гонок между ручной синхронизацией и фоновым тикером), атомарной подменой файлов через временный staging-каталог (старый кеш полностью сохраняется при любом сбое сети/GitHub), наблюдаемыми записями в `journalctl -u 3xui-pro-fork.service` и полями телеметрии `lastSyncedAt`, `nextSyncAt`, `syncIntervalHours`, `lastError` в API и UI (`RoscomVpnSection`).
+- **Сквозное динамическое обновление правил в `Mihomo`, `Happ` и `Incy`:**
+  - все `rule-providers` в `BuildSmartMihomoOverlay` используют `interval: 43200` (12 часов) и текущий рандомизированный `subPath` (`<subPath>roscomvpn/...`), в том числе когда в настройках сохранена ссылка на `roscomvpn-routing`;
+  - подписки `Happ` и `Incy` отдают `Profile-Update-Interval: 12` при активной интеграции RoscomVPN и динамически пересобирают `happ://routing/onadd/...` / `incy://routing/onadd/...` из свежего локального кеша с текущим рандомизированным `subPath` (включая замену устаревших статических RoscomVPN-ссылок со старым путём `/sub/roscomvpn/` без затрагивания кастомных пользовательских правил).
+- **Гигиена репозитория и витрины GitHub:** усилен `.gitignore`, актуализированы `README.md`, `docs/INSTALLATION.md`, `docs/OPERATIONS.md` и метаданные репозитория под `v1.4.3`.
+
 ## [v1.4.2] — 2026-12-02
 
 ### Added / Changed

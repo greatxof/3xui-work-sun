@@ -214,3 +214,124 @@ func TestSmartMihomoHappIncyAndMirrorEndpoints(t *testing.T) {
 		t.Fatalf("Incy body missing incy://routing/onadd/ line:\n%s", wIncy.Body.String())
 	}
 }
+
+func TestDynamicRandomizedSubPathAndUpdateInterval(t *testing.T) {
+	const subId = "s-rand-v143"
+	const randSubPath = "/sub-a1b2c3d4e5f6/"
+	seedSmartSubMultiProtocolDB(t, subId)
+	seedFakeRoscomvpnCache(t)
+
+	staleHapp := "happ://routing/onadd/" + base64.StdEncoding.EncodeToString([]byte(
+		`{"Name":"RoscomVPN","Geoipurl":"https://sub.example.com/sub/roscomvpn/geoip.dat","Geositeurl":"https://sub.example.com/sub/roscomvpn/geosite.dat"}`,
+	))
+
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	NewSUBController(router.Group("/"),
+		WithSUBPath(randSubPath),
+		WithSUBEncryption(false),
+		WithSUBClashEnabled(true),
+		WithSUBClashEnableRouting(true),
+		WithSUBClashRules("https://github.com/hydraponique/roscomvpn-routing/blob/main/MIHOMO/default.yaml"),
+		WithSUBEnableRouting(true),
+		WithSUBRoutingRules(staleHapp),
+		WithSUBUpdateInterval("24"),
+	)
+
+	// 1. Mihomo uses randomized subPath and interval: 43200 even when subClashRules points to upstream RoscomVPN URL.
+	wClash := httptest.NewRecorder()
+	router.ServeHTTP(wClash, httptest.NewRequest(http.MethodGet, "https://sub.example.com/clash/"+subId, nil))
+	if wClash.Code != http.StatusOK {
+		t.Fatalf("clash GET status = %d", wClash.Code)
+	}
+	if got := wClash.Header().Get("Profile-Update-Interval"); got != "12" {
+		t.Fatalf("clash Profile-Update-Interval = %q, want 12", got)
+	}
+	yamlText := wClash.Body.String()
+	if strings.Contains(yamlText, "/sub/roscomvpn/") {
+		t.Fatalf("Mihomo YAML leaked legacy /sub/roscomvpn/ path:\n%s", yamlText)
+	}
+	if !strings.Contains(yamlText, "https://sub.example.com"+randSubPath+"roscomvpn/geosite-category-ru.mrs") {
+		t.Fatalf("Mihomo YAML missing randomized subPath mirror URL:\n%s", yamlText)
+	}
+	if !strings.Contains(yamlText, "interval: 43200") {
+		t.Fatalf("Mihomo YAML missing interval: 43200:\n%s", yamlText)
+	}
+
+	// 2. Happ overrides stale RoscomVPN happ://routing/onadd/... with fresh randomized subPath and sets Profile-Update-Interval: 12.
+	wHapp := httptest.NewRecorder()
+	reqHapp := httptest.NewRequest(http.MethodGet, "https://sub.example.com"+randSubPath+subId, nil)
+	reqHapp.Header.Set("User-Agent", "Happ/2.2.0")
+	router.ServeHTTP(wHapp, reqHapp)
+	if wHapp.Code != http.StatusOK {
+		t.Fatalf("happ GET status = %d", wHapp.Code)
+	}
+	if got := wHapp.Header().Get("Profile-Update-Interval"); got != "12" {
+		t.Fatalf("happ Profile-Update-Interval = %q, want 12", got)
+	}
+	routingHdr := wHapp.Header().Get("Routing")
+	if !strings.HasPrefix(routingHdr, "happ://routing/onadd/") {
+		t.Fatalf("expected happ://routing/onadd/ header, got %q", routingHdr)
+	}
+	decodedHapp, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(routingHdr, "happ://routing/onadd/"))
+	if err != nil {
+		t.Fatalf("decode happ base64: %v", err)
+	}
+	decodedHappStr := string(decodedHapp)
+	if strings.Contains(decodedHappStr, "/sub/roscomvpn/") {
+		t.Fatalf("Happ Routing leaked legacy /sub/roscomvpn/ path: %s", decodedHappStr)
+	}
+	if !strings.Contains(decodedHappStr, "https://sub.example.com"+randSubPath+"roscomvpn/geoip.dat") {
+		t.Fatalf("Happ Routing missing randomized subPath mirror URL: %s", decodedHappStr)
+	}
+
+	// 3. Incy also receives randomized subPath and Profile-Update-Interval: 12.
+	wIncy := httptest.NewRecorder()
+	reqIncy := httptest.NewRequest(http.MethodGet, "https://sub.example.com"+randSubPath+subId, nil)
+	reqIncy.Header.Set("User-Agent", "INCY/1.0/ios")
+	router.ServeHTTP(wIncy, reqIncy)
+	if wIncy.Code != http.StatusOK {
+		t.Fatalf("incy GET status = %d", wIncy.Code)
+	}
+	if got := wIncy.Header().Get("Profile-Update-Interval"); got != "12" {
+		t.Fatalf("incy Profile-Update-Interval = %q, want 12", got)
+	}
+	var incyLine string
+	for line := range strings.SplitSeq(wIncy.Body.String(), "\n") {
+		if strings.HasPrefix(line, "incy://routing/onadd/") {
+			incyLine = line
+			break
+		}
+	}
+	if incyLine == "" {
+		t.Fatalf("Incy body missing incy://routing/onadd/ line:\n%s", wIncy.Body.String())
+	}
+	decodedIncy, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(incyLine, "incy://routing/onadd/"))
+	if err != nil {
+		t.Fatalf("decode incy base64: %v", err)
+	}
+	if !strings.Contains(string(decodedIncy), "https://sub.example.com"+randSubPath+"roscomvpn/geoip.dat") {
+		t.Fatalf("Incy Routing missing randomized subPath mirror URL: %s", string(decodedIncy))
+	}
+
+	// 4. Custom non-RoscomVPN rules and smaller admin interval (<12) remain preserved.
+	customHapp := "happ://routing/onadd/" + base64.StdEncoding.EncodeToString([]byte(`{"Name":"CustomCorp","DirectSites":["domain:corp.example"]}`))
+	customRouter := gin.New()
+	NewSUBController(customRouter.Group("/"),
+		WithSUBPath(randSubPath),
+		WithSUBEncryption(false),
+		WithSUBEnableRouting(true),
+		WithSUBRoutingRules(customHapp),
+		WithSUBUpdateInterval("6"),
+	)
+	wCustom := httptest.NewRecorder()
+	reqCustom := httptest.NewRequest(http.MethodGet, "https://sub.example.com"+randSubPath+subId, nil)
+	reqCustom.Header.Set("User-Agent", "Happ/2.2.0")
+	customRouter.ServeHTTP(wCustom, reqCustom)
+	if got := wCustom.Header().Get("Profile-Update-Interval"); got != "6" {
+		t.Fatalf("custom smaller interval = %q, want 6", got)
+	}
+	if got := wCustom.Header().Get("Routing"); got != customHapp {
+		t.Fatalf("custom non-RoscomVPN Routing was overwritten: got %q want %q", got, customHapp)
+	}
+}

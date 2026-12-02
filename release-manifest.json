@@ -5,12 +5,12 @@
     "panel/bin/geoip.dat": "a6271d3c96361d96156e6d3f7cf1550ef21b00d2f951deb772f464db91e89ac5",
     "panel/bin/geosite.dat": "e16ee9af893247f9c8b15c5259e5c0a6ae491b85ee351c22f1954e696ebb8997",
     "panel/bin/xray-linux-amd64": "e87bce586acdb9136aa5b1f1d9c8db9f1ea1d145b6d86368c7f6f662f9f6a66d",
-    "panel/x-ui": "7f653d748d92f522d522b9c457a6784803584c66f3f56f17b6673e9b84e00b62"
+    "panel/x-ui": "57ca1839f875c694adabb4e4f0344210e7a4c894eb05f580f1d4ee9cd3acd4c7"
   },
   "compiler": {
     "go": "go1.27.3",
     "node": "v26.13.1",
-    "python": "Python 3.13.2"
+    "python": "Python 3.14.3"
   },
   "components": {
     "amneziawg-go": {
@@ -55,11 +55,11 @@
     },
     "x-ui": {
       "assets": {
-        "x-ui-linux-amd64": "7f653d748d92f522d522b9c457a6784803584c66f3f56f17b6673e9b84e00b62",
-        "x-ui-linux-arm64": "f6a8b7ba9097c4a3ac68929bb7c77cbd3647ae8fea16cc6697bb6629e9eccd28"
+        "x-ui-linux-amd64": "57ca1839f875c694adabb4e4f0344210e7a4c894eb05f580f1d4ee9cd3acd4c7",
+        "x-ui-linux-arm64": "076784039345dceeca165a63a9181de38dafb508ec6effc9a17969cfdd7fdff6"
       },
       "binaryPath": "panel/x-ui",
-      "sha256": "7f653d748d92f522d522b9c457a6784803584c66f3f56f17b6673e9b84e00b62",
+      "sha256": "57ca1839f875c694adabb4e4f0344210e7a4c894eb05f580f1d4ee9cd3acd4c7",
       "version": "3.11.0-work-sun"
     },
     "xray": {
@@ -130,13 +130,13 @@
       "users"
     ]
   },
-  "generatedAtUtc": "2026-12-02T06:50:47Z",
+  "generatedAtUtc": "2026-12-02T09:21:49Z",
   "git": {
     "branch": "main",
-    "buildCommit": "9975c12d0fc1b0eb30169969b6a9e129a87ae77c",
-    "releaseTag": "v1.4.2",
+    "buildCommit": "0f399867698d95951c99bf6e71133a13619c1ac7",
+    "releaseTag": "v1.4.3",
     "repository": "https://github.com/greatxof/3xui-work-sun",
-    "sourceCommit": "9975c12d0fc1b0eb30169969b6a9e129a87ae77c"
+    "sourceCommit": "0f399867698d95951c99bf6e71133a13619c1ac7"
   },
   "project": "3xui-work-sun",
   "releaseFiles": {
@@ -145,7 +145,7 @@
     "configs/systemd/3xui-work-sun.service": "9c06f65adfbe55a45f65c4bcad002bb0c1a76ad2999c7fef70fa40da1e9cd8ba",
     "configs/systemd/x-ui-openvpn@.service": "2bcd2f281affdb7db64d1c0badc1795411067b46aed55ec9967e5560432049b5",
     "install.sh": "b2c8d38b221fc1e03a0ac45063c91e114aaafc993faee768f61a8acbeb151729",
-    "quick-install.sh": "fb2a08ac600bc6e61026ab013495deae1e93345290a517fd20068ffec1595933",
+    "quick-install.sh": "aabbb6df4f36c556d03f0c9ca47a7918b7474f997041d7032fa9f7943b86acf1",
     "release/3xui-pro-fork-awg.service": "42cd710c66589711a7464e251beb57dba3e495ba78b1aca50e8154638a8bdcd4",
     "release/3xui-pro-fork.service": "4dab75591a00295e56b10f2a96a65e585bbe78216c332123e96aad1cd4f5bea1",
     "release/awg_config_candidate.py": "db1c55707a0fcf1b3557a8a91ffab4dc9d4f900c1f6d4d63371320a733a06a7b",
@@ -172,12 +172,12 @@
     "release/preview_wireguard.py": "56fd4f17eb5a8ef5a77b1fceda87716fa5e98197e38d53360fd571c93ef8bbae",
     "release/recovery_journal.py": "2fe1cf665a29b1c960e03ae384004156f3d26104e63924d40b255e30bdc15a46",
     "release/release_contract.py": "a3fc145ead476d3023261a65c83896f34a987809650c964f1125c57ff6239101",
-    "release/roscomvpn_sync.py": "36fc98408029fe0a1cd6b77df39e7e0ed1a3aecde66fcc9f908ee3c678e17d11",
+    "release/roscomvpn_sync.py": "2d112903badeeca87ecdda6df544d009acfe8cd0bb14af1b767755529c517d05",
     "release/router_export.py": "8299938786b92060304673a64cc33791d4f7cbc692e1a0b1115bcc548fd2faa2",
     "release/safe_updater.py": "6db8fce7181ab73088f5b327ac3c30f0dac146b4c8e6d096f380e2d19f37d7a8",
     "release/security_hardening.py": "456b6996f82d98e67070bed86f50399455dcd6672ce992a634e55b56f826df29",
     "release/sub_aggregator.py": "85e53dd5f9ccb476256b915dcc2cb3cea868581792bcd8d9fa3cf98d2be4f469",
-    "release/universal_installer.py": "6bb4e592ff679b33b5b1266f6e60c48329d0f2033c5a553bc3755be661fe7258",
+    "release/universal_installer.py": "b1e8b3d556223f3fef35c73e7966e46d6c19bd8055e1f6c7ae128e55b742072e",
     "release/upgrade_candidate.py": "ca94f08eef511cc53c11ba67145db86f89adc96c63775fc94fede7b0dcff6a8a",
     "release/veth_guard.py": "f3307432829b3aa1a35ee4cfeae715a1a35d4fe7fbe22b1ee7db6e14360e8bc3",
     "release/vps_geo_remark.py": "272f546de39654bf4889496c1e8aef12a2119a0179ec4b14f9313b7369fcc1e9",
@@ -193,7 +193,7 @@
     "uninstall.sh": "c6898504d56a105aef25834b9181d7c5a23836239d4784cdc81a5c182d30fb75",
     "upgrade.sh": "7d93e66b6345b079c51dd94fca9d933e4f1a0ca629be898c14213be8df84442b"
   },
-  "releaseStatus": "RELEASED",
+  "releaseStatus": "CANDIDATE",
   "schemaVersion": 1,
   "signature": {
     "algorithm": "Ed25519",

@@ -35,7 +35,7 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
 ```bash
 # Установка конкретной подписанной версии (--version или переменная XUI_VERSION):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
-  --version v1.4.2 --domain vpn.example.com --sub-domain sub.example.com --acme-email admin@example.com
+  --version v1.4.3 --domain vpn.example.com --sub-domain sub.example.com --acme-email admin@example.com
 
 # Установка без OpenVPN (7 инбаундов) или без стартовых h2Flow/OpenVPN (6 базовых инбаундов):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
@@ -93,15 +93,15 @@ bash quick-install.sh --domain vpn.example.com --sub-domain sub.example.com --dr
 
 ---
 
-## ✨ Ключевые возможности
+## ✨ Что внутри (`v1.4.3`)
 
 - **🧱 Pure-Go SQLite (`CGO_ENABLED=0`) для `linux/amd64` и `linux/arm64`:** панель `panel/x-ui` полностью переведена на чистый Go-драйвер `modernc.org/sqlite` без `mattn/go-sqlite3` и `glibc` (`statically linked` ELF64), с параметризованными `VACUUM INTO ?` онлайн-бэкапами, точным версионированием `-ldflags` (`x-ui -v`, API и HTML-шапка) и отсутствием спонсорских/апстрим URL.
+- **🧩 8 стартовых протоколов «из коробки»:** `VLESS REALITY XHTTP`, `VLESS TLS XHTTP`, `VLESS REALITY Vision`, `WireGuard`, `AmneziaWG 3.1` (zero-downtime hot reconcile), `Hysteria2`, `VLESS XHTTP h2Flow` и `OpenVPN (Error-Free)` (`x-ui-openvpn@.service` + ECDSA P-256 PKI).
+- **🧭 Чистые Full-экспорты `OpenVPN (.ovpn)` и `MikroTik RouterOS 7 (.rsc)`:** единые Full-профили без `split`-режима и лишних переключателей (в карточках клиентов и `3xui-work-sun router export`).
+- **🔄 6-часовой автосинк `roscomvpn-routing` и динамические подписки (`Happ` / `Incy` / `Mihomo`):** выделенный фоновый планировщик с атомарным сохранением кеша (36 файлов) при сбоях GitHub, телеметрией `lastSyncedAt` в UI, `Profile-Update-Interval: 12`, `interval: 43200` для `rule-providers` и динамической пересборкой `happ://routing/onadd/...` на текущий рандомизированный `subPath`.
+- **🛡️ `warp-masque` строго opt-in и харденинг эндпоинтов:** пресеты `ai` / `google` / `streaming` / `antibot` не подключаются без явного выбора, при установке рандомизируются `webPort`, `subPath` (`/sub-<12hex>/`) и `subJsonPath` (`/json-<12hex>/`), а для существующих узлов доступна команда `3xui-work-sun security harden-endpoints`.
 - **🔐 Криптографическая верификация релизов (`Ed25519 + SHA-256`):** `release-manifest.json` + `.sig` подписываются оффлайн-ключом и проверяются публичным ключом [configs/release/release-signing-pub.pem](configs/release/release-signing-pub.pem) при каждом обновлении и сверке `scripts/verify_release_consistency.py`.
-- **💾 Стандартизированные бэкапы и откат в один клик (`rollback`):** перед обновлением создаётся снимок `/root/backups/3xui-work-sun/<UTC_STAMP>-<VERSION>/` (онлайн `.backup` БД `x-ui.db` с `PRAGMA integrity_check`, `panel/x-ui`, `installed-release.json`, `config.json`, `release-manifest.json`), доступный через `3xui-work-sun rollback` и `quick-install.sh --rollback`.
-- **🔄 Безопасный апдейтер `Jolymmiles/Xray-core`:** `3xui-work-sun core check-update` и `core update` с fail-closed проверкой `.dgst`/`.sha256`, защитой от Zip Slip (`path_safety.py`), пре-проверкой `xray run -test`, проверкой здоровья после рестарта и автооткатом.
-- **🇺🇳 Автофлаг страны VPS и умные подписки (`RoscomVPN` + Multi-VPS):** модуль `release/vps_geo_remark.py` (и Go-аналог в панели) определяет страну хоста и формирует единообразные названия инбаундов; подписки обслуживают рандомизированные пути (`/sub-<12hex>/`, `/json-<12hex>/`, `/clash/`, `/mihomo/`), локально кешируемые правила `hydraponique/roscomvpn-routing` (`Happ`, `Incy`, `Clash/Mihomo`), агрегацию нескольких VPS (`sub-agg`), чистые Full-профили `OpenVPN (.ovpn)` и `MikroTik RouterOS 7 (.rsc)` и opt-in пресеты `warp-masque`.
-- **⚡ Production Hardening (`H01–H05`):** zero-downtime hot gRPC reconcile для `AMNEZIAWG-3.1` (H01), атомарные crash-safe журналы и `veth` ABA-guard (H02), PMTUD/PQ-TLSv1.3 матрица `MTU 1420..1280` (H03), 9-этапный `SafeUpdater` (H04) и подписанная консистентность релиза (H05).
-- **🌐 Пять автономных веб-заглушек:** `xonix`, `screenlab-v2`, `ekranlab-offline`, `lode-runner`, `lode-runner-mac1984` — атомарное переключение через `/var/www/3xui-work-sun/active` без рестарта Xray и VPN.
+- **💾 Стандартизированные бэкапы, откат в один клик и апдейтер `Xray-core`:** снимки `/root/backups/3xui-work-sun/<UTC_STAMP>-<VERSION>/` (`3xui-work-sun rollback`), безопасный апдейтер `Jolymmiles/Xray-core` (`3xui-work-sun core update`), Multi-VPS агрегатор (`sub-agg`), Production Hardening (`H01–H05`) и 5 автономных HTML5 веб-заглушек.
 
 ---
 
@@ -159,8 +159,8 @@ sudo 3xui-work-sun security harden-endpoints --json
 Internet / WAN
    ├── TCP 80/443 ──► nginx (TLS SAN Let's Encrypt, HTTP->HTTPS 308, веб-заглушка)
    │                    ├── https://vpn.example.com/xhttp/        -> 127.0.0.1:19441 (P1 Xray)
-   │                    ├── https://vpn.example.com/<PANEL_PATH>/ -> http://127.0.0.1:2053 (3x-ui Web/API + .ovpn)
-   │                    └── https://sub.example.com/{sub,json,clash,mihomo}/ -> http://127.0.0.1:2096 (3x-ui Sub)
+   │                    ├── https://vpn.example.com/<PANEL_PATH>/ -> http://127.0.0.1:<WEB_PORT> (3x-ui Web/API + .ovpn)
+   │                    └── https://sub.example.com/{sub-<hex>,json-<hex>,clash,mihomo}/ -> http://127.0.0.1:2096 (3x-ui Sub)
    ├── TCP 8443 / 9443 / 10443 ──► xray (P0 / P3 / VLESS XHTTP h2Flow)
    ├── UDP 51820 / 24443       ──► xray (WireGuard / Hysteria2)
    ├── UDP 29177               ──► x-ui MainPID (embedded amneziawgnet 3.1 -> Xray loopback)
@@ -172,11 +172,11 @@ Internet / WAN
 
 ---
 
-## 📦 Закреплённый стек (`v1.3.1`)
+## 📦 Закреплённый стек (`v1.4.3`)
 
 | Компонент | Версия / Режим | Детали |
 |---|---|---|
-| `panel/x-ui` | `v1.3.1` (`3.11.0-work-sun`) | Pure-Go `CGO_ENABLED=0`, `modernc.org/sqlite`, статические `linux/amd64` и `linux/arm64` |
+| `panel/x-ui` | `v1.4.3` (`3.11.0-work-sun`) | Pure-Go `CGO_ENABLED=0`, `modernc.org/sqlite`, статические `linux/amd64` и `linux/arm64` |
 | `xray-linux-*` | `26.11.9` (`upstream`) / `Jolymmiles/Xray-core` | Автообновление/переключение через `3xui-work-sun core` |
 | `openvpn-errorfree` | `2.6.14-errorfree` (`linux/amd64` и `arm64`) | AntiZapret `Error-Free` UDP + `x-ui-openvpn@.service` |
 | `awg/amneziawg-go` + `awg` | `3.1.20260828` + `3.1.20260812` | Embedded `AMNEZIAWG-3.1` + `HeaderProtectionKey` |

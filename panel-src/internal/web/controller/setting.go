@@ -476,13 +476,17 @@ func (a *SettingController) roscomvpnStatusPayload(c *gin.Context) gin.H {
 	happLink, _ := sub.DefaultRoscomVPNManager.BuildRoutingDeeplink("happ", cfg.HappProfile, mirrorBase, cfg.UseLocalMirror)
 	incyLink, _ := sub.DefaultRoscomVPNManager.BuildRoutingDeeplink("incy", cfg.IncyProfile, mirrorBase, cfg.UseLocalMirror)
 	return gin.H{
-		"config":        cfg,
-		"meta":          meta,
-		"cachedGeo":     sub.DefaultRoscomVPNManager.HasCachedGeoFiles(),
-		"cachedMihomo":  sub.DefaultRoscomVPNManager.HasCachedMihomoRuleSets(),
-		"mirrorBaseUrl": mirrorBase,
-		"happDeeplink":  happLink,
-		"incyDeeplink":  incyLink,
+		"config":            cfg,
+		"meta":              meta,
+		"lastSyncedAt":      meta.LastSyncedAt,
+		"nextSyncAt":        meta.NextSyncAt,
+		"syncIntervalHours": meta.SyncIntervalHours,
+		"lastError":         meta.LastError,
+		"cachedGeo":         sub.DefaultRoscomVPNManager.HasCachedGeoFiles(),
+		"cachedMihomo":      sub.DefaultRoscomVPNManager.HasCachedMihomoRuleSets(),
+		"mirrorBaseUrl":     mirrorBase,
+		"happDeeplink":      happLink,
+		"incyDeeplink":      incyLink,
 	}
 }
 

@@ -534,22 +534,27 @@ func (a *SUBController) subs(c *gin.Context) {
 		// Add headers
 		header := subReq.subscriptionUserinfo(traffic)
 		metadata := a.metadataForSubRequest(func() *SubService { return subReq }, subId, builtinProfileURL(c, scheme, hostWithPort))
-		mirrorBaseURL := buildRoscomvpnMirrorBaseURL(scheme, hostWithPort, a.subPath)
+		mirrorBaseURL := buildRoscomvpnMirrorBaseURL(scheme, hostWithPort, a.currentSubPath())
 		rosCfg := DefaultRoscomVPNManager.LoadConfig()
 		effectiveEnableRouting := a.subEnableRouting
 		effectiveRoutingRules := a.subRoutingRules
-		if isHapp && !isIncy && strings.TrimSpace(effectiveRoutingRules) == "" && strings.TrimSpace(a.subJsonRoutingRules) == "" && rosCfg.Enabled && rosCfg.HappProfile != "off" {
+		canOverrideHapp := (strings.TrimSpace(effectiveRoutingRules) == "" || isRoscomvpnManagedRoutingValue(effectiveRoutingRules)) &&
+			(strings.TrimSpace(a.subJsonRoutingRules) == "" || isRoscomvpnManagedRoutingValue(a.subJsonRoutingRules))
+		if isHapp && !isIncy && rosCfg.Enabled && rosCfg.HappProfile != "off" && canOverrideHapp {
 			if link, _ := DefaultRoscomVPNManager.BuildRoutingDeeplink("happ", rosCfg.HappProfile, mirrorBaseURL, rosCfg.UseLocalMirror); link != "" {
 				effectiveEnableRouting = true
 				effectiveRoutingRules = link
 				c.Writer.Header().Set("X-Roscomvpn-Profile", "happ-"+rosCfg.HappProfile)
 			}
 		}
-		a.ApplyCommonHeaders(c, header, a.updateInterval, metadata.Title, metadata.SupportURL, metadata.ProfileURL, metadata.Announce, effectiveEnableRouting, effectiveRoutingRules, a.subHideSettings)
+		updateInterval := effectiveUpdateInterval(a.updateInterval, rosCfg.Enabled)
+		a.ApplyCommonHeaders(c, header, updateInterval, metadata.Title, metadata.SupportURL, metadata.ProfileURL, metadata.Announce, effectiveEnableRouting, effectiveRoutingRules, a.subHideSettings)
 
 		// Incy's profile rides the raw body; other clients must not see that line (#6062).
 		if isIncy {
-			if a.subIncyEnableRouting && a.subIncyRoutingRules != "" {
+			useCustomIncy := a.subIncyEnableRouting && strings.TrimSpace(a.subIncyRoutingRules) != "" && !isRoscomvpnManagedRoutingValue(a.subIncyRoutingRules)
+			canOverrideIncy := clientHint == "incy" || strings.TrimSpace(a.subJsonRoutingRules) == "" || isRoscomvpnManagedRoutingValue(a.subJsonRoutingRules)
+			if useCustomIncy {
 				incyRules, _, err := resolveIncyRoutingSource(a.subIncyRoutingRules)
 				if err == nil && strings.TrimSpace(incyRules) != "" {
 					result.WriteString(incyRules)
@@ -558,7 +563,7 @@ func (a *SUBController) subs(c *gin.Context) {
 					// profile must not override INCY's own one here.
 					c.Writer.Header().Del("Routing")
 				}
-			} else if rosCfg.Enabled && rosCfg.IncyProfile != "off" && (clientHint == "incy" || strings.TrimSpace(a.subJsonRoutingRules) == "") {
+			} else if rosCfg.Enabled && rosCfg.IncyProfile != "off" && canOverrideIncy {
 				if incyLink, _ := DefaultRoscomVPNManager.BuildRoutingDeeplink("incy", rosCfg.IncyProfile, mirrorBaseURL, rosCfg.UseLocalMirror); incyLink != "" {
 					result.WriteString(incyLink)
 					result.WriteString("\n")
@@ -804,6 +809,24 @@ func (a *SUBController) subAction(c *gin.Context) {
 	c.Status(http.StatusNotFound)
 }
 
+func (a *SUBController) currentSubPath() string {
+	if strings.TrimSpace(a.subPath) != "" {
+		return a.subPath
+	}
+	return "/sub/"
+}
+
+func effectiveUpdateInterval(configured string, roscomEnabled bool) string {
+	trimmed := strings.TrimSpace(configured)
+	if !roscomEnabled {
+		return trimmed
+	}
+	if n, err := strconv.Atoi(trimmed); err == nil && n >= 1 && n < 12 {
+		return strconv.Itoa(n)
+	}
+	return "12"
+}
+
 func buildRoscomvpnMirrorBaseURL(scheme, hostWithPort, subPath string) string {
 	if strings.TrimSpace(hostWithPort) == "" {
 		return ""
@@ -1002,7 +1025,9 @@ func (a *SUBController) serveJsonBody(c *gin.Context, alwaysReturnArray bool, co
 		}
 		return subReq
 	}, subId, builtinProfileURL(c, scheme, hostWithPort))
-	a.ApplyCommonHeaders(c, header, a.updateInterval, metadata.Title, metadata.SupportURL, metadata.ProfileURL, metadata.Announce, a.subEnableRouting, a.subRoutingRules, a.subHideSettings)
+	rosCfg := DefaultRoscomVPNManager.LoadConfig()
+	updateInterval := effectiveUpdateInterval(a.updateInterval, rosCfg.Enabled)
+	a.ApplyCommonHeaders(c, header, updateInterval, metadata.Title, metadata.SupportURL, metadata.ProfileURL, metadata.Announce, a.subEnableRouting, a.subRoutingRules, a.subHideSettings)
 	if rawDownload {
 		c.Writer.Header().Set("Content-Disposition", `attachment; filename="subscription.json"`)
 	}
@@ -1050,7 +1075,7 @@ func (a *SUBController) serveClashBody(c *gin.Context, rawDownload bool, legacy 
 	if legacy {
 		clashSub, header, err = a.subClashService.GetClashLegacy(subId, host)
 	} else {
-		mirrorBaseURL := buildRoscomvpnMirrorBaseURL(scheme, hostWithPort, a.subPath)
+		mirrorBaseURL := buildRoscomvpnMirrorBaseURL(scheme, hostWithPort, a.currentSubPath())
 		clashSub, header, err = a.subClashService.GetClashWithOptions(subId, host, c.Query("mode"), mirrorBaseURL)
 	}
 	if err != nil {
@@ -1071,7 +1096,9 @@ func (a *SUBController) serveClashBody(c *gin.Context, rawDownload bool, legacy 
 		}
 		return subReq
 	}, subId, builtinProfileURL(c, scheme, hostWithPort))
-	a.ApplyCommonHeaders(c, header, a.updateInterval, metadata.Title, metadata.SupportURL, metadata.ProfileURL, metadata.Announce, a.subEnableRouting, a.subRoutingRules, a.subHideSettings)
+	rosCfg := DefaultRoscomVPNManager.LoadConfig()
+	updateInterval := effectiveUpdateInterval(a.updateInterval, rosCfg.Enabled)
+	a.ApplyCommonHeaders(c, header, updateInterval, metadata.Title, metadata.SupportURL, metadata.ProfileURL, metadata.Announce, a.subEnableRouting, a.subRoutingRules, a.subHideSettings)
 	if rawDownload {
 		c.Writer.Header().Set("Content-Disposition", `attachment; filename="subscription.yaml"`)
 	} else if metadata.Title != "" {

@@ -1881,7 +1881,11 @@
         "clashSmartModeDesc": "Enables Auto (url-test), Fallback, AI route group, and Fake-IP DNS in Clash/Mihomo output",
         "profileSelect": "Routing profile mode",
         "profileSelectDesc": "Choose upstream profile preset (Default, Whitelist, JsonSub, or Off)",
-        "copyDeeplink": "Copy Routing Deeplink"
+        "copyDeeplink": "Copy Routing Deeplink",
+        "lastSynced": "Updated: {time}",
+        "neverSynced": "Not synced yet",
+        "autoSyncBadge": "Auto-sync: every {hours}h",
+        "syncWarningKeepingCache": "Last background sync failed (cached rules remain active): {error}"
       }
     },
     "xray": {
