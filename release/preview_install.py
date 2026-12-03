@@ -33,6 +33,7 @@ import preview_nginx_packages as nginx_packages
 import preview_two_domain as two
 import preview_panel_inbounds as native
 import preview_vpn_inbounds as vpn
+import net_dualstack as dualstack
 import recovery_journal
 import upgrade_candidate as ownership
 
@@ -114,11 +115,26 @@ def verify_package(path):
     return manifest
 
 
+def resolve_address6(args):
+    """Resolve the public IPv6 listener (None = IPv4-only) before any mutation.
+
+    --ipv6 disable and non-public (sandbox) modes never enable IPv6; auto falls
+    back to IPv4-only; enable fails closed (DualStackError).
+    """
+    mode = getattr(args, 'ipv6', None) or 'auto'
+    explicit = getattr(args, 'public_bind_ipv6', None)
+    if mode == 'disable' or not args.public_bind:
+        return None
+    decision = dualstack.resolve_ipv6_mode(
+        mode, args.domain, args.subscription_domain, explicit)
+    return decision.public_ipv6 if decision.enabled else None
+
+
 def nginx_config(domain, port, sandbox=None, subscriptions=None, transports=False,
-                 public_address=None, layout=None, use_work_sun_web=None):
+                 public_address=None, layout=None, use_work_sun_web=None, address6=None):
     if layout:
         return two.nginx(domain, port, sandbox, subscriptions, public_address, layout,
-                         use_work_sun_web=use_work_sun_web)
+                         use_work_sun_web=use_work_sun_web, ipv6_enabled=bool(address6))
     challenge = ('location ^~ /.well-known/acme-challenge/ { '
                  'root /var/www/3xui-pro-fork/decoy; try_files $uri =404; }') if sandbox or public_address else ''
     site_root = two.site_root_locations(use_work_sun_web)
@@ -357,7 +373,7 @@ def preflight_nginx(domain, port, public_address=None, layout=None):
 
 def publish(domain, port, html, sandbox=None, subscriptions=None, transports=False,
             public_address=None, ca=None, test_origin=None, layout=None, panel_managed=False,
-            use_work_sun_web=None):
+            use_work_sun_web=None, address6=None):
     """Replace only files proven by the previous private state; fail closed."""
     state = None
     if STATE.exists() or STATE.is_symlink():
@@ -403,12 +419,13 @@ def publish(domain, port, html, sandbox=None, subscriptions=None, transports=Fal
         else:
             transport.check_available()
         transport.check_nginx()
-        additions = transport.new_files(domain, sandbox, public_address, test_origin, layout)
+        additions = transport.new_files(domain, sandbox, public_address, test_origin, layout,
+                                        address6=address6)
     if sandbox and not transports and not (state and state.get('sandbox')):
         sandbox_listener_available()
     newconfig = (nginx_config(domain, port, sandbox, subscriptions, transports=transports,
                               public_address=public_address, layout=layout,
-                              use_work_sun_web=use_work_sun_web) if public_address else
+                              use_work_sun_web=use_work_sun_web, address6=address6) if public_address else
                  nginx_config(domain, port, sandbox, subscriptions, transports=True,
                               use_work_sun_web=use_work_sun_web) if transports else
                  nginx_config(domain, port, sandbox, subscriptions,
@@ -547,6 +564,9 @@ def main():
     p.add_argument('--sandbox-transports', action='store_true',
                    help='install P0/P1/P3 and SNI routing on loopback TCP 443 in a disposable VM')
     p.add_argument('--public-bind', metavar='IPV4', help='public preview TCP 443 listener')
+    p.add_argument('--public-bind-ipv6', metavar='IPV6', help='explicit public IPv6 listener (dual-stack)')
+    p.add_argument('--ipv6', choices=('auto', 'enable', 'disable'), default='auto',
+                   help='IPv6 mode: auto falls back to IPv4-only, enable fails closed, disable forces IPv4-only')
     p.add_argument('--acme-email', help='required contact email for public TLS')
     p.add_argument('--public-subscriptions', action='store_true', help='proxy explicit panel subscription settings over TCP 443')
     p.add_argument('--acme-test-directory', help='private HTTPS ACME directory, isolated test only')
@@ -562,6 +582,11 @@ def main():
             p.error('public mode requires a valid --acme-email')
     elif any((args.public_subscriptions, args.acme_email, args.acme_test_directory, args.acme_test_ca)):
         p.error('public ACME and subscription options require --public-bind')
+    if args.public_bind_ipv6:
+        if not args.public_bind:
+            p.error('--public-bind-ipv6 requires --public-bind')
+        if args.ipv6 == 'disable':
+            p.error('--public-bind-ipv6 conflicts with --ipv6 disable')
     if bool(args.acme_test_directory) != bool(args.acme_test_ca):
         p.error('both ACME test directory and CA are required')
     if args.add_vpn_inbounds and not args.panel_inbounds:
@@ -589,13 +614,15 @@ def main():
         raise RuntimeError('running systemd is required')
     args.layout = two.layout(args, regular)
     native.requested(args)
+    args.address6 = resolve_address6(args)
     if args.public_bind:
         if args.acme_test_ca:
             ca = args.acme_test_ca
             if not re.fullmatch(r'/[A-Za-z0-9_./-]+', str(ca)):
                 raise RuntimeError('test CA must be a safe absolute regular file')
             regular(ca)
-        acme.validate_network(args.domain, args.public_bind, args.acme_test_directory, args.acme_test_ca, args.subscription_domain)
+        acme.validate_network(args.domain, args.public_bind, args.acme_test_directory, args.acme_test_ca, args.subscription_domain,
+                             address6=args.address6)
     if args.components:
         install(args, args.components.resolve())
     else:
@@ -747,7 +774,8 @@ def install(args, components):
             if not state.get('sandbox'):
                 publish(args.domain, port, html, public_address=args.public_bind, layout=layout,
                         use_work_sun_web=use_work_sun_web)
-                acme.verify_http01(args.domain, args.public_bind, WEB.parent, args.subscription_domain)
+                acme.verify_http01(args.domain, args.public_bind, WEB.parent, args.subscription_domain,
+                                   address6=getattr(args, 'address6', None))
                 sandbox = acme.issue(args.domain, args.acme_email, server, args.acme_test_ca, WEB.parent, run, args.subscription_domain)
             else:
                 sandbox = acme.certificate()
@@ -757,7 +785,7 @@ def install(args, components):
                     public_address=args.public_bind, ca=args.acme_test_ca, layout=layout,
                     test_origin=(urllib.parse.urlsplit(args.acme_test_directory).hostname
                                  if args.acme_test_directory else None), panel_managed=panel_managed,
-                    use_work_sun_web=use_work_sun_web)
+                    use_work_sun_web=use_work_sun_web, address6=getattr(args, 'address6', None))
             acme.enable_renewal(args.acme_test_ca, atomic, regular, run)
             if getattr(args, 'panel_inbounds', False) and not panel_managed:
                 native.migrate(manifest, atomic, test_origin=(urllib.parse.urlsplit(args.acme_test_directory).hostname

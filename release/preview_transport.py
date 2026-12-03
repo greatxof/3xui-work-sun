@@ -142,7 +142,7 @@ def check_nginx():
         raise RuntimeError('existing nginx stream context requires manual integration')
 
 
-def new_files(domain, certificate, address=None, test_origin=None, layout=None):
+def new_files(domain, certificate, address=None, test_origin=None, layout=None, address6=None):
     if layout:
         p0 = p3 = domain
     else:
@@ -197,5 +197,5 @@ def new_files(domain, certificate, address=None, test_origin=None, layout=None):
         clients[profile] = client
     def encode(value):
         return (json.dumps(value, indent=2) + '\n').encode()
-    return {'stream': stream_config(domain, address, layout), 'unit': SERVICE,
+    return {'stream': stream_config(domain, address, layout, address6=address6), 'unit': SERVICE,
             'xray': encode(config), 'clients': encode(clients)}

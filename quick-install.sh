@@ -893,6 +893,10 @@ run_clean_install() {
   if [[ -n "${PUBLIC_BIND}" ]]; then
     inst_args+=(--public-bind "${PUBLIC_BIND}")
   fi
+  inst_args+=(--ipv6 "${IPV6_MODE}")
+  if [[ -n "${PUBLIC_BIND_IPV6}" ]]; then
+    inst_args+=(--public-bind-ipv6 "${PUBLIC_BIND_IPV6}")
+  fi
   if (( ${#EXTRA_ARGS[@]} > 0 )); then
     inst_args+=("${EXTRA_ARGS[@]}")
   fi

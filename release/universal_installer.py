@@ -305,6 +305,14 @@ def build_preview_install_cmd(repo_root, args, passthrough, *, resolve_ip_fn=res
         public_bind = resolve_ip_fn(domain, sub_domain, allow_private=allow_private)
     if public_bind:
         cmd.extend(['--public-bind', public_bind])
+    ipv6_mode = getattr(args, 'ipv6', None)
+    public_bind_ipv6 = getattr(args, 'public_bind_ipv6', None)
+    if ipv6_mode and ipv6_mode != 'auto':
+        cmd.extend(['--ipv6', ipv6_mode])
+    if public_bind_ipv6:
+        if ipv6_mode == 'disable':
+            raise ValueError('--public-bind-ipv6 conflicts with --ipv6 disable')
+        cmd.extend(['--public-bind-ipv6', public_bind_ipv6])
     if acme_email:
         cmd.extend(['--acme-email', acme_email])
 
@@ -1155,6 +1163,10 @@ def main():
     parser.add_argument('--acme-email', help='contact email for Let\'s Encrypt SAN certificate')
     parser.add_argument('--public-bind', metavar='IPV4',
                         help='explicit public IPv4 listener (auto-detected from DNS when omitted)')
+    parser.add_argument('--public-bind-ipv6', metavar='IPV6',
+                        help='explicit public IPv6 listener (dual-stack, optional)')
+    parser.add_argument('--ipv6', choices=('auto', 'enable', 'disable'), default='auto',
+                        help='IPv6 mode (default: auto)')
     parser.add_argument('--awg-subnet', help=f'AmneziaWG subnet (default: {DEFAULT_AWG_SUBNET})')
     parser.add_argument('--panel-inbounds', action='store_true',
                         help='enable strict native panel ownership of 6 inbounds (default)')

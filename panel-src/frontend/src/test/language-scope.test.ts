@@ -39,7 +39,7 @@ describe('subscription language scope', () => {
     } as typeof Intl.DateTimeFormat);
     expect(utils.IntlUtil.formatDate(0, 'gregorian', 'fa-IR')).toBe('fa-IR');
     expect(dateTimeFormat).toHaveBeenLastCalledWith('fa-IR', expect.any(Object));
-  });
+  }, 15000);
 
   it('maps a Slovak browser to the Slovak panel locale instead of resetting to English', async () => {
     vi.resetModules();

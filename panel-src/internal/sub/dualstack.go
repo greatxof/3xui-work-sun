@@ -138,6 +138,18 @@ func (s *SubService) withDualStackEndpoints(inbound *model.Inbound, eps []map[st
 			ep6["sni"] = trimmedDest
 		}
 	}
+	// Keep the primary (domain) endpoint SNI identical to the IPv6 copy so
+	// Clash/Mihomo never sees a blank servername on the original proxy.
+	if sniV6, _ := ep6["sni"].(string); strings.TrimSpace(sniV6) != "" {
+		if sni, _ := ep["sni"].(string); strings.TrimSpace(sni) == "" {
+			ep1 := cloneStreamForExternalProxy(ep)
+			if ep1 == nil {
+				ep1 = map[string]any{}
+			}
+			ep1["sni"] = sniV6
+			ep = ep1
+		}
+	}
 	return []map[string]any{ep, ep6}
 }
 
