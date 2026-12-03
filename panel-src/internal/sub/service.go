@@ -81,10 +81,11 @@ type SubService struct {
 	// settingsCache is shared by this service's requests (ForRequest copies the pointer); only
 	// subscription bodies read through it, never panel link rendering.
 	settingsCache   *inboundSettingsCache
-	hostsByInbound  map[int][]*model.Host
-	hostGroupOrders map[string]hostEntryOrder
-	hostsFirst      bool
-	sharedGroupSni  map[string]string
+	hostsByInbound     map[int][]*model.Host
+	hostGroupOrders    map[string]hostEntryOrder
+	hostsFirst         bool
+	sharedGroupSni     map[string]string
+	dualStackStateFile string
 }
 
 // NewSubService creates a new subscription service with the given configuration.
@@ -482,9 +483,54 @@ func (s *SubService) resolveInfoNodeRemark(subId string, uniqueEmails []string, 
 	return infoNodeNone, ""
 }
 
+type orderedSubLink struct {
+	link       string
+	sortIndex  int
+	inboundID  int
+	isExternal bool
+	isInfoNode bool
+}
+
+func sortOrderedSubLinks(items []orderedSubLink) {
+	sort.SliceStable(items, func(i, j int) bool {
+		a, b := items[i], items[j]
+		if a.isInfoNode != b.isInfoNode {
+			return a.isInfoNode
+		}
+		if a.isExternal != b.isExternal {
+			return !a.isExternal
+		}
+		if a.isExternal && b.isExternal {
+			return false
+		}
+		if a.sortIndex != b.sortIndex {
+			return a.sortIndex < b.sortIndex
+		}
+		if a.inboundID != b.inboundID {
+			ra, rb := linkPriorityRank(a.link), linkPriorityRank(b.link)
+			if ra != rb {
+				return ra < rb
+			}
+		}
+		return false
+	})
+}
+
 func (s *SubService) getSubs(subId string) ([]string, []string, int64, xray.ClientTraffic, error) {
-	var result []string
-	var ordered []orderedSubEntry[func() string]
+	items, emails, lastOnline, traffic, err := s.getOrderedSubs(subId)
+	if err != nil || items == nil {
+		return nil, emails, lastOnline, traffic, err
+	}
+	result := make([]string, len(items))
+	for i, item := range items {
+		result[i] = item.link
+	}
+	return result, emails, lastOnline, traffic, nil
+}
+
+func (s *SubService) getOrderedSubs(subId string) ([]orderedSubLink, []string, int64, xray.ClientTraffic, error) {
+	var result []orderedSubLink
+	var ordered []orderedSubEntry[func() orderedSubLink]
 	var emails []string
 	var traffic xray.ClientTraffic
 	var hasEnabledClient bool
@@ -532,13 +578,19 @@ func (s *SubService) getSubs(subId string) ([]string, []string, int64, xray.Clie
 					continue
 				}
 				for _, variant := range variants {
-					render := func() string {
-						if variant.host != nil {
-							return s.linkFromHosts(inbound, client, variant.endpoint(s, inbound))
+					ib := inbound
+					cl := client
+					v := variant
+					render := func() orderedSubLink {
+						var l string
+						if v.host != nil {
+							l = s.linkFromHosts(ib, cl, v.endpoint(s, ib))
+						} else {
+							l = s.GetLink(ib, cl.Email)
 						}
-						return s.GetLink(inbound, client.Email)
+						return orderedSubLink{link: l, sortIndex: ib.SubSortIndex, inboundID: ib.Id}
 					}
-					ordered = append(ordered, orderedSubEntry[func() string]{variant.order, render})
+					ordered = append(ordered, orderedSubEntry[func() orderedSubLink]{variant.order, render})
 				}
 			} else if effectiveEps, bound := s.clientHostEndpoints(inbound, client, "raw", hostEps); bound && len(effectiveEps) == 0 {
 				seenEmails[client.Email] = struct{}{}
@@ -552,7 +604,7 @@ func (s *SubService) getSubs(subId string) ([]string, []string, int64, xray.Clie
 				link = s.GetLink(inbound, client.Email)
 			}
 			if !s.hostsFirst {
-				result = append(result, link)
+				result = append(result, orderedSubLink{link: link, sortIndex: inbound.SubSortIndex, inboundID: inbound.Id})
 			}
 			emails = append(emails, client.Email)
 			seenEmails[client.Email] = struct{}{}
@@ -570,13 +622,13 @@ func (s *SubService) getSubs(subId string) ([]string, []string, int64, xray.Clie
 		if !ext.Active {
 			seenEmails[ext.Email] = struct{}{}
 			if result == nil {
-				result = []string{}
+				result = []orderedSubLink{}
 			}
 			continue
 		}
 		for _, el := range expandEntry(ext) {
 			if link := applyRemarkToLink(el.Link, el.Name); link != "" {
-				result = append(result, link)
+				result = append(result, orderedSubLink{link: link, isExternal: true})
 				emails = append(emails, ext.Email)
 				seenEmails[ext.Email] = struct{}{}
 			}
@@ -586,7 +638,7 @@ func (s *SubService) getSubs(subId string) ([]string, []string, int64, xray.Clie
 	if DefaultSubAggregator != nil && (len(inbounds) > 0 || len(externalLinks) > 0) {
 		seenAgg := map[string]int{}
 		for _, existing := range result {
-			if name := linkDisplayName(existing); name != "" {
+			if name := linkDisplayName(existing.link); name != "" {
 				seenAgg[name]++
 			}
 		}
@@ -596,7 +648,7 @@ func (s *SubService) getSubs(subId string) ([]string, []string, int64, xray.Clie
 			if unique != "" && unique != baseName {
 				uri = applyRemarkToLink(uri, unique)
 			}
-			result = append(result, uri)
+			result = append(result, orderedSubLink{link: uri, isExternal: true})
 		}
 	}
 
@@ -611,9 +663,9 @@ func (s *SubService) getSubs(subId string) ([]string, []string, int64, xray.Clie
 	if mode, remark := s.resolveInfoNodeRemark(subId, uniqueEmails, traffic, len(result) > 0); mode != infoNodeNone {
 		dummyLink := fmt.Sprintf("socks://127.0.0.1:1080#%s", strings.ReplaceAll(url.QueryEscape(remark), "+", "%20"))
 		if mode == infoNodeExpired || mode == infoNodeDepleted {
-			return []string{dummyLink}, emails, lastOnline, traffic, nil
+			return []orderedSubLink{{link: dummyLink, isInfoNode: true}}, emails, lastOnline, traffic, nil
 		}
-		result = append([]string{dummyLink}, result...)
+		result = append([]orderedSubLink{{link: dummyLink, isInfoNode: true}}, result...)
 	}
 
 	return result, emails, lastOnline, traffic, nil
@@ -1171,7 +1223,7 @@ func amneziaWGConfigText(server *amneziawg.ServerSettings, client *model.Client,
 	if client.PreSharedKey != "" {
 		lines = append(lines, "PresharedKey = "+client.PreSharedKey)
 	}
-	lines = append(lines, "AllowedIPs = 0.0.0.0/0, ::/0", fmt.Sprintf("Endpoint = %s:%d", host, port))
+	lines = append(lines, "AllowedIPs = 0.0.0.0/0, ::/0", "Endpoint = "+joinHostPort(host, port))
 	if client.KeepAlive != nil {
 		keepAlive := client.KeepAliveText()
 		if (strings.Contains(keepAlive, "-") && client.KeepAlive.Validate(true) == nil) || client.KeepAlive.Seconds() > 0 {
@@ -1370,10 +1422,25 @@ func (s *SubService) genVlessLink(inbound *model.Inbound, email string) string {
 	}
 
 	externalProxies, _ := stream["externalProxy"].([]any)
+	epMaps := toExternalProxyMaps(externalProxies)
+	hadExternalProxy := len(epMaps) > 0
+	if !hadExternalProxy {
+		epMaps = []map[string]any{{
+			"forceTls": "same",
+			"dest":     address,
+			"port":     float64(port),
+			"remark":   "",
+		}}
+	}
+	epMaps = s.withDualStackEndpoints(inbound, epMaps)
 
-	if len(externalProxies) > 0 {
+	if hadExternalProxy || len(epMaps) > 1 {
+		expanded := make([]any, len(epMaps))
+		for i, ep := range epMaps {
+			expanded[i] = ep
+		}
 		return s.buildExternalProxyURLLinks(
-			externalProxies,
+			expanded,
 			params,
 			security,
 			func(ep map[string]any, dest string, port int) string {
@@ -1640,13 +1707,20 @@ func (s *SubService) genHysteriaLink(inbound *model.Inbound, email string) strin
 	// endpoint (e.g. a CDN hostname + port that forwards to the node).
 	// Matches the behaviour of genVlessLink / genTrojanLink / ….
 	externalProxies, _ := stream["externalProxy"].([]any)
-	if len(externalProxies) > 0 {
-		links := make([]string, 0, len(externalProxies))
-		for _, externalProxy := range externalProxies {
-			ep, ok := externalProxy.(map[string]any)
-			if !ok {
-				continue
-			}
+	epMaps := toExternalProxyMaps(externalProxies)
+	hadExternalProxy := len(epMaps) > 0
+	if !hadExternalProxy {
+		epMaps = []map[string]any{{
+			"forceTls": "same",
+			"dest":     s.resolveInboundAddress(inbound),
+			"port":     float64(inbound.Port),
+			"remark":   "",
+		}}
+	}
+	epMaps = s.withDualStackEndpoints(inbound, epMaps)
+	if hadExternalProxy || len(epMaps) > 1 {
+		links := make([]string, 0, len(epMaps))
+		for _, ep := range epMaps {
 			dest, _ := ep["dest"].(string)
 			portF, okPort := ep["port"].(float64)
 			if dest == "" || !okPort {
@@ -1654,6 +1728,11 @@ func (s *SubService) genHysteriaLink(inbound *model.Inbound, email string) strin
 			}
 			epParams := cloneStringMap(params)
 			applyExternalProxyHysteriaParams(ep, epParams)
+			if epParams["sni"] == "" {
+				if sni, ok := externalProxySNI(ep); ok {
+					epParams["sni"] = sni
+				}
+			}
 
 			link := fmt.Sprintf("%s://%s@%s", protocol, auth, joinHostPort(dest, int(portF)))
 			// VLESS/Trojan/SS get the host's description through buildEndpointLinks;
@@ -2740,7 +2819,7 @@ func buildXhttpExtra(xhttp map[string]any) map[string]any {
 		extra["sessionKey"] = v
 	}
 
-	for _, field := range []string{"uplinkChunkSize"} {
+	for _, field := range []string{"uplinkChunkSize", "muxKeepAliveSecs", "muxKeepAliveBytes"} {
 		if v, ok := nonZeroShareValue(xhttp[field]); ok {
 			extra[field] = v
 		}
@@ -2756,6 +2835,14 @@ func buildXhttpExtra(xhttp map[string]any) map[string]any {
 		if v, ok := nonEmptyShareObject(xhttp[field]); ok {
 			extra[field] = v
 		}
+	}
+
+	if v, ok := nonEmptyShareObject(xhttp["h2Flow"]); ok {
+		extra["h2Flow"] = v
+	} else if b, ok := xhttp["h2Flow"].(bool); ok && b {
+		extra["h2Flow"] = true
+	} else if v, ok := nonZeroShareValue(xhttp["h2Flow"]); ok {
+		extra["h2Flow"] = v
 	}
 
 	// Headers — emitted as the {name: value} map upstream's struct

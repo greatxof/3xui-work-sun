@@ -72,8 +72,30 @@ function migrateLegacyXhttp(v: unknown): unknown {
   }
   delete o.sessionPlacement;
   delete o.sessionKey;
+  for (const k of ['h2Flow', 'muxKeepAliveSecs', 'muxKeepAliveBytes'] as const) {
+    if (o[k] === null) delete o[k];
+  }
   return o;
 }
+
+export const XHttpH2FlowObjectSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    maxStreamReceiveWindow: z.number().int().optional(),
+    maxConnectionReceiveWindow: z.number().int().optional(),
+    maxConnectionSendWindow: z.number().int().optional(),
+    queueCuts: z.boolean().optional(),
+  })
+  .loose();
+export type XHttpH2FlowObject = z.infer<typeof XHttpH2FlowObjectSchema>;
+
+export const XHttpH2FlowSchema = z.union([
+  XHttpH2FlowObjectSchema,
+  z.boolean(),
+  z.string(),
+  z.number(),
+]);
+export type XHttpH2Flow = z.infer<typeof XHttpH2FlowSchema>;
 
 export const XHttpStreamSettingsSchema = z.preprocess(
   migrateLegacyXhttp,
@@ -118,6 +140,12 @@ export const XHttpStreamSettingsSchema = z.preprocess(
     uplinkChunkSize: z.number().int().min(0).default(0),
     noGRPCHeader: z.boolean().default(false),
     xmux: XHttpXmuxSchema.optional(),
+    // Jolymmiles h2Flow core extensions. Optional with no defaults so plain
+    // xray-core configs round-trip unchanged, while h2Flow configs are never
+    // stripped by zod's default unknown-key removal on form save.
+    h2Flow: XHttpH2FlowSchema.optional(),
+    muxKeepAliveSecs: z.union([z.string(), z.number()]).optional(),
+    muxKeepAliveBytes: z.union([z.string(), z.number()]).optional(),
     // UI-only toggle controlling whether the XMUX sub-form is expanded.
     // Never present on the wire — outbound modal strips it via the
     // form-to-wire adapter.

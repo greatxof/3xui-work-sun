@@ -18,6 +18,12 @@ DATA = Path('/var/lib/3xui-pro-fork')
 PANEL_STATE = DATA / 'preview-panel.json'
 WORK_SUN_WEB_ROOT = Path('/var/www/3xui-work-sun/active')
 LEGACY_WEB_ROOT = Path('/var/www/3xui-pro-fork/decoy')
+DEFAULT_XHTTP_PATH = '/xhttp/'
+_XHTTP_PATH_RE = re.compile(r'^/[A-Za-z0-9/_-]+/$')
+
+
+def generate_random_xhttp_path():
+    return f'/assets/stream-{secrets.token_hex(6)}/'
 
 
 def resolve_web_root(use_work_sun_web=None):
@@ -30,12 +36,13 @@ def resolve_web_root(use_work_sun_web=None):
     return LEGACY_WEB_ROOT.as_posix()
 
 
-def site_root_locations(use_work_sun_web=None):
+def site_root_locations(use_work_sun_web=None, alt_svc_h3=True):
     web_root = resolve_web_root(use_work_sun_web)
+    alt_svc = ' add_header Alt-Svc \'h3=":443"; ma=86400\' always;' if alt_svc_h3 else ''
     root_headers = (
         'add_header Cache-Control "no-cache, must-revalidate" always; '
         'add_header X-Content-Type-Options "nosniff" always; '
-        'add_header Referrer-Policy "no-referrer" always;'
+        f'add_header Referrer-Policy "no-referrer" always;{alt_svc}'
     )
     asset_headers = (
         'add_header X-Content-Type-Options "nosniff" always; '
@@ -73,7 +80,7 @@ def layout(args, regular):
             raise RuntimeError('panel setup state is not private')
         saved = json.loads(PANEL_STATE.read_text())
     path = args.panel_path or (saved['layout']['panel_path'] if saved else '/console-' + secrets.token_hex(16) + '/')
-    if not re.fullmatch(r'/[A-Za-z0-9_-]{16,80}/', path) or path.startswith(('/xhttp', '/sub', '/json', '/clash')):
+    if not re.fullmatch(r'/[A-Za-z0-9_-]{16,80}/', path) or path.startswith(('/xhttp', '/assets', '/sub', '/json', '/clash')):
         raise RuntimeError('panel path must be one private segment of 16-80 safe characters')
     result = {'subscription_domain': args.subscription_domain, 'p0_port': args.p0_port,
               'p3_port': args.p3_port, 'subscription_port': args.subscription_port, 'panel_path': path}
@@ -185,12 +192,17 @@ def panel_setup(domain, spec, fresh, atomic, regular, inspect):
     atomic(PANEL_STATE, (json.dumps(saved) + '\n').encode(), 0o600)
 
 
-def nginx(domain, port, sandbox, subscriptions, address, spec, use_work_sun_web=None):
+def nginx(domain, port, sandbox, subscriptions, address, spec, use_work_sun_web=None,
+          ipv6_enabled=False, xhttp_path=None, alt_svc_h3=True):
     sub = spec['subscription_domain']
+    eff_xhttp_path = xhttp_path or spec.get('xhttp_path') or DEFAULT_XHTTP_PATH
+    if not _XHTTP_PATH_RE.fullmatch(eff_xhttp_path):
+        raise RuntimeError(f'invalid XHTTP path: {eff_xhttp_path!r}')
     challenge = "location ^~ /.well-known/acme-challenge/ { root /var/www/3xui-pro-fork/decoy; try_files $uri =404; }"
     private_logs = 'access_log off; error_log /dev/null crit;'
-    site_root = site_root_locations(use_work_sun_web)
+    site_root = site_root_locations(use_work_sun_web, alt_svc_h3=alt_svc_h3)
     deny = 'location ~ (^|/)\\. { return 404; } location / { return 404; }'
+    listen_v6 = f' listen [::]:{port};' if ipv6_enabled else ''
     config = '# Managed by 3xui-pro-fork preview; strict two-domain mode.\n'
     for name in (domain, sub):
         # Keep the bootstrap HTTP page until a verified certificate is available.
@@ -201,23 +213,23 @@ def nginx(domain, port, sandbox, subscriptions, address, spec, use_work_sun_web=
         else:
             root = site_root if name == domain else ''
             routes = root + ' ' + deny
-        config += f'server {{ listen {port}; server_name {name}; {private_logs} if ($host != {name}) {{ return 404; }} {challenge} {routes} }}\n'
+        config += f'server {{ listen {port};{listen_v6} server_name {name}; {private_logs} if ($host != {name}) {{ return 404; }} {challenge} {routes} }}\n'
     if not sandbox:
         return config.encode()
     cert, key = sandbox
-    def tls(name):
-        return f"listen 127.0.0.1:18443 ssl; http2 on; port_in_redirect off; server_name {name}; ssl_certificate {cert}; ssl_certificate_key {key}; {private_logs} if ($ssl_server_name != {name}) {{ return 421; }} if ($host != {name}) {{ return 421; }}"
+    def tls(name, *, proxy_protocol=False):
+        pp = ' proxy_protocol' if proxy_protocol else ''
+        port_num = 19444 if proxy_protocol else 18443
+        extra_realip = ' set_real_ip_from 127.0.0.1; real_ip_header proxy_protocol;' if proxy_protocol else ''
+        return f"listen 127.0.0.1:{port_num} ssl{pp}; http2 on; port_in_redirect off; server_name {name}; ssl_certificate {cert}; ssl_certificate_key {key};{extra_realip} {private_logs} if ($ssl_server_name != {name}) {{ return 421; }} if ($host != {name}) {{ return 421; }}"
     panel = spec['panel_path']
     web_port = int(spec.get('web_port') or 2053)
-    config += f"""
-map $http_upgrade $preview_connection_upgrade {{ default upgrade; '' close; }}
-server {{ listen 127.0.0.1:18443 ssl default_server; ssl_reject_handshake on; {private_logs} }}
-server {{
-    {tls(domain)}
-    {site_root}
-    location ^~ /xhttp/ {{ access_log off; grpc_pass grpc://127.0.0.1:19441;
-        grpc_set_header Host {domain}; client_max_body_size 0; grpc_read_timeout 120s; grpc_send_timeout 120s; }}
-    location = {panel.rstrip('/')} {{ return 308 {panel}; }}
+    xhttp_location = (
+        f"location ^~ {eff_xhttp_path} {{ access_log off; grpc_pass grpc://127.0.0.1:19441;\n"
+        f"        grpc_set_header Host {domain}; client_max_body_size 0;\n"
+        "        grpc_read_timeout 600s; grpc_send_timeout 600s; grpc_socket_keepalive on; }"
+    )
+    panel_locations = f"""location = {panel.rstrip('/')} {{ return 308 {panel}; }}
     location ^~ {panel} {{
         proxy_pass http://127.0.0.1:{web_port};
         proxy_http_version 1.1;
@@ -228,7 +240,15 @@ server {{
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $preview_connection_upgrade;
         proxy_cookie_flags ~ secure httponly samesite=lax;
-    }}
+    }}"""
+    config += f"""
+map $http_upgrade $preview_connection_upgrade {{ default upgrade; '' close; }}
+server {{ listen 127.0.0.1:18443 ssl default_server; ssl_reject_handshake on; {private_logs} }}
+server {{
+    {tls(domain)}
+    {xhttp_location}
+    {site_root}
+    {panel_locations}
     {deny}
 }}
 server {{ {tls(sub)}
@@ -248,13 +268,14 @@ server {{ {tls(sub)}
     }}
 """
     config += f"{deny} }}\n"
-    # Separate TLS1.3/H2 cover endpoint: no admin or subscription routes.
+    # Live Self-Steal TLS 1.3/H2 cover endpoint: PROXY protocol v1 + HTML5 decoy + P1 XHTTP + private panel.
     config += f"""
-server {{ listen 127.0.0.1:19444 ssl; http2 on; server_name {domain};
-    ssl_certificate {cert}; ssl_certificate_key {key}; ssl_protocols TLSv1.3;
-    {private_logs}
-    if ($ssl_server_name != {domain}) {{ return 421; }}
-    location / {{ return 404; }}
+server {{
+    {tls(domain, proxy_protocol=True)} ssl_protocols TLSv1.3;
+    {xhttp_location}
+    {site_root}
+    {panel_locations}
+    {deny}
 }}
 """
     return config.encode()

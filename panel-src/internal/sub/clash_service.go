@@ -8,6 +8,7 @@ import (
 	"maps"
 	"net/netip"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -45,6 +46,41 @@ func (s *SubClashService) GetClashLegacy(subId string, host string) (string, str
 	return s.getClash(subId, host, true, "raw", "")
 }
 
+type clashProxyEntry struct {
+	sortIndex  int
+	inboundID  int
+	isExternal bool
+	isDummy    bool
+	proxy      map[string]any
+}
+
+func sortClashProxyEntriesBySubSort(entries []clashProxyEntry) {
+	sort.SliceStable(entries, func(i, j int) bool {
+		a, b := entries[i], entries[j]
+		aDummy := a.isDummy || isDummyProxy(a.proxy)
+		bDummy := b.isDummy || isDummyProxy(b.proxy)
+		if aDummy != bDummy {
+			return aDummy
+		}
+		if a.isExternal != b.isExternal {
+			return !a.isExternal
+		}
+		if a.isExternal && b.isExternal {
+			return false
+		}
+		if a.sortIndex != b.sortIndex {
+			return a.sortIndex < b.sortIndex
+		}
+		if a.inboundID != b.inboundID {
+			ra, rb := clashProxyPriorityRank(a.proxy), clashProxyPriorityRank(b.proxy)
+			if ra != rb {
+				return ra < rb
+			}
+		}
+		return false
+	})
+}
+
 func (s *SubClashService) getClash(subId string, host string, legacy bool, mode string, mirrorBaseURL string) (string, string, error) {
 	subReq := s.SubService.ForRequest(host)
 	subReq.subscriptionBody = true
@@ -60,8 +96,8 @@ func (s *SubClashService) getClash(subId string, host string, legacy bool, mode 
 		return "", "", nil
 	}
 
-	var proxies []map[string]any
-	var ordered []orderedSubEntry[func() []map[string]any]
+	var entries []clashProxyEntry
+	var ordered []orderedSubEntry[func() []clashProxyEntry]
 	var hasInactiveExternal bool
 	var hasBoundClosed bool
 	var hasEnabledClient bool
@@ -95,8 +131,18 @@ func (s *SubClashService) getClash(subId string, host string, legacy bool, mode 
 				variants, closed := subReq.clientHostVariants(inbound, client, "clash")
 				hasBoundClosed = hasBoundClosed || closed
 				for _, variant := range variants {
-					render := func() []map[string]any { return s.getProxies(subReq, variant.inbound(subReq, inbound), client, host) }
-					ordered = append(ordered, orderedSubEntry[func() []map[string]any]{variant.order, render})
+					ib := inbound
+					cl := client
+					v := variant
+					render := func() []clashProxyEntry {
+						ps := s.getProxies(subReq, v.inbound(subReq, ib), cl, host)
+						out := make([]clashProxyEntry, len(ps))
+						for i, p := range ps {
+							out[i] = clashProxyEntry{sortIndex: ib.SubSortIndex, inboundID: ib.Id, proxy: p}
+						}
+						return out
+					}
+					ordered = append(ordered, orderedSubEntry[func() []clashProxyEntry]{variant.order, render})
 				}
 				continue
 			}
@@ -111,12 +157,14 @@ func (s *SubClashService) getClash(subId string, host string, legacy bool, mode 
 				injectExternalProxy(&clone, effectiveEps)
 				effective = &clone
 			}
-			proxies = append(proxies, s.getProxies(subReq, effective, client, host)...)
+			for _, p := range s.getProxies(subReq, effective, client, host) {
+				entries = append(entries, clashProxyEntry{sortIndex: inbound.SubSortIndex, inboundID: inbound.Id, proxy: p})
+			}
 		}
 	}
 	if subReq.hostsFirst {
 		for _, render := range orderedSubValues(ordered) {
-			proxies = append(proxies, render()...)
+			entries = append(entries, render()...)
 		}
 	}
 	for _, ext := range externalLinks {
@@ -136,20 +184,29 @@ func (s *SubClashService) getClash(subId string, host string, legacy bool, mode 
 				name = ext.Email
 			}
 			if proxy := s.clashProxyFromExternal(el.Link, name); proxy != nil {
-				proxies = append(proxies, proxy)
+				entries = append(entries, clashProxyEntry{isExternal: true, proxy: proxy})
 			}
 		}
 	}
 	if !legacy && DefaultSubAggregator != nil && (len(inbounds) > 0 || len(externalLinks) > 0) {
-		proxies = append(proxies, DefaultSubAggregator.CollectActiveClashProxies(context.Background(), s)...)
+		for _, p := range DefaultSubAggregator.CollectActiveClashProxies(context.Background(), s) {
+			entries = append(entries, clashProxyEntry{isExternal: true, proxy: p})
+		}
 	}
 
-	if len(proxies) == 0 && !hasInactiveExternal && !hasBoundClosed {
+	if len(entries) == 0 && !hasInactiveExternal && !hasBoundClosed {
 		return "", "", nil
 	}
 	if legacy {
-		proxies = legacyClashProxies(proxies)
-		if len(proxies) == 0 {
+		filtered := make([]clashProxyEntry, 0, len(entries))
+		for _, entry := range entries {
+			if p := legacyClashProxy(entry.proxy); p != nil {
+				entry.proxy = p
+				filtered = append(filtered, entry)
+			}
+		}
+		entries = filtered
+		if len(entries) == 0 {
 			return "", "", errNoLegacyClashProxies
 		}
 	}
@@ -163,21 +220,22 @@ func (s *SubClashService) getClash(subId string, host string, legacy bool, mode 
 	traffic.Enable = hasEnabledClient
 	header := subReq.subscriptionUserinfo(traffic)
 
-	if mode, remark := subReq.resolveInfoNodeRemark(subId, emails, traffic, len(proxies) > 0); mode != infoNodeNone {
+	if mode, remark := subReq.resolveInfoNodeRemark(subId, emails, traffic, len(entries) > 0); mode != infoNodeNone {
 		dummyProxy := map[string]any{
 			"name":   remark,
 			"type":   "socks5",
 			"server": "127.0.0.1",
 			"port":   1080,
 		}
+		dummyEntry := clashProxyEntry{isDummy: true, proxy: dummyProxy}
 		if mode == infoNodeExpired || mode == infoNodeDepleted {
-			proxies = []map[string]any{dummyProxy}
+			entries = []clashProxyEntry{dummyEntry}
 		} else {
-			proxies = append([]map[string]any{dummyProxy}, proxies...)
+			entries = append([]clashProxyEntry{dummyEntry}, entries...)
 		}
 	}
 
-	if len(proxies) == 0 {
+	if len(entries) == 0 {
 		return "", header, nil
 	}
 
@@ -194,10 +252,14 @@ func (s *SubClashService) getClash(subId string, host string, legacy bool, mode 
 			smartMode = rosCfg.Enabled && rosCfg.ClashSmartMode
 		}
 	}
-	if smartMode {
-		proxies = sortClashProxiesByPriority(proxies)
+	if smartMode && !subReq.hostsFirst {
+		sortClashProxyEntriesBySubSort(entries)
 	}
 
+	proxies := make([]map[string]any, len(entries))
+	for i, entry := range entries {
+		proxies[i] = entry.proxy
+	}
 	ensureUniqueProxyNames(proxies)
 
 	proxyNames := make([]string, 0, len(proxies)+1)
@@ -409,23 +471,24 @@ func (s *SubClashService) getProxies(subReq *SubService, inbound *model.Inbound,
 	if defaultDest == "" {
 		defaultDest = host
 	}
-	externalProxies, ok := stream["externalProxy"].([]any)
-	hasExternalProxy := ok && len(externalProxies) > 0
+	rawExternalProxies, ok := stream["externalProxy"].([]any)
+	epMaps := toExternalProxyMaps(rawExternalProxies)
+	hasExternalProxy := ok && len(epMaps) > 0
 	if !hasExternalProxy {
-		externalProxies = []any{map[string]any{
+		epMaps = []map[string]any{{
 			"forceTls": "same",
 			"dest":     defaultDest,
 			"port":     float64(inbound.Port),
 			"remark":   "",
 		}}
 	}
+	epMaps = subReq.withDualStackEndpoints(inbound, epMaps)
 	delete(stream, "externalProxy")
 	network, _ := stream["network"].(string)
 
-	proxies := make([]map[string]any, 0, len(externalProxies))
-	for _, ep := range externalProxies {
-		extPrxy, ok := ep.(map[string]any)
-		if !ok {
+	proxies := make([]map[string]any, 0, len(epMaps))
+	for _, extPrxy := range epMaps {
+		if extPrxy == nil {
 			continue
 		}
 		// Expand the host's {{VAR}} remark template for this client (no-op for
@@ -458,6 +521,18 @@ func (s *SubClashService) getProxies(subReq *SubService, inbound *model.Inbound,
 		security, _ := workingStream["security"].(string)
 		if hasExternalProxy {
 			applyExternalProxyTLSToStream(extPrxy, workingStream, security)
+		}
+		if security == "tls" {
+			if sni, ok := externalProxySNI(extPrxy); ok {
+				tlsSettings, _ := workingStream["tlsSettings"].(map[string]any)
+				if tlsSettings == nil {
+					tlsSettings = map[string]any{}
+					workingStream["tlsSettings"] = tlsSettings
+				}
+				if curSNI, _ := tlsSettings["serverName"].(string); strings.TrimSpace(curSNI) == "" {
+					tlsSettings["serverName"] = sni
+				}
+			}
 		}
 		applyHostStreamOverrides(extPrxy, workingStream)
 
@@ -612,6 +687,11 @@ func (s *SubClashService) buildHysteriaProxy(subReq *SubService, inbound *model.
 			if certFingerprint := mihomoCertFingerprint(inner["pinnedPeerCertSha256"]); certFingerprint != "" {
 				proxy["fingerprint"] = certFingerprint
 			}
+		}
+	}
+	if _, hasSNI := proxy["sni"]; !hasSNI {
+		if sni, ok := externalProxySNI(ep); ok {
+			proxy["sni"] = sni
 		}
 	}
 	if insecure, ok := ep["allowInsecure"].(bool); ok && insecure {

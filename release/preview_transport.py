@@ -52,8 +52,13 @@ def names(domain, subscription_domain=None):
     return (domain, 'panel.' + domain, 'p0.' + domain, 'p3.' + domain)
 
 
-def stream_config(domain, address=None, layout=None):
+def stream_config(domain, address=None, layout=None, address6=None):
     if layout:
+        # Dual-stack: a dedicated [<public ipv6>]:443 listener bound to the
+        # exact address (never [::]) so it cannot clash with the IPv4 socket.
+        listen6 = ''
+        if address6:
+            listen6 = f"\n    server {{ listen [{address6}]:443; ssl_preread on; proxy_pass $preview_backend; }}"
         return f"""# Managed by 3xui-pro-fork preview; strict two-domain ingress.
 stream {{
     map $ssl_preread_server_name $preview_backend {{
@@ -61,7 +66,7 @@ stream {{
         {layout['subscription_domain']} 127.0.0.1:{HTTPS_PORT};
         default 127.0.0.1:{HTTPS_PORT};
     }}
-    server {{ listen {address}:443; ssl_preread on; proxy_pass $preview_backend; }}
+    server {{ listen {address}:443; ssl_preread on; proxy_pass $preview_backend; }}{listen6}
 }}
 """.encode()
     site, panel, p0, p3 = names(domain)

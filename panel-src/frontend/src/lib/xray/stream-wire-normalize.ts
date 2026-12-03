@@ -246,6 +246,8 @@ export function normalizeXhttpForWire(
   dropEmptyStrings(out, PLACEMENT_STRING_FIELDS);
   // Empty tuning fields mean "use xray-core's default" — never emit them.
   dropEmptyStrings(out, ['scMaxEachPostBytes', 'scMinPostsIntervalMs', 'scStreamUpServerSecs']);
+  // Empty Jolymmiles h2Flow / muxKeepAlive strings mean unset; keep false, 0, and objects.
+  dropEmptyStrings(out, ['h2Flow', 'muxKeepAliveSecs', 'muxKeepAliveBytes']);
 
   if (!hasMeaningfulHeaders(out.headers)) {
     delete out.headers;

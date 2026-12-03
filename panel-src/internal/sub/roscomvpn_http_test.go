@@ -22,7 +22,7 @@ func seedSmartSubMultiProtocolDB(t *testing.T, subId string) {
 	seedSubDB(t)
 	db := database.GetDB()
 
-	// Seed 3 inbounds in reverse order of priority to verify priority sorting.
+	// Seed 3 inbounds in reverse order of priority with equal SubSortIndex to verify tie-breaking priority sorting.
 	inbounds := []struct {
 		id     int
 		tag    string
@@ -77,7 +77,7 @@ func seedSmartSubMultiProtocolDB(t *testing.T, subId string) {
 			Protocol:       item.proto,
 			Settings:       settings,
 			StreamSettings: item.stream,
-			SubSortIndex:   item.id,
+			SubSortIndex:   1,
 		}
 		if err := db.Create(ib).Error; err != nil {
 			t.Fatalf("create inbound %s: %v", item.tag, err)
@@ -196,7 +196,17 @@ func TestSmartMihomoHappIncyAndMirrorEndpoints(t *testing.T) {
 	}
 	happLines := strings.Split(strings.TrimSpace(wHapp.Body.String()), "\n")
 	if len(happLines) != 3 || !strings.Contains(happLines[0], "h2Flow") || !strings.Contains(happLines[1], "Vision") || !strings.Contains(happLines[2], "Hysteria2") {
-		t.Fatalf("Happ nodes not sorted by priority: %v", happLines)
+		t.Fatalf("Happ nodes not sorted by equal-SubSortIndex priority tie-breaker: %v", happLines)
+	}
+	clashProxies, _ := clashDoc["proxies"].([]any)
+	if len(clashProxies) != 3 {
+		t.Fatalf("Clash proxies len = %d, want 3", len(clashProxies))
+	}
+	p0Name, _ := clashProxies[0].(map[string]any)["name"].(string)
+	p1Name, _ := clashProxies[1].(map[string]any)["name"].(string)
+	p2Name, _ := clashProxies[2].(map[string]any)["name"].(string)
+	if !strings.Contains(p0Name, "h2Flow") || !strings.Contains(p1Name, "Vision") || !strings.Contains(p2Name, "Hysteria2") {
+		t.Fatalf("Clash nodes not sorted by equal-SubSortIndex priority tie-breaker: [%q, %q, %q]", p0Name, p1Name, p2Name)
 	}
 
 	// 4. Smart Incy subscription.

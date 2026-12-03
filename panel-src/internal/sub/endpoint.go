@@ -60,18 +60,25 @@ func (s *SubService) inboundDefaultEndpoint(inbound *model.Inbound) ShareEndpoin
 // amneziawg) must fan out over: the externalProxy/Host entries, else the default.
 func (s *SubService) advertisedEndpoints(inbound *model.Inbound) []ShareEndpoint {
 	stream := unmarshalStreamSettings(inbound.StreamSettings)
+	var epMaps []map[string]any
 	if externalProxies, ok := stream["externalProxy"].([]any); ok {
-		endpoints := make([]ShareEndpoint, 0, len(externalProxies))
-		for _, raw := range externalProxies {
-			if ep, ok := raw.(map[string]any); ok {
-				endpoints = append(endpoints, externalProxyToEndpoint(ep))
-			}
-		}
-		if len(endpoints) > 0 {
-			return endpoints
-		}
+		epMaps = toExternalProxyMaps(externalProxies)
 	}
-	return []ShareEndpoint{s.inboundDefaultEndpoint(inbound)}
+	if len(epMaps) == 0 {
+		def := s.inboundDefaultEndpoint(inbound)
+		epMaps = []map[string]any{{
+			"forceTls": def.ForceTls,
+			"dest":     def.Address,
+			"port":     float64(def.Port),
+			"remark":   def.Remark,
+		}}
+	}
+	epMaps = s.withDualStackEndpoints(inbound, epMaps)
+	endpoints := make([]ShareEndpoint, 0, len(epMaps))
+	for _, ep := range epMaps {
+		endpoints = append(endpoints, externalProxyToEndpoint(ep))
+	}
+	return endpoints
 }
 
 // applyEndpointTLSParams applies an endpoint's TLS overrides onto a URL-param

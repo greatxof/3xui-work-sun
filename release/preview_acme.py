@@ -22,7 +22,7 @@ HOOK = ACME / 'renew-deploy'
 HOOK_SCRIPT = b'#!/bin/sh\nset -eu\n/usr/sbin/nginx -t\n/usr/bin/systemctl reload nginx\n'
 
 
-def validate_network(domain, address, directory, ca, subscription_domain=None):
+def validate_network(domain, address, directory, ca, subscription_domain=None, address6=None):
     ip = ipaddress.IPv4Address(address)
     if ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_link_local:
         raise RuntimeError('public mode needs a specific non-loopback unicast IPv4 address')
@@ -42,9 +42,24 @@ def validate_network(domain, address, directory, ca, subscription_domain=None):
     with socket.socket() as probe:
         probe.bind((str(ip), 0))
     for host in names(domain, subscription_domain):
-        addresses = {item[4][0] for item in socket.getaddrinfo(host, 80, type=socket.SOCK_STREAM)}
+        addresses = {item[4][0] for item in socket.getaddrinfo(host, 80, socket.AF_INET, socket.SOCK_STREAM)}
         if addresses != {str(ip)}:
             raise RuntimeError(f'DNS for {host} must resolve solely to {ip}')
+    if address6:
+        ip6 = ipaddress.IPv6Address(str(address6).strip().split('%', 1)[0])
+        if ip6.is_loopback or ip6.is_unspecified or ip6.is_multicast or ip6.is_link_local:
+            raise RuntimeError('public mode needs a specific non-loopback unicast IPv6 address')
+        if not directory and (ca is not None or not ip6.is_global):
+            raise RuntimeError('public ACME requires a globally routable IPv6 address')
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as probe6:
+            probe6.bind((str(ip6), 0))
+        for host in names(domain, subscription_domain):
+            addresses6 = {
+                str(ipaddress.IPv6Address(item[4][0].split('%', 1)[0]))
+                for item in socket.getaddrinfo(host, 80, socket.AF_INET6, socket.SOCK_STREAM)
+            }
+            if addresses6 != {str(ip6)}:
+                raise RuntimeError(f'DNS AAAA for {host} must resolve solely to {ip6}')
 
 
 def dirs():
@@ -131,7 +146,7 @@ def enable_renewal(ca, atomic, regular, run):
     run('systemctl', 'enable', '--now', TIMER.name)
     run('systemctl', 'is-active', '--quiet', TIMER.name)
 
-def verify_http01(domain, address, webroot, subscription_domain=None):
+def verify_http01(domain, address, webroot, subscription_domain=None, address6=None):
     challenge = webroot / '.well-known/acme-challenge'
     for directory in (challenge.parent, challenge):
         try:
@@ -150,13 +165,17 @@ def verify_http01(domain, address, webroot, subscription_domain=None):
             os.fchmod(file.fileno(), 0o644)
             file.write(b'3xui-preview-http01')
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        endpoints = [address]
+        if address6:
+            endpoints.append(f'[{ipaddress.IPv6Address(str(address6).strip().split("%", 1)[0])}]')
         for host in names(domain, subscription_domain):
-            request = urllib.request.Request(
-                f'http://{address}/.well-known/acme-challenge/{Path(name).name}',
-                headers={'Host': host})
-            with opener.open(request, timeout=10) as result:
-                if result.status != 200 or result.read(100) != b'3xui-preview-http01':
-                    raise RuntimeError(f'HTTP-01 probe failed for {host}')
+            for endpoint in endpoints:
+                request = urllib.request.Request(
+                    f'http://{endpoint}/.well-known/acme-challenge/{Path(name).name}',
+                    headers={'Host': host})
+                with opener.open(request, timeout=10) as result:
+                    if result.status != 200 or result.read(100) != b'3xui-preview-http01':
+                        raise RuntimeError(f'HTTP-01 probe failed for {host}')
     finally:
         Path(name).unlink()
 

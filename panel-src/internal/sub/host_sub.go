@@ -448,7 +448,13 @@ func (s *SubService) endpointRemark(inbound *model.Inbound, email string, ep map
 	if ep != nil {
 		extra, _ = ep["remark"].(string)
 	}
-	return s.genRemark(inbound, email, extra, transport)
+	remark := s.genRemark(inbound, email, extra, transport)
+	if ep != nil {
+		if suffix, _ := ep["dualStackRemarkSuffix"].(string); suffix != "" {
+			remark += suffix
+		}
+	}
+	return remark
 }
 
 // applyEndpointHostPath overrides the transport host header / path for a host

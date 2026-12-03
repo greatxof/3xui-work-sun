@@ -587,4 +587,124 @@ describe('InboundFormModal', () => {
     renderCloneLikeEdit(cloneLikeVlessInbound('example.com:443'));
     expect(document.getElementById('inbound-enable')).toBeNull();
   });
+
+  it('preserves h2Flow object, muxKeepAlive*, and xmux when editing FinalMask and tabs on save', async () => {
+    const post = vi.mocked(HttpUtil.post);
+    post.mockClear();
+    messageError.mockClear();
+    const h2Flow = {
+      enabled: true,
+      maxStreamReceiveWindow: 6291456,
+      maxConnectionReceiveWindow: 16777216,
+      maxConnectionSendWindow: 4194304,
+      queueCuts: true,
+    };
+    const xmux = {
+      maxConcurrency: '16-32',
+      hMaxRequestTimes: '600-900',
+      hMaxReusableSecs: '1800-3000',
+      hKeepAlivePeriod: 0,
+    };
+    const h2FlowInbound = new DBInbound({
+      id: 46,
+      port: 8443,
+      listen: '127.0.0.1',
+      protocol: 'vless',
+      remark: 'h2flow-initial',
+      enable: true,
+      disableFlow: true,
+      subSortIndex: 2,
+      settings: {
+        clients: [],
+        decryption: 'mlkem768x25519plus.native.0rtt.test-dec',
+        encryption: 'mlkem768x25519plus.native.0rtt.test-enc',
+        fallbacks: [],
+      },
+      streamSettings: {
+        network: 'xhttp',
+        security: 'reality',
+        xhttpSettings: {
+          path: '/assets/stream-0123456789ab/',
+          host: 'vpn.example.com',
+          mode: 'stream-up',
+          xPaddingBytes: '100-1000',
+          scStreamUpServerSecs: '20-80',
+          xmux,
+          h2Flow,
+          muxKeepAliveSecs: '25-45',
+          muxKeepAliveBytes: '64-256',
+        },
+        realitySettings: {
+          target: '127.0.0.1:19444',
+          serverNames: ['vpn.example.com'],
+          privateKey: 'test-private-key',
+          shortIds: ['0123456789ab'],
+          settings: {
+            publicKey: 'test-public-key',
+            fingerprint: 'chrome',
+            spiderX: '/',
+          },
+        },
+      },
+      sniffing: { enabled: false },
+      nodeId: null,
+      shareAddrStrategy: 'listen',
+      shareAddr: '',
+    });
+
+    renderCloneLikeEdit(h2FlowInbound);
+    await screen.findByDisplayValue('h2flow-initial');
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Stream' }));
+    const tcpMasksItem = Array.from(document.querySelectorAll('.ant-form-item')).find(
+      (el) => el.querySelector('.ant-form-item-label label')?.textContent?.trim() === 'TCP Masks',
+    );
+    expect(tcpMasksItem).toBeTruthy();
+    const addTcpMaskBtn = tcpMasksItem!.querySelector('button[aria-label="Add"]') as HTMLElement;
+    expect(addTcpMaskBtn).toBeTruthy();
+    fireEvent.click(addTcpMaskBtn);
+
+    await screen.findByDisplayValue('100-200');
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Security' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Advanced' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Basics' }));
+
+    const remarkInput = await screen.findByDisplayValue('h2flow-initial');
+    fireEvent.change(remarkInput, { target: { value: 'h2flow-edited' } });
+    fireEvent.click(primaryButton());
+
+    const isUpdate = ([url]: unknown[]) => url === '/panel/api/inbounds/update/46';
+    await waitFor(() => expect(post.mock.calls.some(isUpdate)).toBe(true));
+    expect(messageError).not.toHaveBeenCalled();
+
+    const payload = post.mock.calls.find(isUpdate)![1] as {
+      remark: string;
+      disableFlow: boolean;
+      streamSettings: string;
+    };
+    expect(payload.remark).toBe('h2flow-edited');
+    expect(payload.disableFlow).toBe(true);
+
+    const stream = JSON.parse(payload.streamSettings) as {
+      xhttpSettings: Record<string, unknown>;
+      finalmask?: { tcp?: unknown[] };
+    };
+    expect(stream.xhttpSettings.h2Flow).toEqual(h2Flow);
+    expect(stream.xhttpSettings.muxKeepAliveSecs).toBe('25-45');
+    expect(stream.xhttpSettings.muxKeepAliveBytes).toBe('64-256');
+    expect(stream.xhttpSettings.xmux).toMatchObject(xmux);
+    expect(stream.finalmask?.tcp).toEqual([
+      {
+        type: 'fragment',
+        settings: { packets: '1-3', lengths: ['100-200'], delays: [], maxSplit: '' },
+      },
+    ]);
+  });
 });

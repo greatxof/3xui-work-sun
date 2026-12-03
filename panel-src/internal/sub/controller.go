@@ -518,16 +518,16 @@ func (a *SUBController) subs(c *gin.Context) {
 	scheme, host, hostWithPort, _ := a.subService.ResolveRequest(c)
 	subReq := a.subService.ForRequest(host)
 	subReq.subscriptionBody = true
-	subs, _, _, traffic, err := subReq.getSubs(subId)
-	if err != nil || subs == nil {
+	items, _, _, traffic, err := subReq.getOrderedSubs(subId)
+	if err != nil || items == nil {
 		writeSubError(c, err)
 	} else {
-		if isHapp || isIncy {
-			subs = sortSubLinksByPriority(subs)
+		if (isHapp || isIncy) && !subReq.hostsFirst {
+			sortOrderedSubLinks(items)
 		}
 		var result strings.Builder
-		for _, sub := range subs {
-			result.WriteString(sub)
+		for _, item := range items {
+			result.WriteString(item.link)
 			result.WriteString("\n")
 		}
 

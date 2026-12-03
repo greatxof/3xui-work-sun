@@ -52,6 +52,13 @@ EXTERNAL_TARGET=""
 EXTERNAL_SNI=""
 OUT_FILE="${DEFAULT_BUNDLE_OUT}"
 OPENVPN_OUT_FILE="${DEFAULT_OVPN_OUT}"
+PUBLIC_BIND_IPV6=""
+IPV6_MODE="auto"
+FINALMASK_PRESET="none"
+UDPHOP_RANGE=""
+UDP_443_HY2=1
+EXPOSE_LEGACY_PORTS=0
+ROLE="server"
 EXTRA_ARGS=()
 WORKDIR=""
 
@@ -89,6 +96,13 @@ Clean-install & domain flags (passed to install.sh):
   --acme-email <email>             ACME email for Let's Encrypt SAN certificate
   --web-placeholder <id>           Decoy web placeholder ID (default: xonix)
   --public-bind <ipv4>             Explicit public IPv4 listener (optional)
+  --public-bind-ipv6 <ipv6>        Explicit public IPv6 listener (optional; auto-detected otherwise)
+  --ipv6 <auto|enable|disable>     IPv6 mode (default: auto = Dual-Stack when host IPv6 and AAAA match, else IPv4-only)
+  --finalmask-preset <none|tlshello-6-98|tlshello-0-len>
+  --udphop-range <start-end>       Hysteria2 UDP port-hopping range
+  --udp-443-hysteria2 | --no-udp-443-hysteria2
+  --expose-legacy-ports | --hide-legacy-ports
+  --role <server|ru-relay>         Node role (default: server)
 
 REALITY / bundle overrides:
   --self-steal-dest <dest>         Override Self-Steal target (loopback host:port or Unix socket)
@@ -281,6 +295,45 @@ parse_args() {
       --public-bind)
         (( $# >= 2 )) || die "--public-bind requires an IPv4 address"
         PUBLIC_BIND="$2"
+        shift 2
+        ;;
+      --public-bind-ipv6)
+        (( $# >= 2 )) || die "--public-bind-ipv6 requires an IPv6 address"
+        PUBLIC_BIND_IPV6="$2"
+        shift 2
+        ;;
+      --ipv6)
+        (( $# >= 2 )) || die "--ipv6 requires auto, enable, or disable"
+        case "$2" in
+          auto|enable|disable) IPV6_MODE="$2" ;;
+          *) die "Invalid --ipv6 value '$2' (expected auto, enable, or disable)" ;;
+        esac
+        shift 2
+        ;;
+      --finalmask-preset)
+        (( $# >= 2 )) || die "--finalmask-preset requires an argument"
+        case "$2" in
+          none|tlshello-6-98|tlshello-0-len) FINALMASK_PRESET="$2" ;;
+          *) die "Invalid --finalmask-preset '$2' (expected none, tlshello-6-98, or tlshello-0-len)" ;;
+        esac
+        shift 2
+        ;;
+      --udphop-range)
+        (( $# >= 2 )) || die "--udphop-range requires <start-end>"
+        [[ "$2" =~ ^[0-9]{1,5}-[0-9]{1,5}$ ]] || die "Invalid --udphop-range '$2' (expected start-end)"
+        UDPHOP_RANGE="$2"
+        shift 2
+        ;;
+      --udp-443-hysteria2) UDP_443_HY2=1; shift ;;
+      --no-udp-443-hysteria2) UDP_443_HY2=0; shift ;;
+      --expose-legacy-ports) EXPOSE_LEGACY_PORTS=1; shift ;;
+      --hide-legacy-ports) EXPOSE_LEGACY_PORTS=0; shift ;;
+      --role)
+        (( $# >= 2 )) || die "--role requires server or ru-relay"
+        case "$2" in
+          server|ru-relay) ROLE="$2" ;;
+          *) die "Invalid --role value '$2' (expected server or ru-relay)" ;;
+        esac
         shift 2
         ;;
       --self-steal-dest)

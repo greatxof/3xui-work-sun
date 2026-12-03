@@ -626,7 +626,7 @@ func (s *SubJsonService) buildBalancerConfig(balancer *model.SubBalancer, entrie
 
 func (s *SubJsonService) getConfig(subReq *SubService, inbound *model.Inbound, client model.Client, host string) []json_util.RawMessage {
 	var newJsonArray []json_util.RawMessage
-	stream := s.streamData(inbound.StreamSettings, subKey(client))
+	stream := s.streamDataForProtocol(inbound.StreamSettings, subKey(client), inbound.Protocol)
 
 	// When externalProxy is empty the JSON config falls back to a
 	// synthetic one whose `dest` is the host the client connects to.
@@ -648,11 +648,12 @@ func (s *SubJsonService) getConfig(subReq *SubService, inbound *model.Inbound, c
 		}
 	}
 
-	externalProxies, ok := stream["externalProxy"].([]any)
-	hasExternalProxy := ok && len(externalProxies) > 0
+	rawExternalProxies, ok := stream["externalProxy"].([]any)
+	epMaps := toExternalProxyMaps(rawExternalProxies)
+	hasExternalProxy := ok && len(epMaps) > 0
 	if !hasExternalProxy {
-		externalProxies = []any{
-			map[string]any{
+		epMaps = []map[string]any{
+			{
 				"forceTls": "same",
 				"dest":     defaultDest,
 				"port":     float64(inbound.Port),
@@ -660,21 +661,23 @@ func (s *SubJsonService) getConfig(subReq *SubService, inbound *model.Inbound, c
 			},
 		}
 	}
+	epMaps = subReq.withDualStackEndpoints(inbound, epMaps)
 
 	delete(stream, "externalProxy")
 	network, _ := stream["network"].(string)
 
-	for _, ep := range externalProxies {
-		extPrxy, ok := ep.(map[string]any)
-		if !ok {
+	for _, extPrxy := range epMaps {
+		if extPrxy == nil {
 			continue
 		}
+		workingInbound := *inbound
 		// Expand the host's {{VAR}} remark template for this client (no-op for
 		// the synthetic/legacy entry) before it's used as the config remark.
-		subReq.renderHostRemark(inbound, client, extPrxy, network)
-		inbound.Listen, _ = extPrxy["dest"].(string)
+		subReq.renderHostRemark(&workingInbound, client, extPrxy, network)
+		dest, _ := extPrxy["dest"].(string)
+		workingInbound.Listen = strings.Trim(dest, "[]")
 		if port, ok := extPrxy["port"].(float64); ok {
-			inbound.Port = int(port)
+			workingInbound.Port = int(port)
 		}
 		newStream := cloneStreamForExternalProxy(stream)
 		forceTls, _ := extPrxy["forceTls"].(string)
@@ -695,6 +698,18 @@ func (s *SubJsonService) getConfig(subReq *SubService, inbound *model.Inbound, c
 			applyExternalProxyTLSToStream(extPrxy, newStream, security)
 			liftHostTLSVerification(newStream)
 		}
+		if security == "tls" || workingInbound.Protocol == model.Hysteria {
+			if sni, ok := externalProxySNI(extPrxy); ok {
+				tlsSettings, _ := newStream["tlsSettings"].(map[string]any)
+				if tlsSettings == nil {
+					tlsSettings = map[string]any{}
+					newStream["tlsSettings"] = tlsSettings
+				}
+				if curSNI, _ := tlsSettings["serverName"].(string); strings.TrimSpace(curSNI) == "" {
+					tlsSettings["serverName"] = sni
+				}
+			}
+		}
 		applyHostStreamOverrides(extPrxy, newStream)
 		if tlsSettings, ok := newStream["tlsSettings"].(map[string]any); ok && security == "tls" {
 			cs, _ := tlsSettings["cipherSuites"].(string)
@@ -714,9 +729,9 @@ func (s *SubJsonService) getConfig(subReq *SubService, inbound *model.Inbound, c
 
 		var newOutbounds []json_util.RawMessage
 
-		switch inbound.Protocol {
+		switch workingInbound.Protocol {
 		case "vmess":
-			newOutbounds = append(newOutbounds, s.genVnext(inbound, streamSettings, client, jsonMux(mux, hostMux)))
+			newOutbounds = append(newOutbounds, s.genVnext(&workingInbound, streamSettings, client, jsonMux(mux, hostMux)))
 		case "vless":
 			vc := client
 			vc.ID = applyVlessRoute(client.ID, hostVlessRoute(extPrxy))
@@ -724,18 +739,18 @@ func (s *SubJsonService) getConfig(subReq *SubService, inbound *model.Inbound, c
 			// over from a transport Vision supported produces an outbound
 			// xray refuses to start.
 			newNetwork, _ := newStream["network"].(string)
-			if vc.Flow != "" && !vlessFlowAllowed(newNetwork, security, subReq.linkSettings(inbound)) {
+			if vc.Flow != "" && !vlessFlowAllowed(newNetwork, security, subReq.linkSettings(&workingInbound)) {
 				vc.Flow = ""
 			}
-			newOutbounds = append(newOutbounds, s.genVless(subReq, inbound, streamSettings, vc, jsonMux(mux, hostMux)))
+			newOutbounds = append(newOutbounds, s.genVless(subReq, &workingInbound, streamSettings, vc, jsonMux(mux, hostMux)))
 		case "trojan", "shadowsocks":
-			newOutbounds = append(newOutbounds, s.genServer(subReq, inbound, streamSettings, client, jsonMux(mux, hostMux)))
+			newOutbounds = append(newOutbounds, s.genServer(subReq, &workingInbound, streamSettings, client, jsonMux(mux, hostMux)))
 		case "hysteria":
-			newOutbounds = append(newOutbounds, s.genHy(inbound, newStream, client, jsonMux(mux, hostMux)))
+			newOutbounds = append(newOutbounds, s.genHy(&workingInbound, newStream, client, jsonMux(mux, hostMux)))
 		case "masque":
-			newOutbounds = append(newOutbounds, s.genMasque(inbound, newStream, client))
+			newOutbounds = append(newOutbounds, s.genMasque(&workingInbound, newStream, client))
 		case "wireguard":
-			wgOutbound := s.genWireguard(inbound, client)
+			wgOutbound := s.genWireguard(&workingInbound, client)
 			if wgOutbound == nil {
 				continue
 			}
@@ -750,7 +765,7 @@ func (s *SubJsonService) getConfig(subReq *SubService, inbound *model.Inbound, c
 
 		transport, _ := newStream["network"].(string)
 		newConfigJson["outbounds"] = newOutbounds
-		newConfigJson["remarks"] = subReq.endpointRemark(inbound, client.Email, extPrxy, transport)
+		newConfigJson["remarks"] = subReq.endpointRemark(&workingInbound, client.Email, extPrxy, transport)
 
 		newConfig, _ := json.MarshalIndent(newConfigJson, "", "  ")
 		newJsonArray = append(newJsonArray, newConfig)
@@ -760,6 +775,10 @@ func (s *SubJsonService) getConfig(subReq *SubService, inbound *model.Inbound, c
 }
 
 func (s *SubJsonService) streamData(stream string, clientKey string) map[string]any {
+	return s.streamDataForProtocol(stream, clientKey, "")
+}
+
+func (s *SubJsonService) streamDataForProtocol(stream string, clientKey string, protocol model.Protocol) map[string]any {
 	var streamSettings map[string]any
 	if err := json.Unmarshal([]byte(stream), &streamSettings); err != nil || streamSettings == nil {
 		streamSettings = map[string]any{}
@@ -785,7 +804,7 @@ func (s *SubJsonService) streamData(stream string, clientKey string) map[string]
 	// The inbound's own hop range becomes a mask first, so the global default yields to it.
 	maskcompat.UpgradeLegacyUDPHop(streamSettings["finalmask"])
 	if s.finalMask != "" {
-		s.applyGlobalFinalMask(streamSettings)
+		s.applyGlobalFinalMask(streamSettings, protocol)
 	}
 
 	// remove proxy protocol
@@ -818,9 +837,42 @@ func (s *SubJsonService) streamData(stream string, clientKey string) map[string]
 	return streamSettings
 }
 
-func (s *SubJsonService) applyGlobalFinalMask(streamSettings map[string]any) {
+func shouldApplyTCPFinalMask(streamSettings map[string]any, protocol model.Protocol) bool {
+	proto := strings.ToLower(strings.TrimSpace(string(protocol)))
+	switch model.Protocol(proto) {
+	case "", model.VMESS, model.VLESS, model.Trojan, model.Shadowsocks:
+	default:
+		return false
+	}
+	network, _ := streamSettings["network"].(string)
+	switch strings.ToLower(strings.TrimSpace(network)) {
+	case "tcp", "raw", "ws", "grpc", "httpupgrade", "xhttp":
+		return true
+	case "":
+		if _, hasHy := streamSettings["hysteriaSettings"]; hasHy {
+			return false
+		}
+		if _, hasMasque := streamSettings["masqueSettings"]; hasMasque {
+			return false
+		}
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *SubJsonService) applyGlobalFinalMask(streamSettings map[string]any, protocol model.Protocol) {
 	var fm map[string]any
 	if err := json.Unmarshal([]byte(s.finalMask), &fm); err != nil || len(fm) == 0 {
+		return
+	}
+	if !shouldApplyTCPFinalMask(streamSettings, protocol) {
+		if _, hasTCP := fm["tcp"]; hasTCP {
+			fm = maps.Clone(fm)
+			delete(fm, "tcp")
+		}
+	}
+	if len(fm) == 0 {
 		return
 	}
 	// The global hop range is a default: an inbound that advertises its own keeps it.
@@ -1072,6 +1124,17 @@ func (s *SubJsonService) genHy(inbound *model.Inbound, newStream map[string]any,
 
 	if finalmask, ok := hyStream["finalmask"].(map[string]any); ok {
 		newStream["finalmask"] = mergeFinalMask(newStream["finalmask"], finalmask)
+	}
+	if fm, ok := newStream["finalmask"].(map[string]any); ok {
+		if _, hasTCP := fm["tcp"]; hasTCP {
+			cleaned := maps.Clone(fm)
+			delete(cleaned, "tcp")
+			if len(cleaned) == 0 {
+				delete(newStream, "finalmask")
+			} else {
+				newStream["finalmask"] = cleaned
+			}
+		}
 	}
 	maskcompat.UpgradeLegacyUDPHop(newStream["finalmask"])
 	maskcompat.NormalizeUDPHop(newStream["finalmask"])
