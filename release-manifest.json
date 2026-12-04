@@ -130,13 +130,13 @@
       "users"
     ]
   },
-  "generatedAtUtc": "2026-12-04T08:30:17Z",
+  "generatedAtUtc": "2026-12-04T08:33:03Z",
   "git": {
     "branch": "1.5.0",
-    "buildCommit": "c4b056c240643a4cc4a77f01f341bd82c34c25cf",
+    "buildCommit": "d76d6481aa889262e6fc383cb861d539617577c2",
     "releaseTag": "v1.5.0-rc.1",
     "repository": "https://github.com/greatxof/3xui-work-sun",
-    "sourceCommit": "c4b056c240643a4cc4a77f01f341bd82c34c25cf"
+    "sourceCommit": "d76d6481aa889262e6fc383cb861d539617577c2"
   },
   "project": "3xui-work-sun",
   "releaseFiles": {
@@ -196,7 +196,7 @@
     "scripts/generate_release_notes.py": "e035c47efc1433f39cc63feb44d151fae0f977df528c21055406c5a0535c805d",
     "scripts/mtu_pqtls_matrix.py": "fbcca9cc4df83dc7db2893c7c2cf70f3c0d50491e8e8335fbd516ef79cdc2122",
     "scripts/secret_scan.py": "004c19a5dd706993a1456eed2cd2fd267caea4fbc6751d48ddcff4e42812e94c",
-    "scripts/verify_release_consistency.py": "f0bbb7c17b6a1987a8d82cf15cffe43ab5c97c55decf1790b2a9630f966fb1d7",
+    "scripts/verify_release_consistency.py": "eaf035284fd5acce5a7894a2713d3ce900d354c350a622c6fde927a3ddea3bcc",
     "uninstall.sh": "c6898504d56a105aef25834b9181d7c5a23836239d4784cdc81a5c182d30fb75",
     "upgrade.sh": "7d93e66b6345b079c51dd94fca9d933e4f1a0ca629be898c14213be8df84442b"
   },

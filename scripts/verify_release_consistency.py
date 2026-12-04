@@ -270,6 +270,10 @@ def verify_installed(
         fpath = prefix / rel
         if fpath.is_symlink() or not fpath.is_file():
             raise ConsistencyError(f'installed component missing: {fpath}')
+        if rel in ownership.DYNAMIC_GEODATA_FILES:
+            if fpath.stat().st_size == 0:
+                raise ConsistencyError(f'installed geodata file is empty: {fpath}')
+            continue
         if contract.sha256_file(fpath) != expected_sha:
             raise ConsistencyError(f'installed component SHA256 mismatch: {fpath}')
 
