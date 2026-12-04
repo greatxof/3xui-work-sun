@@ -14,29 +14,22 @@
 
 ---
 
-## ⚡ Установка в одну команду
+## ⚡ Установка в одну команду (`v1.5.0`)
 
 При чистом запуске `quick-install.sh` автоматически разворачивает панель, `Nginx` + ACME SAN TLS, веб-заглушку, ядро `Jolymmiles/Xray-core`, **все 8 стартовых инбаундов** (включая `OpenVPN (Error-Free)` с ECDSA P-256 PKI, systemd-сервисом `x-ui-openvpn@<id>.service` и `.ovpn`-профилем) и проверяет Ed25519-подпись + SHA-256 всех бинарников:
 
 ```bash
-# Базовая форма (выведет подсказку параметров, если --domain / --sub-domain не заданы):
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash
+# 1) Чистая установка без IPv6 (IPv4-only, требуется DNS A-запись для example.com и sub.example.com):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --domain example.com --sub-domain sub.example.com --acme-email admin@example.com --ipv6 disable --web-placeholder xonix
 
-# Полная установка с нуля (ветка 1.5.0 Pre-release, Dual-Stack IPv4+IPv6, единый контур :443 + UDP :443 Hysteria2):
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/1.5.0/quick-install.sh | sudo bash -s -- \
-  --branch 1.5.0 \
-  --version v1.5.0-rc.1 \
-  --domain vpn.example.com \
-  --sub-domain sub.example.com \
-  --acme-email admin@example.com \
-  --web-placeholder xonix
+# 2) Чистая установка с IPv6 (Dual-Stack IPv4+IPv6; требуются DNS-записи A и AAAA для example.com и sub.example.com):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --domain example.com --sub-domain sub.example.com --acme-email admin@example.com --ipv6 enable --web-placeholder xonix
 
-# Лёгкий транзитный узел (--role ru-relay, прозрачный TCP/UDP :443 relay без панели и БД):
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/1.5.0/quick-install.sh | sudo bash -s -- \
-  --branch 1.5.0 \
-  --role ru-relay \
-  --domain ru1.example.com \
-  --upstream vpn.example.com:443
+# 3) Обновление с предыдущей версии (v1.4.3 -> v1.5.0, создаёт бэкап, сохраняет БД, PKI и всех клиентов):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade
+
+# 4) Установка в роли транзитного узла (--role ru-relay, прозрачный TCP/UDP :443 relay без панели и БД):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --role ru-relay --domain relay.example.com --upstream example.com:443
 ```
 
 ### Варианты установки, обновления и отката
@@ -44,14 +37,11 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/1.5.0/quick-
 ```bash
 # Установка конкретной подписанной версии (--version или переменная XUI_VERSION):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
-  --version v1.4.3 --domain vpn.example.com --sub-domain sub.example.com --acme-email admin@example.com
+  --version v1.5.0 --domain example.com --sub-domain sub.example.com --acme-email admin@example.com
 
 # Установка без OpenVPN (7 инбаундов) или без стартовых h2Flow/OpenVPN (6 базовых инбаундов):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
-  --domain vpn.example.com --sub-domain sub.example.com --no-openvpn
-
-# Идемпотентное обновление поверх установленного сервера (создаёт бэкап, сохраняет БД, PKI и всех клиентов):
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade
+  --domain example.com --sub-domain sub.example.com --no-openvpn
 
 # Просмотр бэкапов и откат в один клик (без повторного скачивания при наличии локального CLI):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --list-backups
@@ -59,7 +49,7 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
 
 # Безопасный dry-run перед боевым запуском (без root и без мутаций):
 curl -fsSLO https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh
-bash quick-install.sh --domain vpn.example.com --sub-domain sub.example.com --dry-run
+bash quick-install.sh --domain example.com --sub-domain sub.example.com --dry-run
 ```
 
 > [!NOTE]
@@ -107,9 +97,10 @@ bash quick-install.sh --domain vpn.example.com --sub-domain sub.example.com --dr
 
 ---
 
-## ✨ Что внутри (`v1.4.3`)
+## ✨ Что внутри (`v1.5.0`)
 
-- **🧱 Pure-Go SQLite (`CGO_ENABLED=0`) для `linux/amd64` и `linux/arm64`:** панель `panel/x-ui` полностью переведена на чистый Go-драйвер `modernc.org/sqlite` без `mattn/go-sqlite3` и `glibc` (`statically linked` ELF64), с параметризованными `VACUUM INTO ?` онлайн-бэкапами, точным версионированием `-ldflags` (`x-ui -v`, API и HTML-шапка) и отсутствием спонсорских/апстрим URL.
+- **🌐 Dual-Stack IPv4+IPv6, единый внешний контур `:443`, Self-Steal & Alt-Svc и UDP `:443` Hysteria2:** сквозная поддержка IPv6 (`--ipv6 auto|enable|disable`), скрытие не-443 портов REALITY за `:443`, живой Self-Steal decoy с заголовком `Alt-Svc: h3=":443"; ma=86400`, атомарный `nftables` редирект `UDP 443 -> 24443` для Hysteria2, anti-16KB XHTTP hardening, приоритетный `SubSortIndex` (`1..8`), CLI `security finalmask` и роль транзитного узла `--role ru-relay`.
+- **🧱 Pure-Go SQLite (`CGO_ENABLED=0`) для `linux/amd64` и `linux/arm64`:** панель `panel/x-ui` полностью переведена на чистый Go-драйвер `modernc.org/sqlite` без `mattn/go-sqlite3` и `glibc` (`statically linked` ELF64), с параметризованными `VACUUM INTO ?` онлайн-бэкапами, точным версионированием `-ldflags` (`x-ui -v`, API и HTML-шапка) и подтверждённым качеством кода (SonarQube Reliability A / Security A / Maintainability A).
 - **🧩 8 стартовых протоколов «из коробки»:** `VLESS REALITY XHTTP`, `VLESS TLS XHTTP`, `VLESS REALITY Vision`, `WireGuard`, `AmneziaWG 3.1` (zero-downtime hot reconcile), `Hysteria2`, `VLESS XHTTP h2Flow` и `OpenVPN (Error-Free)` (`x-ui-openvpn@.service` + ECDSA P-256 PKI).
 - **🧭 Чистые Full-экспорты `OpenVPN (.ovpn)` и `MikroTik RouterOS 7 (.rsc)`:** единые Full-профили без `split`-режима и лишних переключателей (в карточках клиентов и `3xui-work-sun router export`).
 - **🔄 6-часовой автосинк `roscomvpn-routing` и динамические подписки (`Happ` / `Incy` / `Mihomo`):** выделенный фоновый планировщик с атомарным сохранением кеша (36 файлов) при сбоях GitHub, телеметрией `lastSyncedAt` в UI, `Profile-Update-Interval: 12`, `interval: 43200` для `rule-providers` и динамической пересборкой `happ://routing/onadd/...` на текущий рандомизированный `subPath`.

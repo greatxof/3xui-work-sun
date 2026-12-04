@@ -10,27 +10,20 @@ Standalone, production-hardened Debian 13 (`systemd`) stack combining a Pure-Go 
 
 Repository: `https://github.com/greatxof/3xui-work-sun` (public standalone repository, no `GH_TOKEN` or SSH keys required).
 
-## ⚡ One-Command Install & Upgrade
+## ⚡ One-Command Install & Upgrade (`v1.5.0`)
 
 ```bash
-# Full clean install on 1.5.0 Pre-release (Dual-Stack IPv4+IPv6, unified :443 contour + UDP :443 Hysteria2):
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/1.5.0/quick-install.sh | sudo bash -s -- \
-  --branch 1.5.0 \
-  --version v1.5.0-rc.1 \
-  --domain vpn.example.com \
-  --sub-domain sub.example.com \
-  --acme-email admin@example.com
+# 1) Clean install without IPv6 (IPv4-only; requires DNS A records for example.com and sub.example.com):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --domain example.com --sub-domain sub.example.com --acme-email admin@example.com --ipv6 disable --web-placeholder xonix
 
-# Lightweight transit relay (--role ru-relay, transparent TCP/UDP :443 relay without panel DB):
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/1.5.0/quick-install.sh | sudo bash -s -- \
-  --branch 1.5.0 \
-  --role ru-relay \
-  --domain ru1.example.com \
-  --upstream vpn.example.com:443
+# 2) Clean install with IPv6 (Dual-Stack IPv4+IPv6; requires DNS A and AAAA records for example.com and sub.example.com):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --domain example.com --sub-domain sub.example.com --acme-email admin@example.com --ipv6 enable --web-placeholder xonix
 
-# Idempotent in-place upgrade (creates /root/backups/3xui-work-sun/<UTC>-<VER>/ snapshot, preserves DB/PKI/clients):
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/1.5.0/quick-install.sh | sudo bash -s -- \
-  --branch 1.5.0 --upgrade --version v1.5.0-rc.1
+# 3) Idempotent in-place upgrade (v1.4.3 -> v1.5.0; creates backup snapshot, preserves DB/PKI/clients):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade
+
+# 4) Lightweight transit relay (--role ru-relay, transparent TCP/UDP :443 relay without panel DB):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --role ru-relay --domain relay.example.com --upstream example.com:443
 
 # Roll back:
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --rollback --yes

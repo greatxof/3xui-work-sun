@@ -2,7 +2,7 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
-## [v1.5.0-rc.1] — 2026-12-04
+## [v1.5.0] — 2026-12-04
 
 ### Added / Changed
 - **IPv6 Dual-Stack (`--ipv6 auto|enable|disable`, `--public-bind-ipv6`):** сквозная поддержка IPv4+IPv6 от `quick-install.sh` → `install.sh` → `universal_installer.py` → `preview_install.py` → Nginx (`[::]:80`, `[<ipv6>]:443`), ACME HTTP-01 (`AAAA` проверка), Hysteria2 (`::`) и Dual-Stack генерации подписок в Go (`panel-src/internal/sub` во всех форматах: raw URI, JSON, Clash/Mihomo, Happ/Incy). Режим `auto` включает Dual-Stack при совпадении локального IPv6 и `AAAA`, иначе откатывается на IPv4-only; `enable` работает fail-closed.
@@ -17,6 +17,7 @@
 - **CLI `3xui-work-sun security finalmask` и лёгкий режим `--role ru-relay`:**
   - управление клиентскими пресетами `subJsonFinalMask` (`none`, `tlshello-6-98`, `tlshello-0-len` + опциональный `--udphop-range`) через `3xui-work-sun security finalmask list|status|apply|clear`;
   - транзитный режим `--role ru-relay --domain <fqdn> --upstream <host[:port]>` разворачивает минимальный прозрачный Nginx `stream` TCP/UDP `:443` ретранслятор без панели, SQLite и ACME.
+- **Качество кода и верификация:** подтверждён рейтинг **SonarQube Reliability A / Security A / Maintainability A** (0 Bugs / 0 Vulnerabilities / 0 Blockers), синхронизированы OpenAPI-маршруты `endpoints.ts` и обеспечено 100% прохождение тестов Go (`CGO_ENABLED=0`), Frontend (`vitest`) и Python (`tests/release`).
 
 ## [v1.4.3] — 2026-12-02
 

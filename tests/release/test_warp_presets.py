@@ -132,11 +132,13 @@ class WarpPresetsTests(unittest.TestCase):
             conn.commit()
             conn.close()
 
+            missing_xray = td_path / 'nonexistent-xray'
             dry = warp_presets.mutate_preset(
                 'ai',
                 apply=True,
                 db_path=db_path,
                 config_path=cfg_path,
+                xray_bin=missing_xray,
                 dry_run=True,
                 restart=False,
             )
@@ -155,6 +157,7 @@ class WarpPresetsTests(unittest.TestCase):
                 apply=True,
                 db_path=db_path,
                 config_path=cfg_path,
+                xray_bin=missing_xray,
                 dry_run=False,
                 restart=False,
             )
@@ -164,6 +167,7 @@ class WarpPresetsTests(unittest.TestCase):
                 apply=False,
                 db_path=db_path,
                 config_path=cfg_path,
+                xray_bin=missing_xray,
                 dry_run=False,
                 restart=False,
             )

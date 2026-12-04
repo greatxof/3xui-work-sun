@@ -306,6 +306,24 @@ export const sections: readonly Section[] = [
         params: [{ name: 'id', in: 'path', type: 'number', desc: 'Inbound ID.' }],
       },
       {
+        method: 'GET',
+        path: '/panel/api/inbounds/:id/ovpn/:email',
+        summary: 'Download a client OpenVPN (.ovpn) profile for an OpenVPN inbound.',
+        params: [
+          { name: 'id', in: 'path', type: 'number', desc: 'Inbound ID.' },
+          { name: 'email', in: 'path', type: 'string', desc: 'Client email identifier.' },
+        ],
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/inbounds/:id/mikrotik/:email',
+        summary: 'Generate a MikroTik RouterOS 7 configuration script for a client on an inbound.',
+        params: [
+          { name: 'id', in: 'path', type: 'number', desc: 'Inbound ID.' },
+          { name: 'email', in: 'path', type: 'string', desc: 'Client email identifier.' },
+        ],
+      },
+      {
         method: 'POST',
         path: '/panel/api/inbounds/add',
         summary:
@@ -559,6 +577,11 @@ export const sections: readonly Section[] = [
         path: '/panel/api/server/getXrayVersion',
         summary: 'List Xray binary versions available for install on this host.',
         response: '{\n  "success": true,\n  "obj": ["v25.10.31", "v25.9.15", "v25.8.1"]\n}',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/server/getXrayUpdateInfo',
+        summary: 'Check whether a newer Xray-core release is available compared to the installed binary.',
       },
       {
         method: 'GET',
@@ -2042,6 +2065,55 @@ export const sections: readonly Section[] = [
         summary:
           'Return the built-in default Xray JSON config template that ships with this panel version.',
       },
+      {
+        method: 'GET',
+        path: '/panel/api/setting/roscomvpn/status',
+        summary: 'Return RoscomVPN routing synchronization status and metadata.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/setting/roscomvpn/sync',
+        summary: 'Trigger immediate synchronization of RoscomVPN routing rules.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/setting/roscomvpn/config',
+        summary: 'Update RoscomVPN routing synchronization configuration.',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/setting/sub-sources',
+        summary: 'List configured external subscription sources.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/setting/sub-sources',
+        summary: 'Create a new external subscription source.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/setting/sub-sources/:id',
+        summary: 'Update an existing external subscription source.',
+        params: [{ name: 'id', in: 'path', type: 'number', desc: 'Subscription source ID.' }],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/setting/sub-sources/:id/test',
+        summary: 'Test fetching and parsing an external subscription source.',
+        params: [{ name: 'id', in: 'path', type: 'number', desc: 'Subscription source ID.' }],
+      },
+      {
+        method: 'DELETE',
+        path: '/panel/api/setting/sub-sources/:id',
+        summary: 'Delete an external subscription source.',
+        params: [{ name: 'id', in: 'path', type: 'number', desc: 'Subscription source ID.' }],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/setting/sub-sources/:id/del',
+        summary: 'Delete an external subscription source (POST alias for clients without DELETE).',
+        params: [{ name: 'id', in: 'path', type: 'number', desc: 'Subscription source ID.' }],
+      },
     ],
   },
 
@@ -2567,6 +2639,21 @@ export const sections: readonly Section[] = [
           },
         ],
         body: 'kind=domain&tokens=geosite:google,geosite:blabla',
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/xray/warp-presets',
+        summary: 'List curated WARP MASQUE routing presets and their active state.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/xray/warp-presets/apply',
+        summary: 'Apply one or more curated WARP MASQUE routing presets to the Xray routing rules.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/xray/warp-presets/remove',
+        summary: 'Remove one or more curated WARP MASQUE routing presets from the Xray routing rules.',
       },
       {
         method: 'GET',
