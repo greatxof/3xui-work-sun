@@ -9,7 +9,7 @@
 - **Единый внешний контур `:443` + Own-Domain Self-Steal + UDP `:443` Hysteria2:**
   - внешние не-443 порты REALITY (`8443`, `9443`, `10443`) закрыты на loopback по умолчанию (сохранены флаги `--expose-legacy-ports` / `--hide-legacy-ports`);
   - Self-Steal REALITY (`xver: 1`) направлен на живой локальный Nginx TLS 1.3 server block (`127.0.0.1:19444`, `proxy_protocol`) с активным HTML5 web decoy (`xonix` / `screenlab-v2`), отдающим `200 OK` с сертификатом Let's Encrypt и заголовком `Alt-Svc: h3=":443"; ma=86400`;
-  - Hysteria2 принимает подключения на внешнем **UDP `:443`** по умолчанию через атомарный IPv4+IPv6 `nftables` (`table inet 3xui_work_sun_hy2`, с fallback на `iptables`/`ip6tables`, персистентный systemd-юнит) без затрагивания `22`, `29177`, `41194`, `51820` (`--udp-443-hysteria2` / `--no-udp-443-hysteria2`).
+  - Hysteria2 принимает подключения на внешнем **UDP `:443`** по умолчанию через атомарный IPv4+IPv6 `nftables` (`table inet xui_work_sun_hy2`, с fallback на `iptables`/`ip6tables`, персистентный systemd-юнит) без затрагивания `22`, `29177`, `41194`, `51820` (`--udp-443-hysteria2` / `--no-udp-443-hysteria2`).
 - **Anti-16KB XHTTP и порядок подписок `SubSortIndex`:**
   - рандомизированный путь XHTTP (`/assets/stream-<12hex>/` вместо `/xhttp/`) при первичной установке, сохраняемый идемпотентно при `--upgrade`, с дохарденингом legacy-инсталляций через `3xui-work-sun security harden-endpoints`;
   - параметры `xhttpSettings` по умолчанию (`xPaddingBytes: "100-1000"`, `scStreamUpServerSecs: "20-80"`, `xmux` с `maxConcurrency: "16-32"`, `hMaxRequestTimes: "600-900"`, `hMaxReusableSecs: "1800-3000"`) и проверка `stream-up` / `packet-up` / `auto` за Nginx;

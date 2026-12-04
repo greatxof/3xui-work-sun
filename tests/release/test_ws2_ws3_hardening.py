@@ -208,7 +208,7 @@ class Ws2CamouflageAndUdp443Tests(unittest.TestCase):
 
     def test_udp_443_nft_ruleset_and_protected_ports(self):
         ruleset = udp443.render_nft_ruleset(24443)
-        self.assertIn('table inet 3xui_work_sun_hy2', ruleset)
+        self.assertIn('table inet xui_work_sun_hy2', ruleset)
         self.assertIn('udp dport 443 redirect to :24443', ruleset)
         for bad in (22, 80, 443, 29177, 41194, 51820):
             with self.assertRaises(udp443.Udp443RedirectError):

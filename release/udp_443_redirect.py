@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 
 NFT_TABLE_FAMILY = 'inet'
-NFT_TABLE_NAME = '3xui_work_sun_hy2'
+NFT_TABLE_NAME = 'xui_work_sun_hy2'
 NFT_CONF_PATH = Path('/etc/3xui-work-sun/hy2-udp443.nft')
 SYSTEMD_UNIT_PATH = Path('/etc/systemd/system/3xui-work-sun-hy2-udp443.service')
 PROTECTED_PORTS = frozenset({22, 53, 80, 443, 29177, 41194, 51820})
