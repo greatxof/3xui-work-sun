@@ -25,9 +25,11 @@ if str(RELEASE_DIR) not in sys.path:
     sys.path.insert(0, str(RELEASE_DIR))
 
 import backup_candidate as backup
+import finalmask_presets
 import path_safety
 import recovery_journal
 import release_contract as contract
+import ru_relay
 import security_hardening
 
 
@@ -1212,6 +1214,14 @@ def main():
                         help='redirect external UDP 443 -> Hysteria2 UDP port (default)')
     parser.add_argument('--no-udp-443-hysteria2', dest='udp_443_hysteria2', action='store_false',
                         help='disable external UDP 443 redirect for Hysteria2')
+    parser.add_argument('--role', choices=('server', 'ru-relay'), default='server',
+                        help='node role: server (full panel + VPN) or ru-relay (lightweight :443 TCP/UDP transit)')
+    parser.add_argument('--upstream',
+                        help='upstream server host[:port] for --role ru-relay (e.g. vpn.example.com:443)')
+    parser.add_argument('--finalmask-preset', choices=('none', 'tlshello-6-98', 'tlshello-0-len'), default='none',
+                        help='optional client-side subJsonFinalMask preset')
+    parser.add_argument('--udphop-range',
+                        help='optional Hysteria2 UDP port-hopping range (<start>-<end>) for subJsonFinalMask')
     args, passthrough = parser.parse_known_args()
 
     requested_version = _validate_version_selector(args.version) if str(args.version or '').strip() else ''
@@ -1227,6 +1237,21 @@ def main():
         raise SystemExit(_run_web_cli(repo_root, ['rollback', '--reload-nginx'], check=False).returncode)
 
     preflight_system()
+    if args.role == 'ru-relay':
+        if not args.domain or not args.upstream:
+            raise ValueError('--role ru-relay requires --domain <fqdn> and --upstream <host[:port]>')
+        res = ru_relay.install_ru_relay(
+            domain=args.domain,
+            upstream=args.upstream,
+            sub_domain=args.subscription_domain,
+            listen_v4=args.public_bind,
+            listen_v6=args.public_bind_ipv6,
+            relay_udp_443=bool(args.udp_443_hysteria2),
+            dry_run=bool(args.dry_run),
+        )
+        print(json.dumps(res, indent=2))
+        return
+
     active_site = resolve_placeholder_site(repo_root, args.web_site)
     cmd = None
     if not args.skip_panel_install:
@@ -1324,6 +1349,12 @@ def main():
                 db_path=LEGACY_DATA / 'x-ui.db',
                 state_dir=LEGACY_DATA,
             )
+            if args.finalmask_preset != 'none' or args.udphop_range:
+                finalmask_presets.apply_finalmask(
+                    args.finalmask_preset,
+                    udphop_range=args.udphop_range,
+                    db_path=LEGACY_DATA / 'x-ui.db',
+                )
 
         write_installed_release_record(
             manifest_path=manifest_path,

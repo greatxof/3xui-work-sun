@@ -52,7 +52,34 @@ sudo apt-get install -y --no-install-recommends wireguard-tools dnsutils iputils
 
 Репозиторий проекта: `https://github.com/greatxof/3xui-work-sun.git` (публичный репозиторий, ветка по умолчанию: `main`). Авторизация GitHub (`GH_TOKEN`, PAT или SSH-ключи) **не требуется**.
 
-### Установка в одну команду (`quick-install.sh`, все 8 инбаундов «из коробки»)
+### Установка в одну команду (`quick-install.sh`, ветка `1.5.0` Dual-Stack + единый контур `:443`)
+
+```bash
+# Полная чистая установка (Dual-Stack IPv4+IPv6, единый контур :443, UDP :443 Hysteria2, anti-16KB XHTTP, 8 инбаундов):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/1.5.0/quick-install.sh | sudo bash -s -- \
+  --branch 1.5.0 \
+  --version v1.5.0-rc.1 \
+  --domain vpn.example.com \
+  --sub-domain sub.example.com \
+  --acme-email admin@example.com \
+  --ipv6 auto
+
+# Лёгкий транзитный узел (--role ru-relay, прозрачный TCP/UDP :443 relay без панели, БД и ACME):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/1.5.0/quick-install.sh | sudo bash -s -- \
+  --branch 1.5.0 \
+  --role ru-relay \
+  --domain ru1.example.com \
+  --upstream vpn.example.com:443
+```
+
+Новые флаги `1.5.0`:
+- `--ipv6 auto|enable|disable` и `--public-bind-ipv6 <ipv6>`: Dual-Stack IPv4+IPv6 (Nginx, ACME HTTP-01, Hysteria2, подписки).
+- `--hide-legacy-ports` *(по умолчанию)* / `--expose-legacy-ports`: скрытие не-443 портов REALITY (`8443`/`9443`/`10443`) за единым контуром `:443` с живым Self-Steal decoy (`127.0.0.1:19444`, `xver: 1`, `200 OK`, `Alt-Svc: h3=":443"; ma=86400`).
+- `--udp-443-hysteria2` *(по умолчанию)* / `--no-udp-443-hysteria2`: атомарный IPv4+IPv6 `nftables` редирект `UDP 443 -> 24443` без затрагивания `22`, `29177`, `41194`, `51820`.
+- `--finalmask-preset none|tlshello-6-98|tlshello-0-len` и `--udphop-range <start-end>`: клиентский `subJsonFinalMask`.
+- `--role server|ru-relay` и `--upstream <host[:port]>`: выбор роли узла.
+
+### Установка в одну команду (стабильная ветка `main`)
 
 ```bash
 # Полная чистая установка: 6 базовых инбаундов + Jolymmiles/Xray-core + VLESS XHTTP h2Flow + OpenVPN (Error-Free) + 5 заглушек:

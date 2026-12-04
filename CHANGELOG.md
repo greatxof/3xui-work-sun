@@ -2,6 +2,22 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [v1.5.0-rc.1] — 2026-12-04
+
+### Added / Changed
+- **IPv6 Dual-Stack (`--ipv6 auto|enable|disable`, `--public-bind-ipv6`):** сквозная поддержка IPv4+IPv6 от `quick-install.sh` → `install.sh` → `universal_installer.py` → `preview_install.py` → Nginx (`[::]:80`, `[<ipv6>]:443`), ACME HTTP-01 (`AAAA` проверка), Hysteria2 (`::`) и Dual-Stack генерации подписок в Go (`panel-src/internal/sub` во всех форматах: raw URI, JSON, Clash/Mihomo, Happ/Incy). Режим `auto` включает Dual-Stack при совпадении локального IPv6 и `AAAA`, иначе откатывается на IPv4-only; `enable` работает fail-closed.
+- **Единый внешний контур `:443` + Own-Domain Self-Steal + UDP `:443` Hysteria2:**
+  - внешние не-443 порты REALITY (`8443`, `9443`, `10443`) закрыты на loopback по умолчанию (сохранены флаги `--expose-legacy-ports` / `--hide-legacy-ports`);
+  - Self-Steal REALITY (`xver: 1`) направлен на живой локальный Nginx TLS 1.3 server block (`127.0.0.1:19444`, `proxy_protocol`) с активным HTML5 web decoy (`xonix` / `screenlab-v2`), отдающим `200 OK` с сертификатом Let's Encrypt и заголовком `Alt-Svc: h3=":443"; ma=86400`;
+  - Hysteria2 принимает подключения на внешнем **UDP `:443`** по умолчанию через атомарный IPv4+IPv6 `nftables` (`table inet 3xui_work_sun_hy2`, с fallback на `iptables`/`ip6tables`, персистентный systemd-юнит) без затрагивания `22`, `29177`, `41194`, `51820` (`--udp-443-hysteria2` / `--no-udp-443-hysteria2`).
+- **Anti-16KB XHTTP и порядок подписок `SubSortIndex`:**
+  - рандомизированный путь XHTTP (`/assets/stream-<12hex>/` вместо `/xhttp/`) при первичной установке, сохраняемый идемпотентно при `--upgrade`, с дохарденингом legacy-инсталляций через `3xui-work-sun security harden-endpoints`;
+  - параметры `xhttpSettings` по умолчанию (`xPaddingBytes: "100-1000"`, `scStreamUpServerSecs: "20-80"`, `xmux` с `maxConcurrency: "16-32"`, `hMaxRequestTimes: "600-900"`, `hMaxReusableSecs: "1800-3000"`) и проверка `stream-up` / `packet-up` / `auto` за Nginx;
+  - приоритетный `SubSortIndex` по умолчанию: 1) VLESS XHTTP TLS (`:443`), 2) VLESS XHTTP h2Flow, 3) VLESS REALITY Vision, 4) Hysteria2 (`:443/udp`), 5) AmneziaWG 3.1 (`29177/udp`), 6) VLESS XHTTP REALITY (fallback), 7) WireGuard (`51820/udp`), 8) OpenVPN Error-Free (`41194/udp`, IPv4 `10.8.0.0/24` и MikroTik `.rsc` сохранены на 100%).
+- **CLI `3xui-work-sun security finalmask` и лёгкий режим `--role ru-relay`:**
+  - управление клиентскими пресетами `subJsonFinalMask` (`none`, `tlshello-6-98`, `tlshello-0-len` + опциональный `--udphop-range`) через `3xui-work-sun security finalmask list|status|apply|clear`;
+  - транзитный режим `--role ru-relay --domain <fqdn> --upstream <host[:port]>` разворачивает минимальный прозрачный Nginx `stream` TCP/UDP `:443` ретранслятор без панели, SQLite и ACME.
+
 ## [v1.4.3] — 2026-12-02
 
 ### Added / Changed

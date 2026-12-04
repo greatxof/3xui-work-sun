@@ -13,21 +13,26 @@ Repository: `https://github.com/greatxof/3xui-work-sun` (public standalone repos
 ## ⚡ One-Command Install & Upgrade
 
 ```bash
-# Full clean install (8 starter inbounds out of the box, including OpenVPN Error-Free):
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
+# Full clean install on 1.5.0 Pre-release (Dual-Stack IPv4+IPv6, unified :443 contour + UDP :443 Hysteria2):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/1.5.0/quick-install.sh | sudo bash -s -- \
+  --branch 1.5.0 \
+  --version v1.5.0-rc.1 \
   --domain vpn.example.com \
   --sub-domain sub.example.com \
   --acme-email admin@example.com
 
-# Skip OpenVPN (7 inbounds) or skip both optional starter inbounds (--no-starter-inbounds):
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
-  --domain vpn.example.com --sub-domain sub.example.com --no-openvpn
+# Lightweight transit relay (--role ru-relay, transparent TCP/UDP :443 relay without panel DB):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/1.5.0/quick-install.sh | sudo bash -s -- \
+  --branch 1.5.0 \
+  --role ru-relay \
+  --domain ru1.example.com \
+  --upstream vpn.example.com:443
 
 # Idempotent in-place upgrade (creates /root/backups/3xui-work-sun/<UTC>-<VER>/ snapshot, preserves DB/PKI/clients):
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/1.5.0/quick-install.sh | sudo bash -s -- \
+  --branch 1.5.0 --upgrade --version v1.5.0-rc.1
 
-# Pin release version or roll back:
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade --version v1.3.1
+# Roll back:
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --rollback --yes
 ```
 

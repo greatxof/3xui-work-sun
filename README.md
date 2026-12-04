@@ -22,12 +22,21 @@
 # Базовая форма (выведет подсказку параметров, если --domain / --sub-domain не заданы):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash
 
-# Полная установка с нуля (все 8 инбаундов «из коробки»):
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
+# Полная установка с нуля (ветка 1.5.0 Pre-release, Dual-Stack IPv4+IPv6, единый контур :443 + UDP :443 Hysteria2):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/1.5.0/quick-install.sh | sudo bash -s -- \
+  --branch 1.5.0 \
+  --version v1.5.0-rc.1 \
   --domain vpn.example.com \
   --sub-domain sub.example.com \
   --acme-email admin@example.com \
   --web-placeholder xonix
+
+# Лёгкий транзитный узел (--role ru-relay, прозрачный TCP/UDP :443 relay без панели и БД):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/1.5.0/quick-install.sh | sudo bash -s -- \
+  --branch 1.5.0 \
+  --role ru-relay \
+  --domain ru1.example.com \
+  --upstream vpn.example.com:443
 ```
 
 ### Варианты установки, обновления и отката
@@ -71,6 +80,11 @@ bash quick-install.sh --domain vpn.example.com --sub-domain sub.example.com --dr
 | `--no-openvpn` / `--ensure-openvpn` | выкл | Пропустить `OpenVPN` при установке / идемпотентно досоздать при `--upgrade` |
 | `--no-starter-inbounds` | выкл | Пропустить оба стартовых инбаунда (`h2Flow` + `OpenVPN`, только 6 базовых) |
 | `--upgrade` | выкл | Идемпотентное обновление без дублирования инбаундов и без сброса ключей/PKI/UUID |
+| `--ipv6 <auto\|enable\|disable>` / `--public-bind-ipv6` | `auto` | Режим Dual-Stack IPv4+IPv6 (автоопределение AAAA+локального IPv6 или строгий fail-closed) |
+| `--expose-legacy-ports` / `--hide-legacy-ports` | скрыты | Скрытие не-443 TCP-портов REALITY (`8443`/`9443`/`10443`) за единым контуром `:443` |
+| `--udp-443-hysteria2` / `--no-udp-443-hysteria2` | вкл | Атомарный IPv4+IPv6 `nftables` редирект `UDP 443 -> 24443` для Hysteria2 |
+| `--finalmask-preset` / `--udphop-range` | `none` | Клиентские пресеты `subJsonFinalMask` (`tlshello-6-98`, `tlshello-0-len`) и UDP hopping |
+| `--role <server\|ru-relay>` / `--upstream` | `server` | Полный сервер или лёгкий прозрачный TCP/UDP `:443` ретранслятор |
 | `--rollback [id]` / `--list-backups` | выкл | Безопасный откат бинарника `panel/x-ui` и SQLite БД / список бэкапов (`--yes` без запроса) |
 | `--dry-run` / `--help` | выкл | Показать JSON-план действий / справку без изменения хоста |
 

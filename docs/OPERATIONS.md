@@ -24,8 +24,9 @@ sqlite3 'file:/var/lib/3xui-pro-fork/x-ui.db?mode=ro' "PRAGMA integrity_check;"
 Ожидаемая картина:
 - `3xui-pro-fork.service` — `active`; `x-ui-openvpn@<ID>.service` (при активном инбаунде OpenVPN Error-Free) — `active`; `nginx` — `active`; `3xui-pro-fork-awg.service` — `inactive`; `3xui-preview-xray.service` — `inactive`.
 - На UDP `:29177` слушает только `MainPID` процесса `x-ui`.
-- На TCP `:8443`, `:9443`, `:10443` (`h2Flow`), `127.0.0.1:19441` и UDP `:51820`, `:24443` слушает дочерний процесс `xray-linux-amd64` / `xray-linux-arm64`.
-- На UDP `:41194` (или назначенном `--openvpn-port`) слушает системный процесс `openvpn-errorfree` (управляется `x-ui-openvpn@<ID>.service`).
+- В режиме по умолчанию `1.5.0` (`--hide-legacy-ports`) внешние TCP-порты REALITY (`8443`, `9443`, `10443`) привязаны к `127.0.0.1`; внешний трафик `:443` идёт через Nginx `stream` (`ssl_preread`) → `VLESS-REALITY-VISION` → живой Self-Steal Nginx (`127.0.0.1:19444`, `proxy_protocol`, `200 OK`, `Alt-Svc: h3=":443"; ma=86400`). На UDP `:443` действует атомарный `nftables` редирект `table inet 3xui_work_sun_hy2` → `24443` (Hysteria2).
+- Управление `finalmask` и харденингом эндпоинтов: `3xui-work-sun security harden-endpoints [--dry-run]`, `3xui-work-sun security finalmask list|status|apply <preset> [--udphop-range <start-end>]|clear`.
+- На UDP `:41194` (или назначенном `--openvpn-port`) слушает системный процесс `openvpn-errorfree` (управляется `x-ui-openvpn@<ID>.service`, IPv4 туннель `10.8.0.0/24`).
 - На `127.0.0.1:18443`, публичном TCP `80`/`443` и `127.0.0.1:19444` слушает `nginx` (выполняет TLS-терминацию для панели и подписок; поля сертификата подписки в UI панели остаются пустыми намеренно).
 
 ## 2. Проверка паритета установленного релиза (H05)

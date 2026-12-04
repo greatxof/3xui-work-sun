@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 
 try:
+    import finalmask_presets as fm_mod
     import inbound_h2flow as h2flow_mod
     import panel_rollback as rollback_mod
     import path_safety
@@ -18,6 +19,7 @@ try:
     import xray_core_manager as core_mgr
     import xray_preflight as preflight
 except ImportError:  # pragma: no cover
+    from release import finalmask_presets as fm_mod
     from release import inbound_h2flow as h2flow_mod
     from release import panel_rollback as rollback_mod
     from release import path_safety
@@ -349,6 +351,45 @@ def build_parser() -> argparse.ArgumentParser:
     sec_harden.add_argument('--backup-root', type=Path, default=sec_mod.DEFAULT_BACKUP_ROOT)
     sec_harden.add_argument('--dry-run', action='store_true', help='Preview endpoint hardening without mutating files')
     sec_harden.add_argument('--json', action='store_true')
+
+    sec_fm = sec_sub.add_parser(
+        'finalmask',
+        help='Manage client-side JSON subscription finalmask presets (tlshello-6-98, tlshello-0-len, udphop)',
+    )
+    fm_sub = sec_fm.add_subparsers(dest='fm_action', required=True)
+
+    fm_list = fm_sub.add_parser('list', help='List built-in finalmask presets')
+    fm_list.add_argument('--json', action='store_true')
+
+    fm_status = fm_sub.add_parser('status', help='Show active subJsonFinalMask setting from panel DB')
+    fm_status.add_argument('--db-path', type=Path, default=fm_mod.DEFAULT_DB_FILE)
+    fm_status.add_argument('--json', action='store_true')
+
+    fm_apply = fm_sub.add_parser('apply', help='Apply a finalmask preset (and optional --udphop-range)')
+    fm_apply.add_argument('preset', choices=('none', 'tlshello-6-98', 'tlshello-0-len'))
+    fm_apply.add_argument('--udphop-range', help='Optional Hysteria2 UDP port-hopping range (<start>-<end>)')
+    fm_apply.add_argument('--db-path', type=Path, default=fm_mod.DEFAULT_DB_FILE)
+    fm_apply.add_argument('--backup-root', type=Path, default=fm_mod.DEFAULT_BACKUP_ROOT)
+    fm_apply.add_argument(
+        '--service',
+        default=fm_mod.DEFAULT_PANEL_SERVICE,
+        choices=('3xui-pro-fork.service', '3xui-pro-fork', 'x-ui.service', 'x-ui'),
+    )
+    fm_apply.add_argument('--no-restart', action='store_true')
+    fm_apply.add_argument('--dry-run', action='store_true')
+    fm_apply.add_argument('--json', action='store_true')
+
+    fm_clear = fm_sub.add_parser('clear', help='Clear subJsonFinalMask (reset to none)')
+    fm_clear.add_argument('--db-path', type=Path, default=fm_mod.DEFAULT_DB_FILE)
+    fm_clear.add_argument('--backup-root', type=Path, default=fm_mod.DEFAULT_BACKUP_ROOT)
+    fm_clear.add_argument(
+        '--service',
+        default=fm_mod.DEFAULT_PANEL_SERVICE,
+        choices=('3xui-pro-fork.service', '3xui-pro-fork', 'x-ui.service', 'x-ui'),
+    )
+    fm_clear.add_argument('--no-restart', action='store_true')
+    fm_clear.add_argument('--dry-run', action='store_true')
+    fm_clear.add_argument('--json', action='store_true')
 
     return parser
 
@@ -702,6 +743,33 @@ def main(argv: list[str] | None = None) -> int:
                     backup_root=args.backup_root,
                     dry_run=args.dry_run,
                 )
+            elif args.action == 'finalmask':
+                if args.fm_action == 'list':
+                    res = fm_mod.list_presets()
+                elif args.fm_action == 'status':
+                    res = fm_mod.get_status(db_path=args.db_path)
+                elif args.fm_action == 'apply':
+                    res = fm_mod.apply_finalmask(
+                        args.preset,
+                        udphop_range=args.udphop_range,
+                        db_path=args.db_path,
+                        backup_root=args.backup_root,
+                        service=args.service,
+                        restart=not args.no_restart,
+                        dry_run=args.dry_run,
+                    )
+                elif args.fm_action == 'clear':
+                    res = fm_mod.apply_finalmask(
+                        'none',
+                        db_path=args.db_path,
+                        backup_root=args.backup_root,
+                        service=args.service,
+                        restart=not args.no_restart,
+                        dry_run=args.dry_run,
+                    )
+                else:
+                    parser.error(f'unsupported finalmask action: {args.fm_action}')
+                    return 2
             else:
                 parser.error(f'unsupported security action: {args.action}')
                 return 2
@@ -711,7 +779,7 @@ def main(argv: list[str] | None = None) -> int:
 
         _emit(res, args.json)
         return 0
-    except (core_mgr.CoreManagerError, preflight.PreflightError, h2flow_mod.InboundH2FlowError, ovpn_mod.OpenVPNProvisionError, rollback_mod.RollbackError, warp_mod.WarpPresetError, rosvpn_mod.RoscomVPNSyncError, router_mod.RouterExportError, sec_mod.SecurityHardeningError, subagg_mod.SubAggregatorError, OSError, ValueError) as exc:
+    except (core_mgr.CoreManagerError, preflight.PreflightError, h2flow_mod.InboundH2FlowError, ovpn_mod.OpenVPNProvisionError, rollback_mod.RollbackError, warp_mod.WarpPresetError, rosvpn_mod.RoscomVPNSyncError, router_mod.RouterExportError, sec_mod.SecurityHardeningError, fm_mod.FinalMaskError, subagg_mod.SubAggregatorError, OSError, ValueError) as exc:
         if getattr(args, 'json', False):
             print(json.dumps({'status': 'ERROR', 'error': str(exc)}, ensure_ascii=False))
         else:

@@ -59,6 +59,7 @@ UDPHOP_RANGE=""
 UDP_443_HY2=1
 EXPOSE_LEGACY_PORTS=0
 ROLE="server"
+UPSTREAM=""
 EXTRA_ARGS=()
 WORKDIR=""
 
@@ -103,6 +104,7 @@ Clean-install & domain flags (passed to install.sh):
   --udp-443-hysteria2 | --no-udp-443-hysteria2
   --expose-legacy-ports | --hide-legacy-ports
   --role <server|ru-relay>         Node role (default: server)
+  --upstream <host[:port]>         Upstream server for --role ru-relay (e.g. vpn.example.com:443)
 
 REALITY / bundle overrides:
   --self-steal-dest <dest>         Override Self-Steal target (loopback host:port or Unix socket)
@@ -334,6 +336,11 @@ parse_args() {
           server|ru-relay) ROLE="$2" ;;
           *) die "Invalid --role value '$2' (expected server or ru-relay)" ;;
         esac
+        shift 2
+        ;;
+      --upstream)
+        (( $# >= 2 )) || die "--upstream requires <host[:port]>"
+        UPSTREAM="$2"
         shift 2
         ;;
       --self-steal-dest)
@@ -886,6 +893,32 @@ resolve_live_config() {
 
 run_clean_install() {
   local repo_dir="$1"
+  if [[ "${ROLE}" == "ru-relay" ]]; then
+    if [[ -z "${DOMAIN}" || -z "${UPSTREAM}" ]]; then
+      die "--role ru-relay requires --domain <fqdn> and --upstream <host[:port]>."
+    fi
+    local relay_args=(
+      --role ru-relay
+      --domain "${DOMAIN}"
+      --upstream "${UPSTREAM}"
+    )
+    if [[ -n "${SUB_DOMAIN}" ]]; then
+      relay_args+=(--sub-domain "${SUB_DOMAIN}")
+    fi
+    if [[ -n "${PUBLIC_BIND}" ]]; then
+      relay_args+=(--public-bind "${PUBLIC_BIND}")
+    fi
+    if [[ -n "${PUBLIC_BIND_IPV6}" ]]; then
+      relay_args+=(--public-bind-ipv6 "${PUBLIC_BIND_IPV6}")
+    fi
+    if (( UDP_443_HY2 == 0 )); then
+      relay_args+=(--no-udp-443-hysteria2)
+    fi
+    log_info "Configuring lightweight --role ru-relay (domain=${DOMAIN}, upstream=${UPSTREAM})..."
+    bash "${repo_dir}/install.sh" "${relay_args[@]}"
+    return 0
+  fi
+
   if [[ -z "${DOMAIN}" || -z "${SUB_DOMAIN}" ]]; then
     die "Clean install requires --domain <fqdn> and --sub-domain <fqdn> (or use --upgrade for an existing host)."
   fi
@@ -918,6 +951,12 @@ run_clean_install() {
     inst_args+=(--udp-443-hysteria2)
   else
     inst_args+=(--no-udp-443-hysteria2)
+  fi
+  if [[ "${FINALMASK_PRESET}" != "none" ]]; then
+    inst_args+=(--finalmask-preset "${FINALMASK_PRESET}")
+  fi
+  if [[ -n "${UDPHOP_RANGE}" ]]; then
+    inst_args+=(--udphop-range "${UDPHOP_RANGE}")
   fi
   if (( ${#EXTRA_ARGS[@]} > 0 )); then
     inst_args+=("${EXTRA_ARGS[@]}")
