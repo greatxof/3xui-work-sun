@@ -235,7 +235,12 @@ class Ws2CamouflageAndUdp443Tests(unittest.TestCase):
     def test_matches_pinned_files_accepts_signed_release_panel_sha(self):
         files_map = dict(ownership.PINNED_FILES)
         files_map['panel/x-ui'] = ownership.V1_5_0_RC1_PANEL_SHA256
+        files_map['panel/bin/geoip.dat'] = 'a' * 64
+        files_map['panel/bin/geosite.dat'] = 'b' * 64
         self.assertTrue(ownership.matches_pinned_files(files_map))
+        files_map['panel/bin/geoip.dat'] = 'not-a-sha'
+        self.assertFalse(ownership.matches_pinned_files(files_map))
+        files_map['panel/bin/geoip.dat'] = 'a' * 64
         files_map['panel/x-ui'] = '0' * 64
         self.assertFalse(ownership.matches_pinned_files(files_map))
         self.assertTrue(ownership.matches_pinned_files(files_map, extra_panel_sha256s=('0' * 64,)))

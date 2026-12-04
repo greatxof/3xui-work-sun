@@ -61,13 +61,28 @@ def _manifest_panel_sha256s():
     return found
 
 
+DYNAMIC_GEODATA_FILES = frozenset({'panel/bin/geoip.dat', 'panel/bin/geosite.dat'})
+
+
+def _is_sha256_hex(val):
+    return isinstance(val, str) and len(val) == 64 and all(c in '0123456789abcdef' for c in val)
+
+
 def matches_pinned_files(files_map, extra_panel_sha256s=()):
     if not isinstance(files_map, dict) or set(files_map.keys()) != set(PINNED_FILES.keys()):
         return False
     allowed = ALLOWED_PANEL_SHA256S | _manifest_panel_sha256s() | set(extra_panel_sha256s)
     if files_map.get('panel/x-ui') not in allowed:
         return False
-    return all(files_map.get(k) == v for k, v in PINNED_FILES.items() if k != 'panel/x-ui')
+    for k, v in PINNED_FILES.items():
+        if k == 'panel/x-ui':
+            continue
+        if k in DYNAMIC_GEODATA_FILES:
+            if not _is_sha256_hex(files_map.get(k)):
+                return False
+        elif files_map.get(k) != v:
+            return False
+    return True
 
 
 def sha(path):
