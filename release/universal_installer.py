@@ -315,6 +315,10 @@ def build_preview_install_cmd(repo_root, args, passthrough, *, resolve_ip_fn=res
         cmd.extend(['--public-bind-ipv6', public_bind_ipv6])
     if acme_email:
         cmd.extend(['--acme-email', acme_email])
+    if getattr(args, 'expose_legacy_ports', False):
+        cmd.append('--expose-legacy-ports')
+    if getattr(args, 'udp_443_hysteria2', True) is False:
+        cmd.append('--no-udp-443-hysteria2')
 
     cmd.extend(['--web-site', active_site])
     cmd.extend(passthrough_list)
@@ -1200,6 +1204,14 @@ def main():
                         help='preferred UDP port for OpenVPN (Error-Free) inbound')
     parser.add_argument('--no-starter-inbounds', action='store_true',
                         help='skip optional starter h2Flow and OpenVPN inbounds')
+    parser.add_argument('--expose-legacy-ports', dest='expose_legacy_ports', action='store_true', default=False,
+                        help='expose legacy non-443 REALITY TCP ports (8443/9443) publicly')
+    parser.add_argument('--hide-legacy-ports', dest='expose_legacy_ports', action='store_false',
+                        help='keep non-443 REALITY TCP ports loopback-only behind unified :443 contour (default)')
+    parser.add_argument('--udp-443-hysteria2', dest='udp_443_hysteria2', action='store_true', default=True,
+                        help='redirect external UDP 443 -> Hysteria2 UDP port (default)')
+    parser.add_argument('--no-udp-443-hysteria2', dest='udp_443_hysteria2', action='store_false',
+                        help='disable external UDP 443 redirect for Hysteria2')
     args, passthrough = parser.parse_known_args()
 
     requested_version = _validate_version_selector(args.version) if str(args.version or '').strip() else ''

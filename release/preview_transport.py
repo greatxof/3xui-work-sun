@@ -8,6 +8,7 @@ import subprocess
 import uuid
 
 from preview_profiles import VERSION, render_pair
+from xhttp_hardening import apply_anti_16kb
 
 XRAY = Path('/opt/3xui-pro-fork/panel/bin/xray-linux-amd64')
 UNIT = Path('/etc/systemd/system/3xui-preview-xray.service')
@@ -52,17 +53,21 @@ def names(domain, subscription_domain=None):
     return (domain, 'panel.' + domain, 'p0.' + domain, 'p3.' + domain)
 
 
-def stream_config(domain, address=None, layout=None, address6=None):
+def stream_config(domain, address=None, layout=None, address6=None, expose_legacy_ports=True):
     if layout:
         # Dual-stack: a dedicated [<public ipv6>]:443 listener bound to the
         # exact address (never [::]) so it cannot clash with the IPv4 socket.
         listen6 = ''
         if address6:
             listen6 = f"\n    server {{ listen [{address6}]:443; ssl_preread on; proxy_pass $preview_backend; }}"
+        # In unified :443 mode (expose_legacy_ports=False), primary domain SNI enters
+        # Xray REALITY Vision on loopback, which forwards non-REALITY TLS (HTML5 decoy,
+        # P1 XHTTP, private panel) to Nginx 127.0.0.1:19444 with PROXY protocol v1.
+        domain_backend = f"127.0.0.1:{HTTPS_PORT}" if expose_legacy_ports else f"127.0.0.1:{layout['p3_port']}"
         return f"""# Managed by 3xui-pro-fork preview; strict two-domain ingress.
 stream {{
     map $ssl_preread_server_name $preview_backend {{
-        {domain} 127.0.0.1:{HTTPS_PORT};
+        {domain} {domain_backend};
         {layout['subscription_domain']} 127.0.0.1:{HTTPS_PORT};
         default 127.0.0.1:{HTTPS_PORT};
     }}
@@ -119,7 +124,7 @@ server {{
     return site_routes, verify_sni(panel), defaults
 
 
-def check_available(address=None, layout=None):
+def check_available(address=None, layout=None, expose_legacy_ports=True):
     for path, _ in FILES.values():
         if path.exists() or path.is_symlink():
             raise RuntimeError(f'unowned transport file refused: {path}')
@@ -129,8 +134,9 @@ def check_available(address=None, layout=None):
         listeners = subprocess.check_output(['ss', '-H', '-ltnp', f'sport = :{port}'], text=True)
         if listeners.strip():
             raise RuntimeError(f'transport TCP {port} already has a listener')
+        bind_public = bool(address and (port == 443 or (layout and expose_legacy_ports and port in (layout['p0_port'], layout['p3_port']))))
         with socket.socket() as probe:
-            probe.bind(((address if address and (port == 443 or layout and port in (layout['p0_port'], layout['p3_port'])) else '127.0.0.1'), port))
+            probe.bind((address if bind_public else '127.0.0.1', port))
 
 
 def check_nginx():
@@ -142,7 +148,8 @@ def check_nginx():
         raise RuntimeError('existing nginx stream context requires manual integration')
 
 
-def new_files(domain, certificate, address=None, test_origin=None, layout=None, address6=None):
+def new_files(domain, certificate, address=None, test_origin=None, layout=None, address6=None,
+              expose_legacy_ports=True):
     if layout:
         p0 = p3 = domain
     else:
@@ -169,9 +176,10 @@ def new_files(domain, certificate, address=None, test_origin=None, layout=None, 
             config['outbounds'][0]['settings'] = {'finalRules': [{'action': 'allow',
                 'network': 'tcp', 'port': ORIGIN_PORT, 'ip': [test_origin + '/32']}]}
     clients = {}
+    xhttp_path = (layout or {}).get('xhttp_path') or XHTTP_PATH
     for index, (profile, host) in enumerate((('P0', p0), ('P1', domain), ('P3', p3))):
         params = {'xray_version': VERSION, 'uuid': str(uuid.uuid4()), 'host': host,
-                  'path': XHTTP_PATH, 'port': 443, 'proxy_port': 19500 + index,
+                  'path': xhttp_path, 'port': 443, 'proxy_port': 19500 + index,
                   'target': f'127.0.0.1:{COVER_PORT}', 'private_key': private,
                   'public_key': public, 'short_id': secrets.token_hex(8), 'cert': cert, 'key': key}
         server, client = render_pair(profile, params)
@@ -179,8 +187,14 @@ def new_files(domain, certificate, address=None, test_origin=None, layout=None, 
         profile_port = (layout['p0_port'] if profile == 'P0' else layout['p3_port'] if profile == 'P3' else 443) if layout else 443
         inbound['port'] = profile_port if layout and profile != 'P1' else PORTS[profile]
         if layout and profile != 'P1':
-            inbound['listen'] = address
+            inbound['listen'] = address if expose_legacy_ports else '127.0.0.1'
+            # Live Self-Steal Nginx backend on 127.0.0.1:19444 expects PROXY protocol v1.
+            inbound['streamSettings']['realitySettings']['xver'] = 1
         inbound['settings']['clients'][0]['email'] = f'preview-{profile}'
+        if 'xhttpSettings' in inbound['streamSettings']:
+            # Anti-16KB defaults (padding, stream-up keep-alive, randomized xmux).
+            inbound['streamSettings']['xhttpSettings'] = apply_anti_16kb(
+                inbound['streamSettings']['xhttpSettings'])
         if profile == 'P1':
             # Nginx terminates TLS; grpc_pass uses HTTP/2 cleartext to Xray.
             inbound['streamSettings'].pop('tlsSettings')
@@ -190,12 +204,18 @@ def new_files(domain, certificate, address=None, test_origin=None, layout=None, 
             outbound = client['outbounds'][0]
             outbound['settings']['vnext'][0]['address'] = domain
             if layout:
-                outbound['settings']['vnext'][0]['port'] = profile_port
+                outbound['settings']['vnext'][0]['port'] = (
+                    443 if (not expose_legacy_ports and profile == 'P3') else profile_port
+                )
             if profile == 'P1':
                 # The public profile uses the client's system trust.
                 outbound['streamSettings']['tlsSettings'].pop('certificates')
+        client_stream = client['outbounds'][0].get('streamSettings', {})
+        if 'xhttpSettings' in client_stream:
+            client_stream['xhttpSettings'] = apply_anti_16kb(client_stream['xhttpSettings'])
         clients[profile] = client
     def encode(value):
         return (json.dumps(value, indent=2) + '\n').encode()
-    return {'stream': stream_config(domain, address, layout, address6=address6), 'unit': SERVICE,
-            'xray': encode(config), 'clients': encode(clients)}
+    return {'stream': stream_config(domain, address, layout, address6=address6,
+                                    expose_legacy_ports=expose_legacy_ports),
+            'unit': SERVICE, 'xray': encode(config), 'clients': encode(clients)}

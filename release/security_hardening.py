@@ -21,8 +21,10 @@ import urllib.parse
 
 try:
     import path_safety
+    import xhttp_hardening
 except ImportError:  # pragma: no cover
     from release import path_safety
+    from release import xhttp_hardening
 
 
 DEFAULT_DB_FILE = Path('/var/lib/3xui-pro-fork/x-ui.db')
@@ -221,17 +223,22 @@ def patch_nginx_config_text(
     new_sub_path: str,
     old_sub_json_path: str,
     new_sub_json_path: str,
+    old_xhttp_path: str | None = None,
+    new_xhttp_path: str | None = None,
 ) -> str:
-    """Idempotently update panel proxy_pass port and sub/json location blocks in Nginx config."""
+    """Idempotently update panel proxy_pass port and sub/json/xhttp location blocks in Nginx config."""
     out = text
     if int(old_web_port) != int(new_web_port):
         pattern = re.compile(rf'(proxy_pass\s+http://{re.escape(_LOOPBACK_IPV4)}:){int(old_web_port)}(\s*;)')
         out = pattern.sub(rf'\g<1>{int(new_web_port)}\g<2>', out)
 
-    for cur, nxt in (
+    pairs = [
         (old_sub_path, new_sub_path),
         (old_sub_json_path, new_sub_json_path),
-    ):
+    ]
+    if old_xhttp_path and new_xhttp_path:
+        pairs.append((old_xhttp_path, new_xhttp_path))
+    for cur, nxt in pairs:
         norm_cur = _normalize_rel_path(cur, '/')
         norm_nxt = _normalize_rel_path(nxt, '/')
         if norm_cur == norm_nxt:
@@ -342,6 +349,97 @@ def _rewrite_db_settings(db_path: Path, settings: dict[str, str], plan: dict) ->
     return rewritten_roscom
 
 
+def _plan_xhttp_hardening(db_path: Path, state_dir: Path) -> dict:
+    """Inspect XHTTP inbounds and preview state for legacy /xhttp/ paths or missing anti-16KB defaults."""
+    saved_xhttp_path = None
+    panel_state_path = state_dir / 'preview-panel.json'
+    if panel_state_path.is_file() and not panel_state_path.is_symlink():
+        try:
+            pdata = json.loads(panel_state_path.read_text(encoding='utf-8'))
+            saved_xhttp_path = (pdata.get('layout') or {}).get('xhttp_path')
+        except (OSError, ValueError):
+            saved_xhttp_path = None
+
+    rows: list[tuple[int, str, str]] = []
+    try:
+        with closing(sqlite3.connect(str(db_path))) as conn:
+            rows = conn.execute('SELECT id, tag, stream_settings FROM inbounds ORDER BY id').fetchall()
+    except sqlite3.Error:
+        rows = []
+
+    legacy_found = saved_xhttp_path == xhttp_hardening.DEFAULT_LEGACY_XHTTP_PATH
+    for _, _, raw_ss in rows:
+        if not raw_ss:
+            continue
+        try:
+            ss = json.loads(raw_ss) if isinstance(raw_ss, str) else raw_ss
+        except ValueError:
+            continue
+        if isinstance(ss, dict) and str(ss.get('network') or '').lower() == 'xhttp':
+            xhttp = ss.get('xhttpSettings') or {}
+            if isinstance(xhttp, dict) and xhttp.get('path') == xhttp_hardening.DEFAULT_LEGACY_XHTTP_PATH:
+                legacy_found = True
+
+    old_xhttp_path = xhttp_hardening.DEFAULT_LEGACY_XHTTP_PATH if legacy_found else saved_xhttp_path
+    if legacy_found:
+        if saved_xhttp_path and not xhttp_hardening.is_legacy_path(saved_xhttp_path):
+            new_xhttp_path = saved_xhttp_path
+        else:
+            new_xhttp_path = xhttp_hardening.generate_xhttp_path()
+    else:
+        new_xhttp_path = saved_xhttp_path
+
+    inbound_updates: list[tuple[int, str]] = []
+    for ib_id, _, raw_ss in rows:
+        if not raw_ss:
+            continue
+        try:
+            ss = json.loads(raw_ss) if isinstance(raw_ss, str) else raw_ss
+        except ValueError:
+            continue
+        if not isinstance(ss, dict) or str(ss.get('network') or '').lower() != 'xhttp':
+            continue
+        xhttp = ss.get('xhttpSettings')
+        if not isinstance(xhttp, dict):
+            continue
+        updated_xhttp = dict(xhttp)
+        if legacy_found and updated_xhttp.get('path') == xhttp_hardening.DEFAULT_LEGACY_XHTTP_PATH and new_xhttp_path:
+            updated_xhttp['path'] = new_xhttp_path
+        mode = updated_xhttp.get('mode') or 'auto'
+        if mode in xhttp_hardening.NGINX_COMPATIBLE_MODES:
+            updated_xhttp = xhttp_hardening.apply_anti_16kb(updated_xhttp, mode=mode)
+        else:
+            updated_xhttp.setdefault('xPaddingBytes', xhttp_hardening.ANTI_16KB_SERVER['xPaddingBytes'])
+            xmux = dict(xhttp_hardening.ANTI_16KB_XMUX)
+            if isinstance(updated_xhttp.get('xmux'), dict):
+                xmux.update(updated_xhttp['xmux'])
+            updated_xhttp['xmux'] = xmux
+        if updated_xhttp != xhttp:
+            ss['xhttpSettings'] = updated_xhttp
+            inbound_updates.append((int(ib_id), json.dumps(ss)))
+
+    changed = bool(inbound_updates) or (legacy_found and old_xhttp_path != new_xhttp_path)
+    return {
+        'changed': changed,
+        'old_xhttp_path': old_xhttp_path,
+        'new_xhttp_path': new_xhttp_path,
+        'inbound_updates': inbound_updates,
+    }
+
+
+def _rewrite_xhttp_inbounds(db_path: Path, inbound_updates: list[tuple[int, str]]) -> int:
+    if not inbound_updates:
+        return 0
+    with closing(sqlite3.connect(str(db_path))) as conn:
+        for ib_id, ss_json in inbound_updates:
+            conn.execute('UPDATE inbounds SET stream_settings = ? WHERE id = ?', (ss_json, ib_id))
+        conn.commit()
+        row = conn.execute('PRAGMA integrity_check').fetchone()
+        if row != ('ok',):
+            raise SecurityHardeningError(f'SQLite post-xhttp-update integrity_check failed: {row}')
+    return len(inbound_updates)
+
+
 def _sync_preview_state_files(
     state_dir: Path,
     plan: dict,
@@ -359,6 +457,8 @@ def _sync_preview_state_files(
         layout['web_port'] = plan['new_web_port']
         layout['sub_path'] = plan['new_sub_path']
         layout['sub_json_path'] = plan['new_sub_json_path']
+        if plan.get('new_xhttp_path'):
+            layout['xhttp_path'] = plan['new_xhttp_path']
         _atomic_write_text(panel_state_path, json.dumps(pdata) + '\n', mode=0o600)
 
     web_state_path = state_dir / 'preview-web.json'
@@ -385,6 +485,8 @@ def _sync_preview_state_files(
             layout['web_port'] = plan['new_web_port']
             layout['sub_path'] = plan['new_sub_path']
             layout['sub_json_path'] = plan['new_sub_json_path']
+            if plan.get('new_xhttp_path'):
+                layout['xhttp_path'] = plan['new_xhttp_path']
         _atomic_write_text(web_state_path, json.dumps(wdata) + '\n', mode=0o600)
     return backups
 
@@ -455,6 +557,9 @@ def harden_endpoints(
 
     settings, used_ports = _read_db_settings_and_ports(dpath)
     plan = _build_hardening_plan(settings, used_ports, probe_fn=probe_fn)
+    xhttp_plan = _plan_xhttp_hardening(dpath, sdir)
+    plan['old_xhttp_path'] = xhttp_plan['old_xhttp_path']
+    plan['new_xhttp_path'] = xhttp_plan['new_xhttp_path']
 
     resolved_nginx = (
         path_safety.safe_confined_path(nginx_conf)
@@ -465,8 +570,8 @@ def harden_endpoints(
         )
     )
 
-    if not plan['changed']:
-        return {
+    if not plan['changed'] and not xhttp_plan['changed']:
+        res = {
             'status': 'already_hardened',
             'changed': False,
             'webPort': plan['new_web_port'],
@@ -474,16 +579,25 @@ def harden_endpoints(
             'subJsonPath': plan['new_sub_json_path'],
             'nginxConfig': str(resolved_nginx) if resolved_nginx else None,
         }
+        if xhttp_plan['new_xhttp_path']:
+            res['xhttpPath'] = xhttp_plan['new_xhttp_path']
+        return res
+
+    changes = {
+        'webPort': {'from': plan['old_web_port'], 'to': plan['new_web_port']},
+        'subPath': {'from': plan['old_sub_path'], 'to': plan['new_sub_path']},
+        'subJsonPath': {'from': plan['old_sub_json_path'], 'to': plan['new_sub_json_path']},
+    }
+    if xhttp_plan['changed']:
+        if xhttp_plan['old_xhttp_path'] != xhttp_plan['new_xhttp_path']:
+            changes['xhttpPath'] = {'from': xhttp_plan['old_xhttp_path'], 'to': xhttp_plan['new_xhttp_path']}
+        changes['xhttpHardenedInbounds'] = [ib_id for ib_id, _ in xhttp_plan['inbound_updates']]
 
     preview_payload = {
         'status': 'dry_run' if dry_run else 'changed',
         'changed': True,
         'nginxConfig': str(resolved_nginx) if resolved_nginx else None,
-        'changes': {
-            'webPort': {'from': plan['old_web_port'], 'to': plan['new_web_port']},
-            'subPath': {'from': plan['old_sub_path'], 'to': plan['new_sub_path']},
-            'subJsonPath': {'from': plan['old_sub_json_path'], 'to': plan['new_sub_json_path']},
-        },
+        'changes': changes,
     }
     if dry_run:
         return preview_payload
@@ -510,6 +624,8 @@ def harden_endpoints(
             new_sub_path=plan['new_sub_path'],
             old_sub_json_path=plan['old_sub_json_path'],
             new_sub_json_path=plan['new_sub_json_path'],
+            old_xhttp_path=plan['old_xhttp_path'],
+            new_xhttp_path=plan['new_xhttp_path'],
         )
         next_nginx_bytes = patched_nginx.encode('utf-8')
         _atomic_write_text(resolved_nginx, patched_nginx, mode=0o644)
@@ -521,6 +637,7 @@ def harden_endpoints(
 
     try:
         rewritten_roscom = _rewrite_db_settings(dpath, settings, plan)
+        _rewrite_xhttp_inbounds(dpath, xhttp_plan['inbound_updates'])
         state_backups = _sync_preview_state_files(sdir, plan, next_nginx_bytes, bdir)
 
         svc_res = runner(['systemctl', 'restart', svc_unit])

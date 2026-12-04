@@ -15,6 +15,7 @@ try:
     import path_safety
     import preview_panel_api as panel_api_mod
     import preview_two_domain as two_domain
+    import xhttp_hardening
     import xray_core_manager as core_mgr
     import xray_preflight as preflight
     import vps_geo_remark
@@ -22,6 +23,7 @@ except ImportError:  # pragma: no cover
     from release import path_safety
     from release import preview_panel_api as panel_api_mod
     from release import preview_two_domain as two_domain
+    from release import xhttp_hardening
     from release import xray_core_manager as core_mgr
     from release import xray_preflight as preflight
     from release import vps_geo_remark
@@ -735,6 +737,11 @@ def build_h2flow_inbound(
         'path': path,
         'mode': mode,
     }
+    if mode in xhttp_hardening.NGINX_COMPATIBLE_MODES:
+        xhttp_settings = xhttp_hardening.apply_anti_16kb(xhttp_settings, mode=mode)
+    else:
+        xhttp_settings.setdefault('xPaddingBytes', xhttp_hardening.ANTI_16KB_SERVER['xPaddingBytes'])
+        xhttp_settings.setdefault('xmux', dict(xhttp_hardening.ANTI_16KB_XMUX))
     if h2flow_supported and not fallback_applied:
         xhttp_settings['h2Flow'] = copy.deepcopy(h2flow_config or DEFAULT_H2FLOW)
         if mode != 'stream-one':

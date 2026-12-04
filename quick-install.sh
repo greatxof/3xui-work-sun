@@ -760,7 +760,9 @@ provision_h2flow_inbound() {
     --out-file "${OUT_FILE}"
     --json
   )
-  if [[ -n "${PUBLIC_BIND}" ]]; then
+  if (( EXPOSE_LEGACY_PORTS == 0 )); then
+    cmd+=(--listen "127.0.0.1")
+  elif [[ -n "${PUBLIC_BIND}" ]]; then
     cmd+=(--listen "${PUBLIC_BIND}")
   fi
   if [[ -n "${SELF_STEAL_DEST}" ]]; then
@@ -808,6 +810,16 @@ provision_openvpn_inbound() {
   log_info "Provisioning OpenVPN (Error-Free) inbound (preferred UDP ${OPENVPN_PORT})..."
   "${cmd[@]}" >/dev/null
   chmod 0600 "${OPENVPN_OUT_FILE}" 2>/dev/null || true
+}
+
+apply_default_sub_sort_order() {
+  if [[ -f "${DATA_DIR}/preview-panel.json" && -f "${OPT_WORK_SUN}/release/sub_sort_order.py" ]]; then
+    PYTHONPATH="${OPT_WORK_SUN}/release" python3 - <<'PY' >/dev/null 2>&1 || true
+import preview_panel_inbounds as native
+import sub_sort_order
+sub_sort_order.apply_default_order(native.api_client())
+PY
+  fi
 }
 
 backup_existing_host() {
@@ -897,6 +909,16 @@ run_clean_install() {
   if [[ -n "${PUBLIC_BIND_IPV6}" ]]; then
     inst_args+=(--public-bind-ipv6 "${PUBLIC_BIND_IPV6}")
   fi
+  if (( EXPOSE_LEGACY_PORTS == 1 )); then
+    inst_args+=(--expose-legacy-ports)
+  else
+    inst_args+=(--hide-legacy-ports)
+  fi
+  if (( UDP_443_HY2 == 1 )); then
+    inst_args+=(--udp-443-hysteria2)
+  else
+    inst_args+=(--no-udp-443-hysteria2)
+  fi
   if (( ${#EXTRA_ARGS[@]} > 0 )); then
     inst_args+=("${EXTRA_ARGS[@]}")
   fi
@@ -921,6 +943,8 @@ run_clean_install() {
   if (( WITH_OPENVPN == 1 )); then
     provision_openvpn_inbound
   fi
+
+  apply_default_sub_sort_order
 
   local live_cfg
   if live_cfg="$(resolve_live_config)"; then
@@ -984,6 +1008,8 @@ PY
   if (( WITH_OPENVPN == 1 )); then
     provision_openvpn_inbound
   fi
+
+  apply_default_sub_sort_order
 }
 
 run_list_backups() {

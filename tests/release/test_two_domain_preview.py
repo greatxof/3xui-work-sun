@@ -57,7 +57,9 @@ class TwoDomainContracts(unittest.TestCase):
 
     def test_cli_rejects_colliding_ports_domains_and_paths(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(two, 'PANEL_STATE', Path(tmp)/'absent'):
-            self.assertEqual(two.layout(options(), lambda p: None), SPEC)
+            fresh = two.layout(options(), lambda p: None)
+            self.assertRegex(fresh.pop('xhttp_path'), r'^/assets/stream-[0-9a-f]{12}/$')
+            self.assertEqual(fresh, SPEC)
             for kw in ({'p0_port': 443}, {'p3_port': 8443}, {'subscription_port': 9443},
                        {'domain': SUB}, {'subscription_domain': 'bad;name'}, {'panel_path': '/panel/'},
                        {'panel_path': '/xhttp-0123456789abcdef/'}, {'public_subscriptions': True}):

@@ -105,6 +105,8 @@ def blueprints(config,clients,domain):
         if profile in ('P0','P3'):
             if stream.get('security')!='reality':raise RuntimeError('REALITY required')
             stream['realitySettings']['settings']={'publicKey':clients[profile]['outbounds'][0]['streamSettings']['realitySettings']['password'],'fingerprint':'chrome','spiderX':'/'}
+            if profile=='P3' and original.get('listen')=='127.0.0.1':
+                stream['externalProxy']=[{'forceTls':'same','dest':domain,'port':443}]
         else:
             if stream.get('security')!='none' or original.get('listen')!='127.0.0.1':raise RuntimeError('P1 must remain loopback H2 behind TLS Nginx')
             stream['externalProxy']=[{'forceTls':'tls','dest':domain,'port':443,'sni':domain,'alpn':['h2'],'fingerprint':'chrome'}]

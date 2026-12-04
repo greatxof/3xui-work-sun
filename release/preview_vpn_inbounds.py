@@ -363,7 +363,8 @@ def wait_vpn_ready(api, profiles, ports, expected_wg_subnet, expected_awg_subnet
 
 
 def provision_vpn_inbounds(api, web_state, *, wg_port, awg_port, hy2_port,
-                           wg_subnet, awg_subnet, handoff_standalone_awg=False, atomic_fn=None):
+                           wg_subnet, awg_subnet, handoff_standalone_awg=False, atomic_fn=None,
+                           udp_443_hysteria2=False, address6=None):
     """Provision independent WIREGUARD, AMNEZIAWG-3.1, and HYSTERIA2 inbounds onto native READY."""
     if os.geteuid() != 0:
         raise RuntimeError('root required for six-inbound provisioning')
@@ -461,8 +462,9 @@ def provision_vpn_inbounds(api, web_state, *, wg_port, awg_port, hy2_port,
     )
 
     hy2_client = hy2.build_client_payload(email=starter_emails['HYSTERIA2'], enable=True)
+    hy2_listen = '::' if address6 else web_state['public_address']
     hy2_inbound = hy2.build_inbound_payload(
-        web_state['public_address'],
+        hy2_listen,
         ports['HYSTERIA2'],
         web_state['domain'],
         cert_path=hy2.DEFAULT_CERT,
@@ -470,6 +472,10 @@ def provision_vpn_inbounds(api, web_state, *, wg_port, awg_port, hy2_port,
         enable=False,
         remark=vps_geo_remark.format_inbound_remark('HYSTERIA2', flag=vps_flag),
     )
+    if udp_443_hysteria2:
+        hy2_inbound['streamSettings']['externalProxy'] = [
+            {'forceTls': 'same', 'dest': web_state['domain'], 'port': 443}
+        ]
 
     # Assert strict WireGuard vs AmneziaWG 3.1 identity isolation.
     if wg_server_priv == awg_server_priv or wg_client['privateKey'] == awg_client['privateKey']:

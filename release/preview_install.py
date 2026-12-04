@@ -35,6 +35,8 @@ import preview_panel_inbounds as native
 import preview_vpn_inbounds as vpn
 import net_dualstack as dualstack
 import recovery_journal
+import sub_sort_order
+import udp_443_redirect
 import upgrade_candidate as ownership
 
 DATA = Path('/var/lib/3xui-pro-fork')
@@ -373,7 +375,7 @@ def preflight_nginx(domain, port, public_address=None, layout=None):
 
 def publish(domain, port, html, sandbox=None, subscriptions=None, transports=False,
             public_address=None, ca=None, test_origin=None, layout=None, panel_managed=False,
-            use_work_sun_web=None, address6=None):
+            use_work_sun_web=None, address6=None, expose_legacy_ports=True):
     """Replace only files proven by the previous private state; fail closed."""
     state = None
     if STATE.exists() or STATE.is_symlink():
@@ -415,12 +417,12 @@ def publish(domain, port, html, sandbox=None, subscriptions=None, transports=Fal
     additions = {}
     if transports and not existing_transport:
         if public_address:
-            transport.check_available(public_address, layout)
+            transport.check_available(public_address, layout, expose_legacy_ports=expose_legacy_ports)
         else:
             transport.check_available()
         transport.check_nginx()
         additions = transport.new_files(domain, sandbox, public_address, test_origin, layout,
-                                        address6=address6)
+                                        address6=address6, expose_legacy_ports=expose_legacy_ports)
     if sandbox and not transports and not (state and state.get('sandbox')):
         sandbox_listener_available()
     newconfig = (nginx_config(domain, port, sandbox, subscriptions, transports=transports,
@@ -573,6 +575,14 @@ def main():
     p.add_argument('--acme-test-ca', type=Path, help='explicit trust for private ACME and its issued TLS certificate')
     p.add_argument('--web-site', '--web-placeholder', dest='web_site',
                    help='optional placeholder site id from web/placeholders/registry.json')
+    p.add_argument('--expose-legacy-ports', dest='expose_legacy_ports', action='store_true', default=False,
+                   help='expose legacy non-443 REALITY TCP ports (8443/9443) publicly instead of unified :443 contour')
+    p.add_argument('--hide-legacy-ports', dest='expose_legacy_ports', action='store_false',
+                   help='keep non-443 REALITY TCP ports loopback-only behind unified :443 contour (default)')
+    p.add_argument('--udp-443-hysteria2', dest='udp_443_hysteria2', action='store_true', default=True,
+                   help='redirect external UDP 443 -> Hysteria2 UDP port (IPv4+IPv6, default)')
+    p.add_argument('--no-udp-443-hysteria2', dest='udp_443_hysteria2', action='store_false',
+                   help='disable external UDP 443 redirect for Hysteria2')
     args = p.parse_args()
     if args.public_bind:
         if any((args.test_mode, args.sandbox_tls_cert, args.sandbox_tls_key,
@@ -709,8 +719,10 @@ def install(args, components):
     manifest = verify_package(components)
     sandbox = sandbox_certificate(args.sandbox_tls_cert, args.sandbox_tls_key) if args.sandbox_tls_cert else None
     routed = args.sandbox_transports or bool(args.public_bind)
+    expose_legacy = bool(getattr(args, 'expose_legacy_ports', False))
+    udp_443_hy2 = bool(getattr(args, 'udp_443_hysteria2', True))
     if routed and not (STATE.exists() or STATE.is_symlink()) and shutil.which('ss'):
-        transport.check_available(args.public_bind, layout)
+        transport.check_available(args.public_bind, layout, expose_legacy_ports=expose_legacy)
     if args.public_bind:
         for path, data, _ in acme.renewal_files(args.acme_test_ca):
             if path.exists() or path.is_symlink():
@@ -726,7 +738,7 @@ def install(args, components):
     if not (STATE.exists() or STATE.is_symlink()):
         preflight_nginx(args.domain, port, args.public_bind, layout)
         if routed:
-            transport.check_available(args.public_bind, layout)
+            transport.check_available(args.public_bind, layout, expose_legacy_ports=expose_legacy)
             transport.check_nginx()
     if not (DATA.exists() or DATA.is_symlink()):
         if six_inbounds:
@@ -785,7 +797,8 @@ def install(args, components):
                     public_address=args.public_bind, ca=args.acme_test_ca, layout=layout,
                     test_origin=(urllib.parse.urlsplit(args.acme_test_directory).hostname
                                  if args.acme_test_directory else None), panel_managed=panel_managed,
-                    use_work_sun_web=use_work_sun_web, address6=getattr(args, 'address6', None))
+                    use_work_sun_web=use_work_sun_web, address6=getattr(args, 'address6', None),
+                    expose_legacy_ports=expose_legacy)
             acme.enable_renewal(args.acme_test_ca, atomic, regular, run)
             if getattr(args, 'panel_inbounds', False) and not panel_managed:
                 native.migrate(manifest, atomic, test_origin=(urllib.parse.urlsplit(args.acme_test_directory).hostname
@@ -805,8 +818,19 @@ def install(args, components):
                         awg_subnet=args.awg_subnet,
                         handoff_standalone_awg=args.handoff_standalone_awg,
                         atomic_fn=atomic,
+                        udp_443_hysteria2=udp_443_hy2,
+                        address6=getattr(args, 'address6', None),
                     )
+                if udp_443_hy2:
+                    udp_443_redirect.apply_udp_443_redirect(
+                        args.hy2_port,
+                        ipv6=bool(getattr(args, 'address6', None)),
+                    )
+                else:
+                    udp_443_redirect.remove_udp_443_redirect(args.hy2_port)
                 ownership.inspect_installed(manifest, require_standalone_awg=False)
+            if getattr(args, 'panel_inbounds', False) or panel_managed:
+                sub_sort_order.apply_default_order(native.api_client())
         else:
             publish(args.domain, port, html, sandbox=sandbox,
                     subscriptions=subscriptions, transports=args.sandbox_transports,

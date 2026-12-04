@@ -84,8 +84,16 @@ def layout(args, regular):
         raise RuntimeError('panel path must be one private segment of 16-80 safe characters')
     result = {'subscription_domain': args.subscription_domain, 'p0_port': args.p0_port,
               'p3_port': args.p3_port, 'subscription_port': args.subscription_port, 'panel_path': path}
-    if saved and saved.get('layout') != result:
-        raise RuntimeError('two-domain panel identity changed; automatic migration refused')
+    if saved:
+        # Hardening later adds web_port/sub paths/xhttp_path to the saved layout; only
+        # the operator-visible identity must match. The saved layout is returned as-is
+        # so the randomized XHTTP endpoint persists across --upgrade (a legacy layout
+        # without xhttp_path keeps the historical /xhttp/ route).
+        saved_layout = saved.get('layout') or {}
+        if any(saved_layout.get(k) != v for k, v in result.items()):
+            raise RuntimeError('two-domain panel identity changed; automatic migration refused')
+        return saved_layout
+    result['xhttp_path'] = generate_random_xhttp_path()
     return result
 
 
