@@ -5,12 +5,12 @@
     "panel/bin/geoip.dat": "a6271d3c96361d96156e6d3f7cf1550ef21b00d2f951deb772f464db91e89ac5",
     "panel/bin/geosite.dat": "e16ee9af893247f9c8b15c5259e5c0a6ae491b85ee351c22f1954e696ebb8997",
     "panel/bin/xray-linux-amd64": "e87bce586acdb9136aa5b1f1d9c8db9f1ea1d145b6d86368c7f6f662f9f6a66d",
-    "panel/x-ui": "8a031242ec390e91fdaaa8c5e517523ba22ba332b5b66b086d9a1e9e25490960"
+    "panel/x-ui": "23b8fad9ee65c307c469264f5a78fe4199a6e10d509c0ff738655355e5ec313b"
   },
   "compiler": {
     "go": "go1.27.3",
-    "node": "v26.13.1",
-    "python": "Python 3.14.3"
+    "node": "none",
+    "python": "Python 3.15.2"
   },
   "components": {
     "amneziawg-go": {
@@ -55,11 +55,11 @@
     },
     "x-ui": {
       "assets": {
-        "x-ui-linux-amd64": "8a031242ec390e91fdaaa8c5e517523ba22ba332b5b66b086d9a1e9e25490960",
-        "x-ui-linux-arm64": "5d5f6e8684fb7aa0ef0d3c3d86b681a3d67e3b96608f8165e907eceafb7186bd"
+        "x-ui-linux-amd64": "23b8fad9ee65c307c469264f5a78fe4199a6e10d509c0ff738655355e5ec313b",
+        "x-ui-linux-arm64": "82d5d9f852c2d4b14ae7596d86e8e328da7b334f71d6964af4b314e1d8a3604e"
       },
       "binaryPath": "panel/x-ui",
-      "sha256": "8a031242ec390e91fdaaa8c5e517523ba22ba332b5b66b086d9a1e9e25490960",
+      "sha256": "23b8fad9ee65c307c469264f5a78fe4199a6e10d509c0ff738655355e5ec313b",
       "version": "3.11.0-work-sun"
     },
     "xray": {
@@ -130,13 +130,13 @@
       "users"
     ]
   },
-  "generatedAtUtc": "2026-12-02T09:26:38Z",
+  "generatedAtUtc": "2026-12-04T08:12:50Z",
   "git": {
-    "branch": "main",
-    "buildCommit": "1f57b9b99911bfc12dabc3672352c1468da276a7",
-    "releaseTag": "v1.4.3",
+    "branch": "1.5.0",
+    "buildCommit": "fc9444c505969fb6fb38e84ac6676ac3a7ff84a9",
+    "releaseTag": "v1.5.0-rc.1",
     "repository": "https://github.com/greatxof/3xui-work-sun",
-    "sourceCommit": "1f57b9b99911bfc12dabc3672352c1468da276a7"
+    "sourceCommit": "fc9444c505969fb6fb38e84ac6676ac3a7ff84a9"
   },
   "project": "3xui-work-sun",
   "releaseFiles": {
@@ -145,44 +145,51 @@
     "configs/systemd/3xui-work-sun.service": "9c06f65adfbe55a45f65c4bcad002bb0c1a76ad2999c7fef70fa40da1e9cd8ba",
     "configs/systemd/x-ui-openvpn@.service": "2bcd2f281affdb7db64d1c0badc1795411067b46aed55ec9967e5560432049b5",
     "install.sh": "b2c8d38b221fc1e03a0ac45063c91e114aaafc993faee768f61a8acbeb151729",
-    "quick-install.sh": "aabbb6df4f36c556d03f0c9ca47a7918b7474f997041d7032fa9f7943b86acf1",
+    "quick-install.sh": "9804497856365c65588eac53d94e1d1e742034e4585a17fc3257225b9cfb2a87",
     "release/3xui-pro-fork-awg.service": "42cd710c66589711a7464e251beb57dba3e495ba78b1aca50e8154638a8bdcd4",
     "release/3xui-pro-fork.service": "4dab75591a00295e56b10f2a96a65e585bbe78216c332123e96aad1cd4f5bea1",
     "release/awg_config_candidate.py": "db1c55707a0fcf1b3557a8a91ffab4dc9d4f900c1f6d4d63371320a733a06a7b",
     "release/awg_service.py": "2e9e06dbbcb1958cc04c30e12d033a56abe29fedffc85f266cf4440f6cc1e404",
     "release/backup_candidate.py": "e6d63bbf3221526ea2bddab1c43ebf26f2065bda6a4ec7c12b1bec6224e48ac9",
-    "release/inbound_h2flow.py": "6c59d8f9d92be90cf13aa149f0d2130dc49186e78f33206f5e50d51fb5b8a7c8",
+    "release/finalmask_presets.py": "6b9a18e3010dcc23a39f52e5516dbf9c71d598a52d41591cc5e07e86b3a81b92",
+    "release/inbound_h2flow.py": "b3f063c0d42a1ee1f5900736d15d3d42300e6e44036608c0ad9ce360fbb523b1",
     "release/install_candidate.py": "c826e33a2114ee27213f852b3ad53ce7b4182d9bf43ad294301444e302a2b75d",
+    "release/ipv6_mode.py": "ee6d6c65b14e6fadd995d80341738ed289e5e002afb844160b982aaa66a004e0",
+    "release/net_dualstack.py": "8bbbc928bc866257eac3e7095a235931686cd3943e3e34c46c5529332932c163",
     "release/panel-inbounds-state.schema.json": "a21b081e6ae887b2741d621100c10680221d9697478dd70bef37011615d5d6ff",
     "release/panel_rollback.py": "faa0b3f54657f3552fb2b3ca221771d6fdeb834ff7eaab2cc92924705a10012c",
     "release/path_safety.py": "c18ec382a5a3b0acca30a05b02048728bb388ab3c4147952c4a1133006691261",
     "release/prepare_candidate.py": "bf90110fffeefcd400749f24456972dece3bb8d37e68bd81928c6abd5741c03e",
-    "release/preview_acme.py": "052a56b04652d11d0ad5076ed51f09d2606f471ba444178ce51c654ace459938",
+    "release/preview_acme.py": "93377d35d2edfa678437bbb27ea689966c12c701913448c66429fc291dd72838",
     "release/preview_amneziawg31.py": "7ebff57d9c2172a3b834290ef58f9accb14cc6bcfc59296e9323226533dda3cc",
     "release/preview_hysteria2.py": "fea37eb3eda094f28dc3ce6377c365dde8346be92426f83ac7cd05ca433045f0",
-    "release/preview_install.py": "cd45f16426a15e721d55bb0fdd104ce9465fb7ad4731ddb53d9cd53ee3014bc2",
+    "release/preview_install.py": "2c727fe273291b8f00bd8f008c2eed1c0ddbb393299e2f583dbac1034d5e43b4",
     "release/preview_nginx_packages.py": "6e0f6f2de0930ef827db92ef6a147fa3b517ec2c54b0fa21d0b85fa58f2c8bb7",
     "release/preview_openvpn.py": "dfb562c33f26f736ec87b1573dbe1522e9c70304d62b5ffd2571f3d37d4f8451",
     "release/preview_panel_api.py": "ffcf7fa36ab994b55366d556003d718904d8dba48f051da2ff2eedb1a53fb2de",
-    "release/preview_panel_inbounds.py": "a10a14defc3aa2edc0ee63a030f0828f776c3ff0ae52fd4e6e0f5f98a211c518",
+    "release/preview_panel_inbounds.py": "b261ce7f22ffcb614fc31bd47c7afee4552b62d0022dea21a5889b989886e699",
     "release/preview_profiles.py": "57fe6e33a3c62c540f51cd9471fe0d38b0fe3e46dec1bfd804413c977f71b881",
-    "release/preview_transport.py": "63f4c57062cf83334ba8b93d7e01608445ebfdb0a0dab543f547becc52cb59ff",
-    "release/preview_two_domain.py": "6dbcc76288394d280444de5869a01d48e8c6a72343776999d29a0a7a69ce7888",
-    "release/preview_vpn_inbounds.py": "6ae1777bec4c020523d2f7b2111a854051484c87ae1904a827343378c63e67e0",
+    "release/preview_transport.py": "d26f2edbaa3a2b3078906429df0892f59728dd0a3687aba0b47c63155209ee45",
+    "release/preview_two_domain.py": "d4841d544659b181ca64064e54287809ff0dbf48504b7df9d9eef53b1aa0a39d",
+    "release/preview_vpn_inbounds.py": "001e5186add3cc4c6685e6dea29e7719746dfceb92be31a5a6710a7709d3318b",
     "release/preview_wireguard.py": "56fd4f17eb5a8ef5a77b1fceda87716fa5e98197e38d53360fd571c93ef8bbae",
     "release/recovery_journal.py": "2fe1cf665a29b1c960e03ae384004156f3d26104e63924d40b255e30bdc15a46",
     "release/release_contract.py": "a3fc145ead476d3023261a65c83896f34a987809650c964f1125c57ff6239101",
     "release/roscomvpn_sync.py": "2d112903badeeca87ecdda6df544d009acfe8cd0bb14af1b767755529c517d05",
     "release/router_export.py": "8299938786b92060304673a64cc33791d4f7cbc692e1a0b1115bcc548fd2faa2",
+    "release/ru_relay.py": "35dfd532eb5095573d7674fe1d59f1e254917c4db6c65fc4c66e28b20deb4b5c",
     "release/safe_updater.py": "6db8fce7181ab73088f5b327ac3c30f0dac146b4c8e6d096f380e2d19f37d7a8",
-    "release/security_hardening.py": "456b6996f82d98e67070bed86f50399455dcd6672ce992a634e55b56f826df29",
+    "release/security_hardening.py": "5aa7c3e9c897fa2b9929ccb7b8da55e37218276757746273ee0b8dff90e332ee",
     "release/sub_aggregator.py": "85e53dd5f9ccb476256b915dcc2cb3cea868581792bcd8d9fa3cf98d2be4f469",
-    "release/universal_installer.py": "b1e8b3d556223f3fef35c73e7966e46d6c19bd8055e1f6c7ae128e55b742072e",
+    "release/sub_sort_order.py": "4d441fe9ce6c20a1368f6b561e961afd6c30b17c829ee884b53dba168c4f9f6b",
+    "release/udp_443_redirect.py": "f34ce5ef0c999d71b9b130989dfd8b2a91d7df09dadd7d214fe81286029f2f38",
+    "release/universal_installer.py": "1c8b9b0f45e2b8e2d7ac867c58db55117cc7010969ff0180fba878dc62d2d8d7",
     "release/upgrade_candidate.py": "ca94f08eef511cc53c11ba67145db86f89adc96c63775fc94fede7b0dcff6a8a",
     "release/veth_guard.py": "f3307432829b3aa1a35ee4cfeae715a1a35d4fe7fbe22b1ee7db6e14360e8bc3",
     "release/vps_geo_remark.py": "272f546de39654bf4889496c1e8aef12a2119a0179ec4b14f9313b7369fcc1e9",
     "release/warp_presets.py": "af2b6f8d705b8e0a3f9da3f3321f1ae2c4646fe218c32346ddfb6abed542f169",
-    "release/work_sun_cli.py": "f3230f283f7d3b7945d6527b393f37a3e702cdd713edbbca76d3e69da062fa2f",
+    "release/work_sun_cli.py": "69af31b36199c9114f1c2e5ab44d181ee14722119c5dac59305e97690d100255",
+    "release/xhttp_hardening.py": "ab8ac2b976cd16735ef1a18d8ecc27cbe1ea3d54d5fa0a4354e5a14b27085fba",
     "release/xray_core_manager.py": "91ee00f9f4633611bf3906fc8c300653e270d8b7dd370af402f2039f0f6661a6",
     "release/xray_preflight.py": "ba67a30b3c39e25a873ddb40e90572122b869fa5aa9d2acdb89854334d0d62f7",
     "scripts/generate_release_manifest.py": "953063d66d7e8485b94bb10e573774988b0afca0527ef12347ee0ce4b289e6c0",
