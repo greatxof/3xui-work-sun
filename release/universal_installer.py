@@ -1302,13 +1302,6 @@ def main():
                     shutil.copyfile(src_mf, dst_mf)
                     dst_mf.chmod(0o644)
         install_systemd_templates(repo_root)
-        if not args.skip_panel_install:
-            install_openvpn_errorfree_binary(
-                repo_root,
-                manifest_path=manifest_path,
-                release_tag=resolved_release_tag,
-                github_repo=args.github_repo,
-            )
 
         install_started_epoch = int(time.time())
         panel_version = '3.11.0-work-sun'
@@ -1338,6 +1331,14 @@ def main():
                     if dst_sub.exists():
                         shutil.rmtree(dst_sub)
                     shutil.copytree(src_sub, dst_sub, symlinks=False)
+
+        if not args.skip_panel_install:
+            install_openvpn_errorfree_binary(
+                repo_root,
+                manifest_path=manifest_path,
+                release_tag=resolved_release_tag,
+                github_repo=args.github_repo,
+            )
 
         if (
             not args.skip_panel_install

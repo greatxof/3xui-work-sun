@@ -130,13 +130,13 @@
       "users"
     ]
   },
-  "generatedAtUtc": "2026-12-04T08:20:38Z",
+  "generatedAtUtc": "2026-12-04T08:23:39Z",
   "git": {
     "branch": "1.5.0",
-    "buildCommit": "8d7f0665aabe2aee57ef090d351401dd77057f20",
+    "buildCommit": "e0c56cfc92736290279273bcd81df51e3f9d789c",
     "releaseTag": "v1.5.0-rc.1",
     "repository": "https://github.com/greatxof/3xui-work-sun",
-    "sourceCommit": "8d7f0665aabe2aee57ef090d351401dd77057f20"
+    "sourceCommit": "e0c56cfc92736290279273bcd81df51e3f9d789c"
   },
   "project": "3xui-work-sun",
   "releaseFiles": {
@@ -183,7 +183,7 @@
     "release/sub_aggregator.py": "85e53dd5f9ccb476256b915dcc2cb3cea868581792bcd8d9fa3cf98d2be4f469",
     "release/sub_sort_order.py": "4d441fe9ce6c20a1368f6b561e961afd6c30b17c829ee884b53dba168c4f9f6b",
     "release/udp_443_redirect.py": "f34ce5ef0c999d71b9b130989dfd8b2a91d7df09dadd7d214fe81286029f2f38",
-    "release/universal_installer.py": "1c8b9b0f45e2b8e2d7ac867c58db55117cc7010969ff0180fba878dc62d2d8d7",
+    "release/universal_installer.py": "ee39b7782d1df8cb75e16916c48d9d1353fafdda6f252d7611558fad81ae8f0d",
     "release/upgrade_candidate.py": "45285bbbc2ce8bbe22c77c8e811a36ea8d2b0a0354bca6dd2a29f5b1e6c6c19e",
     "release/veth_guard.py": "f3307432829b3aa1a35ee4cfeae715a1a35d4fe7fbe22b1ee7db6e14360e8bc3",
     "release/vps_geo_remark.py": "272f546de39654bf4889496c1e8aef12a2119a0179ec4b14f9313b7369fcc1e9",
