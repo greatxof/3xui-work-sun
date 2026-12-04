@@ -785,7 +785,7 @@ def install(args, components):
             acme.context(args.domain, args.public_bind, server, args.acme_test_ca, atomic, regular, args.subscription_domain)
             if not state.get('sandbox'):
                 publish(args.domain, port, html, public_address=args.public_bind, layout=layout,
-                        use_work_sun_web=use_work_sun_web)
+                        use_work_sun_web=use_work_sun_web, address6=getattr(args, 'address6', None))
                 acme.verify_http01(args.domain, args.public_bind, WEB.parent, args.subscription_domain,
                                    address6=getattr(args, 'address6', None))
                 sandbox = acme.issue(args.domain, args.acme_email, server, args.acme_test_ca, WEB.parent, run, args.subscription_domain)

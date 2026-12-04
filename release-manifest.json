@@ -9,7 +9,7 @@
   },
   "compiler": {
     "go": "go1.27.3",
-    "node": "v26.13.1",
+    "node": "none",
     "python": "Python 3.15.2"
   },
   "components": {
@@ -130,13 +130,13 @@
       "users"
     ]
   },
-  "generatedAtUtc": "2026-12-04T08:23:39Z",
+  "generatedAtUtc": "2026-12-04T08:26:32Z",
   "git": {
     "branch": "1.5.0",
-    "buildCommit": "e0c56cfc92736290279273bcd81df51e3f9d789c",
+    "buildCommit": "76bcef82c97d8711da5aa9c0fcf325b1a96fa29f",
     "releaseTag": "v1.5.0-rc.1",
     "repository": "https://github.com/greatxof/3xui-work-sun",
-    "sourceCommit": "e0c56cfc92736290279273bcd81df51e3f9d789c"
+    "sourceCommit": "76bcef82c97d8711da5aa9c0fcf325b1a96fa29f"
   },
   "project": "3xui-work-sun",
   "releaseFiles": {
@@ -163,7 +163,7 @@
     "release/preview_acme.py": "93377d35d2edfa678437bbb27ea689966c12c701913448c66429fc291dd72838",
     "release/preview_amneziawg31.py": "7ebff57d9c2172a3b834290ef58f9accb14cc6bcfc59296e9323226533dda3cc",
     "release/preview_hysteria2.py": "fea37eb3eda094f28dc3ce6377c365dde8346be92426f83ac7cd05ca433045f0",
-    "release/preview_install.py": "2c727fe273291b8f00bd8f008c2eed1c0ddbb393299e2f583dbac1034d5e43b4",
+    "release/preview_install.py": "d496c02582f25d7bc4f62507b199324f5fadd21d4c698cd6a3726860b9068c9e",
     "release/preview_nginx_packages.py": "6e0f6f2de0930ef827db92ef6a147fa3b517ec2c54b0fa21d0b85fa58f2c8bb7",
     "release/preview_openvpn.py": "dfb562c33f26f736ec87b1573dbe1522e9c70304d62b5ffd2571f3d37d4f8451",
     "release/preview_panel_api.py": "ffcf7fa36ab994b55366d556003d718904d8dba48f051da2ff2eedb1a53fb2de",
