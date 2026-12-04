@@ -31,17 +31,41 @@ PINNED_FILES = {
 }
 V1_0_0_PANEL_SHA256 = '528593fe3d117df91dd82fbd1ff5eb85676cad488e9f38f0b57b12f158b7ec6d'
 WORK_SUN_PANEL_SHA256 = '661a47a75bae7a661b53e574565718cb4f325dca721f74b87e45da9f64f7a4dc'
+V1_5_0_RC1_PANEL_SHA256 = '23b8fad9ee65c307c469264f5a78fe4199a6e10d509c0ff738655355e5ec313b'
 ALLOWED_PANEL_SHA256S = frozenset({
     PINNED_FILES['panel/x-ui'],
     V1_0_0_PANEL_SHA256,
     WORK_SUN_PANEL_SHA256,
+    V1_5_0_RC1_PANEL_SHA256,
 })
 
 
-def matches_pinned_files(files_map):
+def _manifest_panel_sha256s():
+    """Return panel/x-ui SHA-256 entries from local release-manifest.json if present."""
+    found = set()
+    for base in (Path(__file__).resolve().parents[1], Path('/opt/3xui-work-sun')):
+        mpath = base / 'release-manifest.json'
+        if not mpath.is_file() or mpath.is_symlink():
+            continue
+        try:
+            data = json.loads(mpath.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        sha_val = (data.get('artifactFiles') or {}).get('panel/x-ui')
+        if isinstance(sha_val, str) and len(sha_val) == 64:
+            found.add(sha_val)
+        xui_assets = ((data.get('components') or {}).get('x-ui') or {}).get('assets') or {}
+        for val in xui_assets.values():
+            if isinstance(val, str) and len(val) == 64:
+                found.add(val)
+    return found
+
+
+def matches_pinned_files(files_map, extra_panel_sha256s=()):
     if not isinstance(files_map, dict) or set(files_map.keys()) != set(PINNED_FILES.keys()):
         return False
-    if files_map.get('panel/x-ui') not in ALLOWED_PANEL_SHA256S:
+    allowed = ALLOWED_PANEL_SHA256S | _manifest_panel_sha256s() | set(extra_panel_sha256s)
+    if files_map.get('panel/x-ui') not in allowed:
         return False
     return all(files_map.get(k) == v for k, v in PINNED_FILES.items() if k != 'panel/x-ui')
 

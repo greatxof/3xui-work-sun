@@ -20,6 +20,7 @@ import preview_two_domain as two
 import security_hardening as sec
 import sub_sort_order as sort_order
 import udp_443_redirect as udp443
+import upgrade_candidate as ownership
 import xhttp_hardening as xhttp
 
 
@@ -230,6 +231,14 @@ class Ws2CamouflageAndUdp443Tests(unittest.TestCase):
             self.assertTrue((Path(tmp) / 'hy2.nft').is_file())
             self.assertTrue((Path(tmp) / 'hy2.service').is_file())
             self.assertIn('udp dport 443 redirect to :24443', calls[0][1])
+
+    def test_matches_pinned_files_accepts_signed_release_panel_sha(self):
+        files_map = dict(ownership.PINNED_FILES)
+        files_map['panel/x-ui'] = ownership.V1_5_0_RC1_PANEL_SHA256
+        self.assertTrue(ownership.matches_pinned_files(files_map))
+        files_map['panel/x-ui'] = '0' * 64
+        self.assertFalse(ownership.matches_pinned_files(files_map))
+        self.assertTrue(ownership.matches_pinned_files(files_map, extra_panel_sha256s=('0' * 64,)))
 
 
 if __name__ == '__main__':

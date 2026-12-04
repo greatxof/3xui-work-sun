@@ -9,7 +9,7 @@
   },
   "compiler": {
     "go": "go1.27.3",
-    "node": "none",
+    "node": "v26.13.1",
     "python": "Python 3.15.2"
   },
   "components": {
@@ -130,13 +130,13 @@
       "users"
     ]
   },
-  "generatedAtUtc": "2026-12-04T08:12:50Z",
+  "generatedAtUtc": "2026-12-04T08:17:59Z",
   "git": {
     "branch": "1.5.0",
-    "buildCommit": "fc9444c505969fb6fb38e84ac6676ac3a7ff84a9",
+    "buildCommit": "ee6e1355669de943f2334c54a5645a0815a22ad3",
     "releaseTag": "v1.5.0-rc.1",
     "repository": "https://github.com/greatxof/3xui-work-sun",
-    "sourceCommit": "fc9444c505969fb6fb38e84ac6676ac3a7ff84a9"
+    "sourceCommit": "ee6e1355669de943f2334c54a5645a0815a22ad3"
   },
   "project": "3xui-work-sun",
   "releaseFiles": {
@@ -184,7 +184,7 @@
     "release/sub_sort_order.py": "4d441fe9ce6c20a1368f6b561e961afd6c30b17c829ee884b53dba168c4f9f6b",
     "release/udp_443_redirect.py": "f34ce5ef0c999d71b9b130989dfd8b2a91d7df09dadd7d214fe81286029f2f38",
     "release/universal_installer.py": "1c8b9b0f45e2b8e2d7ac867c58db55117cc7010969ff0180fba878dc62d2d8d7",
-    "release/upgrade_candidate.py": "ca94f08eef511cc53c11ba67145db86f89adc96c63775fc94fede7b0dcff6a8a",
+    "release/upgrade_candidate.py": "3c9fe068d3063a4717f5e04596ecd011424b62b86bc5a8ccefe2036f6ecb0c52",
     "release/veth_guard.py": "f3307432829b3aa1a35ee4cfeae715a1a35d4fe7fbe22b1ee7db6e14360e8bc3",
     "release/vps_geo_remark.py": "272f546de39654bf4889496c1e8aef12a2119a0179ec4b14f9313b7369fcc1e9",
     "release/warp_presets.py": "af2b6f8d705b8e0a3f9da3f3321f1ae2c4646fe218c32346ddfb6abed542f169",
