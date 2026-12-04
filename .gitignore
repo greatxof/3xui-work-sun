@@ -41,3 +41,4 @@ logs/
 tmp/
 .cache/
 .stage*/
+sonar-project.properties

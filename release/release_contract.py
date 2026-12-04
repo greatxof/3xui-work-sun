@@ -168,22 +168,21 @@ def verify_ed25519_signature(data_bytes, signature_bytes, pubkey_path, *, openss
             )
             if result.returncode != 0:
                 raise SignatureVerificationError('Ed25519 signature verification failed')
-            return True
+    else:
+        try:
+            from cryptography.exceptions import InvalidSignature
+            from cryptography.hazmat.primitives import serialization
+            from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+        except ImportError as exc:  # pragma: no cover
+            raise SignatureVerificationError('neither openssl nor cryptography is available for Ed25519 verify') from exc
 
-    try:
-        from cryptography.exceptions import InvalidSignature
-        from cryptography.hazmat.primitives import serialization
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-    except ImportError as exc:  # pragma: no cover
-        raise SignatureVerificationError('neither openssl nor cryptography is available for Ed25519 verify') from exc
-
-    key_obj = serialization.load_pem_public_key(pubkey.read_bytes())
-    if not isinstance(key_obj, Ed25519PublicKey):
-        raise SignatureVerificationError('public key is not Ed25519')
-    try:
-        key_obj.verify(bytes(signature_bytes), data_bytes)
-    except InvalidSignature as exc:
-        raise SignatureVerificationError('Ed25519 signature verification failed') from exc
+        key_obj = serialization.load_pem_public_key(pubkey.read_bytes())
+        if not isinstance(key_obj, Ed25519PublicKey):
+            raise SignatureVerificationError('public key is not Ed25519')
+        try:
+            key_obj.verify(bytes(signature_bytes), data_bytes)
+        except InvalidSignature as exc:
+            raise SignatureVerificationError('Ed25519 signature verification failed') from exc
     return True
 
 

@@ -70,19 +70,18 @@ def validate_ssrf_https_url(raw_url: str, resolver: Callable[..., list[Any]] = s
     if ip_literal is not None:
         if _is_blocked_ip(ip_literal):
             raise SubAggregatorError(f"blocked non-public IP literal: {hostname}")
-        return parsed
-
-    try:
-        infos = resolver(hostname, None, type=socket.SOCK_STREAM)
-    except OSError as exc:
-        raise SubAggregatorError(f"cannot resolve host {hostname}: {exc}") from exc
-    if not infos:
-        raise SubAggregatorError(f"host {hostname} resolved to no addresses")
-    for info in infos:
-        addr_str = info[4][0].split("%", 1)[0]
-        ip_obj = ipaddress.ip_address(addr_str)
-        if _is_blocked_ip(ip_obj):
-            raise SubAggregatorError(f"blocked private/non-global resolved IP for {hostname}")
+    else:
+        try:
+            infos = resolver(hostname, None, type=socket.SOCK_STREAM)
+        except OSError as exc:
+            raise SubAggregatorError(f"cannot resolve host {hostname}: {exc}") from exc
+        if not infos:
+            raise SubAggregatorError(f"host {hostname} resolved to no addresses")
+        for info in infos:
+            addr_str = info[4][0].split("%", 1)[0]
+            ip_obj = ipaddress.ip_address(addr_str)
+            if _is_blocked_ip(ip_obj):
+                raise SubAggregatorError(f"blocked private/non-global resolved IP for {hostname}")
     return parsed
 
 

@@ -85,25 +85,23 @@ def validate_ssrf_https_url(raw_url: str, *, allow_private: bool = False) -> url
     parsed = urllib.parse.urlparse(trimmed)
     if parsed.scheme.lower() != 'https' or not parsed.hostname:
         raise RoscomVPNSyncError(f'only https:// URLs with valid host are allowed: {raw_url!r}')
-    if allow_private:
-        return parsed
-
-    host = parsed.hostname
-    try:
-        ipaddress.ip_address(host.strip('[]'))
-        resolved = [host.strip('[]')]
-    except ValueError:
+    if not allow_private:
+        host = parsed.hostname
         try:
-            infos = socket.getaddrinfo(host, parsed.port or 443, type=socket.SOCK_STREAM)
-        except OSError as exc:
-            raise RoscomVPNSyncError(f'cannot resolve host {host!r}: {exc}') from exc
-        resolved = [info[4][0] for info in infos if info and len(info) >= 5 and info[4]]
+            ipaddress.ip_address(host.strip('[]'))
+            resolved = [host.strip('[]')]
+        except ValueError:
+            try:
+                infos = socket.getaddrinfo(host, parsed.port or 443, type=socket.SOCK_STREAM)
+            except OSError as exc:
+                raise RoscomVPNSyncError(f'cannot resolve host {host!r}: {exc}') from exc
+            resolved = [info[4][0] for info in infos if info and len(info) >= 5 and info[4]]
 
-    if not resolved:
-        raise RoscomVPNSyncError(f'host {host!r} resolved to no addresses')
-    for ip_str in resolved:
-        if is_blocked_ip_address(ip_str):
-            raise RoscomVPNSyncError(f'blocked non-public target address {ip_str} for {host!r}')
+        if not resolved:
+            raise RoscomVPNSyncError(f'host {host!r} resolved to no addresses')
+        for ip_str in resolved:
+            if is_blocked_ip_address(ip_str):
+                raise RoscomVPNSyncError(f'blocked non-public target address {ip_str} for {host!r}')
     return parsed
 
 

@@ -133,7 +133,7 @@ class PublishTest(unittest.TestCase):
             with mock.patch.object(module, 'preflight_nginx'), mock.patch.object(module, 'sandbox_listener_available') as probe, mock.patch.object(module, 'run'), mock.patch.object(module, 'check_http'), mock.patch.object(module, 'check_sandbox_https') as check:
                 module.publish('example.test', 18080, b'html', sandbox)
                 probe.assert_called_once()
-                check.assert_called_once_with('example.test', b'html')
+                check.assert_called_once_with('example.test', b'html', '/tmp/sandbox-cert.pem', port=18443)
                 text = module.NGINX.read_text()
                 self.assertEqual(text.count('listen 127.0.0.1:18443 ssl;'), 2)
                 self.assertIn('server_name panel.example.test;', text)

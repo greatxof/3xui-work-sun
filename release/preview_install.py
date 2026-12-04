@@ -244,13 +244,11 @@ def check_http_redirect(domain, port):
     raise RuntimeError('HTTP to HTTPS redirect verification failed after Nginx reload')
 
 
-def check_sandbox_https(domain, expected, certificate=None, public_address=None, layout=None):
-    verified = bool(certificate or public_address)
-    context = (ssl.create_default_context(cafile=certificate) if verified else
-               ssl._create_unverified_context())  # Existing isolated 04A mode.
-    port = 443 if verified else 18443
+def check_sandbox_https(domain, expected, certificate=None, public_address=None, layout=None, port=None):
+    context = ssl.create_default_context(cafile=certificate)
+    target_port = port if port is not None else (443 if (certificate or public_address) else 18443)
     def get(name, path='/'):
-        with socket.create_connection((public_address or '127.0.0.1', port), timeout=10) as raw:
+        with socket.create_connection((public_address or '127.0.0.1', target_port), timeout=10) as raw:
             with context.wrap_socket(raw, server_hostname=name) as tls:
                 tls.sendall(f'GET {path} HTTP/1.1\r\nHost: {name}\r\nConnection: close\r\n\r\n'.encode())
                 response = http.client.HTTPResponse(tls)
@@ -484,7 +482,7 @@ def publish(domain, port, html, sandbox=None, subscriptions=None, transports=Fal
             else:
                 check_sandbox_https(domain, html, sandbox[0])
         elif sandbox:
-            check_sandbox_https(domain, html)
+            check_sandbox_https(domain, html, sandbox[0], port=18443)
         ready = {'phase': 'READY', 'domain': domain, 'port': port,
                  'html': digest(html), 'nginx': digest(newconfig), 'sandbox': bool(sandbox)}
         if layout:
@@ -530,7 +528,7 @@ def publish(domain, port, html, sandbox=None, subscriptions=None, transports=Fal
                 elif existing_transport:
                     check_sandbox_https(domain, oldweb, sandbox[0])
                 elif state.get('sandbox'):
-                    check_sandbox_https(domain, oldweb)
+                    check_sandbox_https(domain, oldweb, sandbox[0] if sandbox else None, port=18443)
                 atomic(STATE, (json.dumps(state) + '\n').encode(), 0o600)
         except Exception as recovery:
             raise RuntimeError(f'RECOVERY_REQUIRED: {error}; restoration failed: {recovery}') from recovery
