@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import secrets
 import subprocess
+import urllib.parse
 import uuid
 
 try:
@@ -193,12 +194,46 @@ def _unique_email(base_email: str, existing_emails_lower: set[str]) -> str:
     return cand
 
 
+def _unique_sub_id(existing_sub_ids: set[str], preferred: str | None = None) -> str:
+    if preferred and preferred not in existing_sub_ids:
+        existing_sub_ids.add(preferred)
+        return preferred
+    while True:
+        cand = secrets.token_urlsafe(24)
+        if cand not in existing_sub_ids:
+            existing_sub_ids.add(cand)
+            return cand
+
+
+def _parse_client_entries(existing_clients: list[dict]) -> list[tuple[str, str, set[int]]]:
+    parsed: list[tuple[str, str, set[int]]] = []
+    for entry in existing_clients or []:
+        if not isinstance(entry, dict):
+            continue
+        rec = entry.get('client') if isinstance(entry.get('client'), dict) else entry
+        email = str(rec.get('email') or '').strip()
+        sid = str(rec.get('subId') or rec.get('sub_id') or '').strip()
+        raw_ids = entry.get('inboundIds') or rec.get('inboundIds') or []
+        ib_ids = {int(i) for i in raw_ids if str(i).isdigit()}
+        parsed.append((email, sid, ib_ids))
+    return parsed
+
+
+def _inbound_has_clients(row: dict, inbound_id: int, client_entries: list[tuple[str, str, set[int]]]) -> bool:
+    settings = _json_obj(row.get('settings'))
+    clients = settings.get('clients')
+    if isinstance(clients, list) and len(clients) > 0:
+        return True
+    return any(inbound_id in ib_ids for _, _, ib_ids in client_entries)
+
+
 def build_ipv6_inbound_specs(
     *,
     address6: str,
     domain: str = '',
     existing_inbounds: list[dict] | None = None,
     existing_emails: set[str] | list[str] | None = None,
+    existing_sub_ids: set[str] | list[str] | None = None,
     vision_port: int = DEFAULT_VISION_V6_PORT,
     xhttp_port: int = DEFAULT_XHTTP_V6_PORT,
     xray_bin: Path | None = DEFAULT_XRAY_BIN,
@@ -212,6 +247,7 @@ def build_ipv6_inbound_specs(
     rows = list(existing_inbounds or [])
     used_ports = {int(r['port']) for r in rows if isinstance(r, dict) and r.get('port')}
     emails_lower = {str(e).casefold() for e in (existing_emails or []) if str(e).strip()}
+    used_sub_ids = {str(s).strip() for s in (existing_sub_ids or []) if str(s).strip()}
 
     tpl = _extract_reality_template(rows, domain)
     priv_key, pub_key = _generate_reality_keys(
@@ -221,7 +257,8 @@ def build_ipv6_inbound_specs(
         run_cmd_fn=run_cmd_fn,
     )
     resolved_flag = vps_flag if vps_flag is not None else vps_geo_remark.detect_vps_flag()
-    shared_sub_id = sub_id or secrets.token_urlsafe(24)
+    vision_sub_id = _unique_sub_id(used_sub_ids, sub_id)
+    xhttp_sub_id = _unique_sub_id(used_sub_ids)
 
     def _reality_settings() -> dict:
         return {
@@ -278,7 +315,7 @@ def build_ipv6_inbound_specs(
         'enable': True,
         'expiryTime': 0,
         'totalGB': 0,
-        'subId': shared_sub_id,
+        'subId': vision_sub_id,
     }
 
     xhttp_settings = xhttp_hardening.apply_anti_16kb({
@@ -317,7 +354,7 @@ def build_ipv6_inbound_specs(
         'enable': True,
         'expiryTime': 0,
         'totalGB': 0,
-        'subId': shared_sub_id,
+        'subId': xhttp_sub_id,
     }
 
     return [
@@ -341,71 +378,137 @@ def provision_ipv6_inbounds(
     firewall_kwargs: dict | None = None,
     allow_documentation: bool = False,
 ) -> dict:
-    """Idempotently create dedicated IPv6 starter inbounds via Panel API."""
+    """Idempotently create dedicated IPv6 starter inbounds and attach starter clients via Panel API."""
     norm_v6 = _validate_ipv6_listen(address6, allow_documentation=allow_documentation)
     existing_inbounds = list(api.call('inbounds/list') or [])
     existing_clients = list(api.call('clients/list') or [])
 
     by_tag = {str(r.get('tag') or ''): r for r in existing_inbounds if isinstance(r, dict)}
-    existing_emails = {
-        str((c.get('client') if isinstance(c.get('client'), dict) else c).get('email') or '').strip()
-        for c in existing_clients
-        if isinstance(c, dict)
-    }
+    client_entries = _parse_client_entries(existing_clients)
+    existing_emails = {email for email, _, _ in client_entries if email}
+    existing_sub_ids = {sid for _, sid, _ in client_entries if sid}
+    by_sub_id = {sid: (email, ib_ids) for email, sid, ib_ids in client_entries if sid and email}
+    by_email_lower = {email.casefold(): (email, sid, ib_ids) for email, sid, ib_ids in client_entries if email}
+
+    target_existing_client = by_sub_id.get(sub_id.strip()) if isinstance(sub_id, str) and sub_id.strip() else None
 
     missing_tags = [tag for tag in IPV6_INBOUND_TAGS if tag not in by_tag]
     created_items: list[dict] = []
     preserved_items: list[dict] = []
+    attached_items: list[dict] = []
     active_ports: list[int] = []
+    tag_to_id: dict[str, int] = {}
+    tag_has_clients: dict[str, bool] = {}
 
     for tag in IPV6_INBOUND_TAGS:
         if tag in by_tag:
             row = by_tag[tag]
+            ib_id = int(row['id'])
             port = int(row.get('port') or 0)
             if port:
                 active_ports.append(port)
+            tag_to_id[tag] = ib_id
+            tag_has_clients[tag] = _inbound_has_clients(row, ib_id, client_entries)
             preserved_items.append({
-                'id': row.get('id'),
+                'id': ib_id,
                 'tag': tag,
                 'port': port,
                 'listen': row.get('listen'),
                 'remark': row.get('remark'),
             })
 
-    if missing_tags:
+    need_specs = bool(missing_tags) or (
+        target_existing_client is None
+        and any(not tag_has_clients.get(tag, False) for tag in tag_to_id)
+    )
+    specs_by_tag: dict[str, dict] = {}
+    if need_specs:
         specs = build_ipv6_inbound_specs(
             address6=norm_v6,
             domain=domain,
             existing_inbounds=existing_inbounds,
             existing_emails=existing_emails,
+            existing_sub_ids=existing_sub_ids,
             vision_port=vision_port,
             xhttp_port=xhttp_port,
             xray_bin=xray_bin,
             run_cmd_fn=run_cmd_fn,
             vps_flag=vps_flag,
-            sub_id=sub_id,
+            sub_id=None if target_existing_client else sub_id,
             allow_documentation=allow_documentation,
         )
-        for spec in specs:
-            if spec['tag'] not in missing_tags:
+        specs_by_tag = {spec['tag']: spec for spec in specs}
+
+    created_by_tag: dict[str, dict] = {}
+    for tag in missing_tags:
+        spec = specs_by_tag[tag]
+        payload = copy.deepcopy(spec['inbound'])
+        created = api.call('inbounds/add', payload)
+        inbound_id = int(created['id'])
+        rank = sub_sort_order.DEFAULT_TAG_ORDER.get(tag)
+        if rank is not None:
+            api.call(sub_sort_order.SUB_SORT_ROUTE.format(id=inbound_id), {'subSortIndex': rank})
+        active_ports.append(int(payload['port']))
+        tag_to_id[tag] = inbound_id
+        tag_has_clients[tag] = False
+        item = {
+            'id': inbound_id,
+            'tag': tag,
+            'port': int(payload['port']),
+            'listen': payload['listen'],
+            'remark': payload['remark'],
+            'email': '',
+            'subSortIndex': rank,
+        }
+        created_items.append(item)
+        created_by_tag[tag] = item
+
+    if target_existing_client is not None:
+        target_email, attached_ids = target_existing_client
+        missing_attach_ids = [
+            tag_to_id[tag] for tag in IPV6_INBOUND_TAGS
+            if tag in tag_to_id and tag_to_id[tag] not in attached_ids
+        ]
+        if missing_attach_ids:
+            api.call(
+                f'clients/{urllib.parse.quote(target_email, safe="")}/attach',
+                {'inboundIds': missing_attach_ids},
+            )
+            for tag in IPV6_INBOUND_TAGS:
+                ib_id = tag_to_id.get(tag)
+                if ib_id in missing_attach_ids:
+                    if tag in created_by_tag:
+                        created_by_tag[tag]['email'] = target_email
+                    attached_items.append({'inboundId': ib_id, 'tag': tag, 'email': target_email})
+    else:
+        default_emails = {
+            DEFAULT_VISION_V6_TAG: DEFAULT_VISION_V6_EMAIL,
+            DEFAULT_XHTTP_V6_TAG: DEFAULT_XHTTP_V6_EMAIL,
+        }
+        for tag in IPV6_INBOUND_TAGS:
+            ib_id = tag_to_id.get(tag)
+            if ib_id is None or tag_has_clients.get(tag, False):
                 continue
-            payload = copy.deepcopy(spec['inbound'])
-            created = api.call('inbounds/add', payload)
-            inbound_id = created['id']
-            api.call('clients/add', {'client': spec['client'], 'inboundIds': [inbound_id]})
-            rank = sub_sort_order.DEFAULT_TAG_ORDER.get(spec['tag'])
-            if rank is not None:
-                api.call(sub_sort_order.SUB_SORT_ROUTE.format(id=inbound_id), {'subSortIndex': rank})
-            active_ports.append(int(payload['port']))
-            created_items.append({
-                'id': inbound_id,
-                'tag': spec['tag'],
-                'port': int(payload['port']),
-                'listen': payload['listen'],
-                'remark': payload['remark'],
-                'email': spec['client']['email'],
-                'subSortIndex': rank,
-            })
+            default_email = default_emails[tag]
+            existing_match = by_email_lower.get(default_email.casefold())
+            if existing_match is not None and tag not in created_by_tag:
+                ex_email, _, ex_ib_ids = existing_match
+                if ib_id not in ex_ib_ids:
+                    api.call(
+                        f'clients/{urllib.parse.quote(ex_email, safe="")}/attach',
+                        {'inboundIds': [ib_id]},
+                    )
+                    ex_ib_ids.add(ib_id)
+                    attached_items.append({'inboundId': ib_id, 'tag': tag, 'email': ex_email})
+            else:
+                client_payload = copy.deepcopy(specs_by_tag[tag]['client'])
+                api.call('clients/add', {'client': client_payload, 'inboundIds': [ib_id]})
+                c_email = client_payload['email']
+                by_email_lower[c_email.casefold()] = (c_email, client_payload['subId'], {ib_id})
+                if tag in created_by_tag:
+                    created_by_tag[tag]['email'] = c_email
+                else:
+                    attached_items.append({'inboundId': ib_id, 'tag': tag, 'email': c_email})
 
     firewall_result = None
     if apply_firewall and active_ports:
@@ -415,10 +518,11 @@ def provision_ipv6_inbounds(
         firewall_result = dualstack.ensure_firewall_and_forwarding(**fw_args)
 
     return {
-        'status': 'created' if created_items else 'unchanged',
+        'status': 'created' if created_items else ('repaired' if attached_items else 'unchanged'),
         'address6': norm_v6,
         'created': created_items,
         'preserved': preserved_items,
+        'attached': attached_items,
         'ports': sorted(set(active_ports)),
         'firewall': firewall_result,
     }

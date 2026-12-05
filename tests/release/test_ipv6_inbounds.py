@@ -55,8 +55,38 @@ class FakePanelAPI:
             self.inbounds.append(row)
             return dict(row)
         if route == 'clients/add':
-            self.clients.append({'client': dict(payload['client']), 'inboundIds': list(payload['inboundIds'])})
+            client = dict(payload['client'])
+            sub_id = str(client.get('subId') or '').strip()
+            email = str(client.get('email') or '').strip()
+            if sub_id:
+                for entry in self.clients:
+                    rec = entry.get('client', entry)
+                    if str(rec.get('subId') or '').strip() == sub_id and str(rec.get('email') or '').strip() != email:
+                        raise RuntimeError(f'subId already in use: {sub_id}')
+            ib_ids = [int(i) for i in payload['inboundIds']]
+            self.clients.append({'client': client, 'inboundIds': ib_ids})
+            for row in self.inbounds:
+                if row['id'] in ib_ids:
+                    row.setdefault('settings', {'clients': [], 'decryption': 'none'})
+                    row['settings'].setdefault('clients', []).append(client)
             return {'ok': True}
+        if route.startswith('clients/') and route.endswith('/attach'):
+            email = route[len('clients/'):-len('/attach')]
+            ib_ids = [int(i) for i in payload['inboundIds']]
+            for entry in self.clients:
+                rec = entry.get('client', entry)
+                if str(rec.get('email') or '').strip() == email:
+                    cur = list(entry.setdefault('inboundIds', []))
+                    for ib_id in ib_ids:
+                        if ib_id not in cur:
+                            cur.append(ib_id)
+                        for row in self.inbounds:
+                            if row['id'] == ib_id:
+                                row.setdefault('settings', {'clients': [], 'decryption': 'none'})
+                                row['settings'].setdefault('clients', []).append(dict(rec))
+                    entry['inboundIds'] = cur
+                    return {'ok': True}
+            raise RuntimeError(f'client not found: {email}')
         if route.endswith('/subSortIndex'):
             ib_id = int(route.split('/')[1])
             for row in self.inbounds:
@@ -178,8 +208,8 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
         self.assertEqual(len(v6_clients), 2)
         emails = {c['email'] for c in v6_clients}
         self.assertEqual(emails, {'starter-reality-vision-v6', 'starter-xhttp-reality-v6'})
-        # Both share a subId so a single IPv6 starter subscription serves both protocols
-        self.assertEqual(len({c['subId'] for c in v6_clients}), 1)
+        # Each distinct ClientRecord must have its own unique subId (panel enforces UNIQUE(sub_id) per email)
+        self.assertEqual(len({c['subId'] for c in v6_clients}), 2)
 
         # Idempotent re-run (--upgrade --ipv6 enable) must not duplicate
         calls_before = len(api.calls)
@@ -197,6 +227,112 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
         new_routes = [r for r, _ in api.calls[calls_before:]]
         self.assertNotIn('inbounds/add', new_routes)
         self.assertNotIn('clients/add', new_routes)
+
+    def test_upgrade_with_existing_sub_id_attaches_instead_of_failing(self):
+        api = FakePanelAPI(
+            inbounds=_base_inbounds(),
+            clients=[
+                {'client': {'email': 'starter-main', 'subId': 'sub-existing-rfc-token'}, 'inboundIds': [1, 3]},
+            ],
+        )
+        res = ipv6_mod.provision_ipv6_inbounds(
+            api,
+            address6=RFC_V6,
+            domain='example.com',
+            run_cmd_fn=_fake_x25519,
+            vps_flag='🌐',
+            sub_id='sub-existing-rfc-token',
+            allow_documentation=True,
+        )
+        self.assertEqual(res['status'], 'created')
+        self.assertEqual(len(res['created']), 2)
+        self.assertEqual(len(res['attached']), 2)
+        routes = [r for r, _ in api.calls]
+        self.assertIn('clients/starter-main/attach', routes)
+        self.assertNotIn('clients/add', routes)
+        attached_ids = set(api.clients[0]['inboundIds'])
+        self.assertTrue({item['id'] for item in res['created']}.issubset(attached_ids))
+
+        # Second run is completely idempotent
+        calls_before = len(api.calls)
+        res2 = ipv6_mod.provision_ipv6_inbounds(
+            api,
+            address6=RFC_V6,
+            domain='example.com',
+            run_cmd_fn=_fake_x25519,
+            vps_flag='🌐',
+            sub_id='sub-existing-rfc-token',
+            allow_documentation=True,
+        )
+        self.assertEqual(res2['status'], 'unchanged')
+        self.assertEqual(res2['attached'], [])
+        new_routes = [r for r, _ in api.calls[calls_before:]]
+        self.assertNotIn('clients/starter-main/attach', new_routes)
+
+    def test_recovery_attaches_missing_clients_and_applies_firewall_when_inbounds_already_exist(self):
+        # Simulates partial run where both IPv6 inbounds exist, 20443 has its client,
+        # and 20444 was left without any client attached.
+        existing_inbounds = _base_inbounds() + [
+            {
+                'id': 9,
+                'tag': 'VLESS-REALITY-VISION-IPV6',
+                'port': 20443,
+                'listen': RFC_V6,
+                'protocol': 'vless',
+                'remark': '🌐 ⚡ VLESS REALITY Vision [IPv6]',
+                'settings': {'clients': [{'id': 'uuid-v6-1', 'email': 'starter-reality-vision-v6', 'subId': 'sub-v6-1'}], 'decryption': 'none'},
+            },
+            {
+                'id': 10,
+                'tag': 'VLESS-REALITY-XHTTP-H2-IPV6',
+                'port': 20444,
+                'listen': RFC_V6,
+                'protocol': 'vless',
+                'remark': '🌐 🚀 VLESS XHTTP REALITY [IPv6]',
+                'settings': {'clients': [], 'decryption': 'none'},
+            },
+        ]
+        api = FakePanelAPI(
+            inbounds=existing_inbounds,
+            clients=[
+                {'client': {'email': 'starter-reality-vision-v6', 'subId': 'sub-v6-1'}, 'inboundIds': [9]},
+            ],
+        )
+
+        res = ipv6_mod.provision_ipv6_inbounds(
+            api,
+            address6=RFC_V6,
+            domain='example.com',
+            run_cmd_fn=_fake_x25519,
+            vps_flag='🌐',
+            apply_firewall=True,
+            firewall_kwargs={'dry_run': True},
+            allow_documentation=True,
+        )
+        self.assertEqual(res['status'], 'repaired')
+        self.assertEqual(res['created'], [])
+        self.assertEqual(len(res['preserved']), 2)
+        self.assertEqual(len(res['attached']), 1)
+        self.assertEqual(res['attached'][0]['tag'], 'VLESS-REALITY-XHTTP-H2-IPV6')
+        self.assertEqual(res['attached'][0]['email'], 'starter-xhttp-reality-v6')
+        self.assertIsNotNone(res['firewall'])
+        self.assertIn('meta nfproto ipv6 tcp dport { 20443, 20444 } accept', res['firewall']['ruleset'])
+
+        # Third run: both inbounds have clients -> unchanged, firewall still applied
+        res2 = ipv6_mod.provision_ipv6_inbounds(
+            api,
+            address6=RFC_V6,
+            domain='example.com',
+            run_cmd_fn=_fake_x25519,
+            vps_flag='🌐',
+            apply_firewall=True,
+            firewall_kwargs={'dry_run': True},
+            allow_documentation=True,
+        )
+        self.assertEqual(res2['status'], 'unchanged')
+        self.assertEqual(res2['attached'], [])
+        self.assertIsNotNone(res2['firewall'])
+        self.assertIn('meta nfproto ipv6 tcp dport { 20443, 20444 } accept', res2['firewall']['ruleset'])
 
     def test_port_and_email_collision_avoidance(self):
         inbounds = _base_inbounds() + [{'id': 99, 'tag': 'CUSTOM', 'port': 20443, 'listen': '0.0.0.0'}]

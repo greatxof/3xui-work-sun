@@ -2,6 +2,15 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [v1.5.3] — 2026-12-05
+
+### Fixed
+- **Устранение ошибки `subId already in use` при провижининге отдельных IPv6-инбаундов (`release/preview_ipv6_inbounds.py`):**
+  - каждому отдельному стартовому клиенту (`starter-reality-vision-v6` и `starter-xhttp-reality-v6`) теперь назначается уникальный `subId` без пересечения между собой и с существующими клиентами в БД (в соответствии с инвариантом `ClientService.Create`);
+  - если передан `sub_id`, уже принадлежащий существующему клиенту в панели, новые IPv6 `inboundIds` привязываются к нему через `POST /panel/api/clients/<email>/attach` без вызова `clients/add`;
+  - добавлено идемпотентное восстановление после частичного прогона: если `VLESS-REALITY-VISION-IPV6` / `VLESS-REALITY-XHTTP-H2-IPV6` уже созданы, но стартовый клиент к ним не привязан, повторный запуск `--upgrade --ipv6 enable` или `3xui-work-sun inbound create-ipv6` допривязывает недостающего клиента (`status: "repaired"`) и гарантированно применяет правила фаервола (`nftables`/`ufw`/`ip6tables`) и `dualstack-state.json`.
+- **Регрессионные тесты:** в `tests/release/test_ipv6_inbounds.py` добавлена проверка `subId already in use` в `FakePanelAPI` и тесты на сценарии апгрейда с существующим `subId` и восстановления недостающих клиентов + правил фаервола.
+
 ## [v1.5.2] — 2026-12-05
 
 ### Added
