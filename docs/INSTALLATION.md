@@ -52,21 +52,36 @@ sudo apt-get install -y --no-install-recommends wireguard-tools dnsutils iputils
 
 Репозиторий проекта: `https://github.com/greatxof/3xui-work-sun.git` (публичный репозиторий, ветка по умолчанию: `main`). Авторизация GitHub (`GH_TOKEN`, PAT или SSH-ключи) **не требуется**.
 
-### Установка в одну команду (`quick-install.sh`, релиз `v1.5.0`)
+### Запуск одной командой (`quick-install.sh`, релиз `v1.5.5`)
 
 ```bash
-# 1) Чистая установка без IPv6 (IPv4-only; требуются DNS A-записи для example.com и sub.example.com):
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --domain example.com --sub-domain sub.example.com --acme-email admin@example.com --ipv6 disable --web-placeholder xonix
+# 1) Чистая установка (IPv4-only):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash
 
-# 2) Чистая установка с IPv6 (Dual-Stack IPv4+IPv6; требуются DNS-записи A и AAAA для example.com и sub.example.com):
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --domain example.com --sub-domain sub.example.com --acme-email admin@example.com --ipv6 enable --web-placeholder xonix
+# 2) Чистая установка с полным IPv6 (Dual-Stack: Xray VLESS-REALITY Vision/XHTTP + OpenVPN UDP/TCP + NAT66):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --ipv6 enable
 
-# 3) Обновление с предыдущей версии (v1.4.3 -> v1.5.0; сохраняет SQLite, PKI OpenVPN и всех клиентов, создаёт бэкап):
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade
+# 3) Обновление существующего сервера до последней версии (бэкап, сохранение БД/PKI/клиентов + IPv6):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade --ipv6 enable
 
-# 4) Установка в роли транзитного узла (--role ru-relay, прозрачный TCP/UDP :443 relay без панели, БД и ACME):
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --role ru-relay --domain relay.example.com --upstream example.com:443
+# 4) Неинтерактивный пример (RFC-заглушки example.com / sub.example.com -> 198.51.100.10 / 2001:db8::10):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
+  --domain example.com --sub-domain sub.example.com --acme-email admin@example.com --ipv6 enable --web-placeholder xonix
 ```
+
+### Что делать дальше (после установки)
+
+1. **Открыть панель и получить учётные данные:** URL панели (`https://example.com/<panel_path>/`), логин, пароль и API-токен выводятся в конце работы `quick-install.sh` и сохраняются в `/var/lib/3xui-pro-fork/preview-panel.json` (`chmod 0600`).
+2. **Подключить клиентов:**
+   - **Подписки (VLESS-REALITY Vision/XHTTP IPv4 & IPv6, Hysteria2, AWG, WG):** скопируйте `https://sub.example.com/<subPath>/<subId>` из панели в клиент (`Happ`, `Incy`, `v2rayN`, `v2rayNG`, `Mihomo`, `sing-box`).
+   - **Профили OpenVPN (`.ovpn`):** стартовый IPv4-профиль лежит в `/root/starter-openvpn.ovpn`; профили для IPv4 (`:41194`), IPv6 UDP (`:21194`) и IPv6 TCP (`:21195`) скачиваются из карточки клиента в панели или по ссылке `https://sub.example.com/<subPath>/ovpn/<subId>.ovpn`.
+3. **Базовая проверка на VPS и CLI `3xui-work-sun`:**
+   ```bash
+   systemctl status 3xui-pro-fork.service nginx.service 'x-ui-openvpn@*' --no-pager
+   ss -tulnp | grep -E "443|20443|20444|21194|21195|24443|29177|41194|51820"
+   nft list ruleset
+   3xui-work-sun inbound create-ipv6
+   ```
 
 Новые флаги `v1.5.0+` / `v1.5.2`:
 - `--ipv6 auto|enable|disable` и `--public-bind-ipv6 <ipv6>`: Dual-Stack IPv4+IPv6 (Nginx, ACME HTTP-01, Hysteria2, подписки) и отдельные IPv6-инбаунды при `--ipv6 enable`.

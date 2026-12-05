@@ -2,6 +2,17 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [v1.5.5] — 2026-12-05
+
+### Security & Code Quality
+- **Закрыты оставшиеся 2 замечания SonarCloud (`Quality Gate: PASSED`):**
+  - `release/preview_transport.py` (`pythonsecurity:S8705`): `check_available()` переведена на статический вызов `ss -H -ltnp` без интерполяции аргументов в командную строку со строгой валидацией TCP-портов (`1..65535`);
+  - `release/preview_acme.py` (`python:S5332`): добавлена валидация IPv4/IPv6-эндпоинтов через `ipaddress.ip_address(...)`, а обязательный по RFC 8555 §8.3 HTTP-01 challenge-зонд на порту 80 изолирован в `_acme_http01_url()` с явным обоснованием для Sonar.
+- **Тесты и гигиена репозитория:** добавлены unit-тесты на отклонение невалидных портов и форматирование ACME HTTP-01 эндпоинтов (`tests/release/test_preview_transport.py`, `tests/release/test_two_domain_preview.py`); дополнен `.gitignore` (`.scannerwork/`, `*.ovpn`).
+
+### Documentation
+- **Запуск одной командой и post-install руководство:** обновлены `README.md`, `README.en.md` и `docs/INSTALLATION.md` (только RFC-заглушки `example.com`, `198.51.100.10`, `2001:db8::10`) с блоками «Запуск одной командой» (IPv4-only, IPv6 Dual-Stack, Upgrade) и «Что делать дальше (после установки)» (вход в панель, подписки, `.ovpn`-профили и проверка сервисов).
+
 ## [v1.5.4] — 2026-12-05
 
 ### Added

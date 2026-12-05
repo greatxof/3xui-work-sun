@@ -41,4 +41,6 @@ logs/
 tmp/
 .cache/
 .stage*/
+.scannerwork/
+*.ovpn
 sonar-project.properties

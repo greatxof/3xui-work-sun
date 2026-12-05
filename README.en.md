@@ -10,24 +10,39 @@ Standalone, production-hardened Debian 13 (`systemd`) stack combining a Pure-Go 
 
 Repository: `https://github.com/greatxof/3xui-work-sun` (public standalone repository, no `GH_TOKEN` or SSH keys required).
 
-## ⚡ One-Command Install & Upgrade (`v1.5.0`)
+## ⚡ One-Command Quickstart (`v1.5.5`)
 
 ```bash
-# 1) Clean install without IPv6 (IPv4-only; requires DNS A records for example.com and sub.example.com):
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --domain example.com --sub-domain sub.example.com --acme-email admin@example.com --ipv6 disable --web-placeholder xonix
+# 1) Clean install (IPv4-only):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash
 
-# 2) Clean install with IPv6 (Dual-Stack IPv4+IPv6; requires DNS A and AAAA records for example.com and sub.example.com):
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --domain example.com --sub-domain sub.example.com --acme-email admin@example.com --ipv6 enable --web-placeholder xonix
+# 2) Clean install with full IPv6 (Dual-Stack: Xray VLESS-REALITY Vision/XHTTP + OpenVPN UDP/TCP + NAT66):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --ipv6 enable
 
-# 3) Idempotent in-place upgrade (v1.4.3 -> v1.5.0; creates backup snapshot, preserves DB/PKI/clients):
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade
+# 3) Idempotent in-place upgrade to the latest release (preserves DB/PKI/clients and provisions IPv6):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade --ipv6 enable
 
-# 4) Lightweight transit relay (--role ru-relay, transparent TCP/UDP :443 relay without panel DB):
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --role ru-relay --domain relay.example.com --upstream example.com:443
+# Non-interactive example (RFC placeholders: 198.51.100.10 / 2001:db8::10 for example.com & sub.example.com):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
+  --domain example.com --sub-domain sub.example.com --acme-email admin@example.com --ipv6 enable --web-placeholder xonix
 
 # Roll back:
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --rollback --yes
 ```
+
+### What to Do Next (Post-Install)
+
+1. **Open the panel & retrieve credentials:** copy the randomized panel URL (`https://example.com/<panel_path>/`) and generated credentials printed at the end of `quick-install.sh` (or inspect `sudo cat /var/lib/3xui-pro-fork/preview-panel.json`, mode `0600`).
+2. **Connect clients:**
+   - **Subscriptions (VLESS REALITY Vision/XHTTP IPv4 & IPv6, Hysteria2, AWG, WG):** copy `https://sub.example.com/<subPath>/<subId>` from the client card and import into `Happ`, `Incy`, `v2rayN`, `v2rayNG`, `Mihomo`, or `sing-box`.
+   - **OpenVPN `.ovpn` profiles (IPv4, IPv6 UDP, IPv6 TCP):** the starter IPv4 profile is saved to `/root/starter-openvpn.ovpn`; download IPv4 (`:41194`), IPv6 UDP (`:21194`), and IPv6 TCP (`:21195`) `.ovpn` files from the panel client card or `https://sub.example.com/<subPath>/ovpn/<subId>.ovpn`.
+3. **Verify services & firewall on the VPS:**
+   ```bash
+   systemctl status 3xui-pro-fork.service nginx.service 'x-ui-openvpn@*' --no-pager
+   ss -tulnp | grep -E "443|20443|20444|21194|21195|24443|29177|41194|51820"
+   nft list ruleset
+   3xui-work-sun inbound create-ipv6
+   ```
 
 ## 🧩 8 Pre-Installed Inbounds
 

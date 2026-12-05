@@ -124,17 +124,47 @@ server {{
     return site_routes, verify_sni(panel), defaults
 
 
+def _validated_tcp_port(raw_port) -> int:
+    if isinstance(raw_port, bool) or not isinstance(raw_port, int) or not 1 <= raw_port <= 65535:
+        raise RuntimeError(f'invalid transport TCP port: {raw_port!r}')
+    return int(raw_port)
+
+
+def _listening_tcp_ports(ss_output: str) -> set[int]:
+    busy: set[int] = set()
+    for line in (ss_output or '').splitlines():
+        fields = line.split()
+        if len(fields) < 4:
+            continue
+        local_addr = fields[3]
+        if ':' not in local_addr:
+            continue
+        port_str = local_addr.rsplit(':', 1)[-1]
+        if port_str.isdigit():
+            busy.add(int(port_str))
+    return busy
+
+
 def check_available(address=None, layout=None, expose_legacy_ports=True):
     for path, _ in FILES.values():
         if path.exists() or path.is_symlink():
             raise RuntimeError(f'unowned transport file refused: {path}')
-    ports = ((443, HTTPS_PORT, COVER_PORT, PORTS['P1'], layout['p0_port'], layout['p3_port'])
-             if layout else (443, HTTPS_PORT, COVER_PORT, *PORTS.values()))
+    raw_ports = (
+        (443, HTTPS_PORT, COVER_PORT, PORTS['P1'], layout['p0_port'], layout['p3_port'])
+        if layout else (443, HTTPS_PORT, COVER_PORT, *PORTS.values())
+    )
+    ports = tuple(_validated_tcp_port(p) for p in raw_ports)
+    # Static argv list avoids dynamic filter arguments in subprocess calls (Sonar S8705).
+    listeners = subprocess.check_output(['ss', '-H', '-ltnp'], text=True)
+    busy_ports = _listening_tcp_ports(listeners)
+    public_legacy = (
+        (_validated_tcp_port(layout['p0_port']), _validated_tcp_port(layout['p3_port']))
+        if layout else ()
+    )
     for port in ports:
-        listeners = subprocess.check_output(['ss', '-H', '-ltnp', f'sport = :{port}'], text=True)
-        if listeners.strip():
+        if port in busy_ports:
             raise RuntimeError(f'transport TCP {port} already has a listener')
-        bind_public = bool(address and (port == 443 or (layout and expose_legacy_ports and port in (layout['p0_port'], layout['p3_port']))))
+        bind_public = bool(address and (port == 443 or (layout and expose_legacy_ports and port in public_legacy)))
         with socket.socket() as probe:
             probe.bind((address if bind_public else '127.0.0.1', port))
 

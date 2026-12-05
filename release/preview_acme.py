@@ -146,6 +146,18 @@ def enable_renewal(ca, atomic, regular, run):
     run('systemctl', 'enable', '--now', TIMER.name)
     run('systemctl', 'is-active', '--quiet', TIMER.name)
 
+def _acme_http01_url(endpoint: str, token_name: str) -> str:
+    # RFC 8555 section 8.3 mandates plaintext HTTP on port 80 for ACME HTTP-01 validation.
+    return f'http://{endpoint}/.well-known/acme-challenge/{token_name}'  # NOSONAR
+
+
+def _format_probe_endpoint(raw_address: str, *, expect_ipv6: bool = False) -> str:
+    ip = ipaddress.ip_address(str(raw_address or '').strip().split('%', 1)[0])
+    if expect_ipv6 and ip.version != 6:
+        raise RuntimeError(f'invalid IPv6 HTTP-01 endpoint: {raw_address!r}')
+    return f'[{ip}]' if ip.version == 6 else str(ip)
+
+
 def verify_http01(domain, address, webroot, subscription_domain=None, address6=None):
     challenge = webroot / '.well-known/acme-challenge'
     for directory in (challenge.parent, challenge):
@@ -165,13 +177,13 @@ def verify_http01(domain, address, webroot, subscription_domain=None, address6=N
             os.fchmod(file.fileno(), 0o644)
             file.write(b'3xui-preview-http01')
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        endpoints = [address]
+        endpoints = [_format_probe_endpoint(address)]
         if address6:
-            endpoints.append(f'[{ipaddress.IPv6Address(str(address6).strip().split("%", 1)[0])}]')
+            endpoints.append(_format_probe_endpoint(address6, expect_ipv6=True))
         for host in names(domain, subscription_domain):
             for endpoint in endpoints:
                 request = urllib.request.Request(
-                    f'http://{endpoint}/.well-known/acme-challenge/{Path(name).name}',
+                    _acme_http01_url(endpoint, Path(name).name),
                     headers={'Host': host})
                 with opener.open(request, timeout=10) as result:
                     if result.status != 200 or result.read(100) != b'3xui-preview-http01':

@@ -27,9 +27,30 @@ class PreviewTransportContracts(unittest.TestCase):
         self.assertIn('if ($ssl_server_name != panel.example.test) { return 421; }', web)
 
     def test_foreign_tcp_listener_is_refused_before_creating_any_file(self):
+        ss_out = 'LISTEN 0 511 0.0.0.0:443 0.0.0.0:* users:(("nginx",pid=1,fd=6))\n'
         with mock.patch.object(transport, 'FILES', {}), \
-                mock.patch.object(transport.subprocess, 'check_output', return_value='LISTEN'), \
+                mock.patch.object(transport.subprocess, 'check_output', return_value=ss_out) as ss_cmd, \
                 mock.patch.object(socket, 'socket') as probe:
             with self.assertRaisesRegex(RuntimeError, 'TCP 443 already has a listener'):
                 transport.check_available()
+            ss_cmd.assert_called_once_with(['ss', '-H', '-ltnp'], text=True)
             probe.assert_not_called()
+
+    def test_invalid_port_in_layout_is_rejected_before_ss(self):
+        bad_layout = {'p0_port': '8443;id', 'p3_port': 9443}
+        with mock.patch.object(transport, 'FILES', {}), \
+                mock.patch.object(transport.subprocess, 'check_output') as ss_cmd:
+            with self.assertRaisesRegex(RuntimeError, 'invalid transport TCP port'):
+                transport.check_available('198.51.100.10', bad_layout)
+            ss_cmd.assert_not_called()
+
+    def test_acme_http01_endpoint_formatting_and_url(self):
+        import preview_acme as acme
+        self.assertEqual(acme._format_probe_endpoint('198.51.100.10'), '198.51.100.10')
+        self.assertEqual(acme._format_probe_endpoint('2001:db8::10', expect_ipv6=True), '[2001:db8::10]')
+        self.assertEqual(
+            acme._acme_http01_url('[2001:db8::10]', 'preview-check-token'),
+            'http://[2001:db8::10]/.well-known/acme-challenge/preview-check-token',
+        )
+        with self.assertRaises(ValueError):
+            acme._format_probe_endpoint('not-an-ip')

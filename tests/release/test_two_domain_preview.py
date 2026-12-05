@@ -128,7 +128,8 @@ class TwoDomainContracts(unittest.TestCase):
         self.assertIn('location ^~ /json-abcdef012345/ {', cfg)
 
     def test_public_reality_port_conflict_refused(self):
-        with mock.patch.object(transport,'FILES',{}), mock.patch.object(transport.socket,'socket'), mock.patch.object(transport.subprocess,'check_output',side_effect=lambda args,**kw:'foreign listener' if ':8443' in args[-1] else ''):
+        ss_out = 'LISTEN 0 511 203.0.113.10:8443 0.0.0.0:*\n'
+        with mock.patch.object(transport,'FILES',{}), mock.patch.object(transport.socket,'socket'), mock.patch.object(transport.subprocess,'check_output',return_value=ss_out):
             with self.assertRaisesRegex(RuntimeError,'8443 already'):
                 transport.check_available('203.0.113.10',SPEC)
 
