@@ -40,6 +40,33 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
 7. `XHTTP-REALITY-ENC-H2FLOW` (TCP `10443`, XHTTP + REALITY Self-Steal + `VLESS Encryption` + `h2Flow`/`h2mux`)
 8. `OpenVPN (Error-Free)` (UDP `41194`, patched `openvpn-errorfree` managed via `x-ui-openvpn@<id>.service`, ECDSA P-256 PKI, `tls-crypt`, `.ovpn` endpoint `panel/api/inbounds/<id>/ovpn/<email>`)
 
+### Dedicated IPv6 Inbounds (`--ipv6 enable`, `v1.5.2`)
+
+When installing or upgrading with `--ipv6 enable` on a host with a global IPv6 address (e.g., IPv4 `198.51.100.10` + IPv6 `2001:db8::10` with AAAA records for `example.com` and `sub.example.com`), two dedicated IPv6 inbounds are idempotently provisioned in addition to the base stack. **In IPv4-only mode (without `--ipv6 enable`), these inbounds are not created.**
+
+| # | Protocol / Transport | Tag (`SubSortIndex`) | Port / `listen` | Starter Client (`email`) | Subscription URI |
+|---|---|---|---|---|---|
+| 9 | `<FLAG> ⚡ VLESS REALITY Vision [IPv6]` (`VLESS + TCP Vision + REALITY`) | `VLESS-REALITY-VISION-IPV6` (`9`) | TCP `20443` / `2001:db8::10` | `starter-reality-vision-v6` | `vless://<uuid>@[2001:db8::10]:20443?...` |
+| 10 | `<FLAG> 🚀 VLESS XHTTP REALITY [IPv6]` (`VLESS + XHTTP stream-up + REALITY`) | `VLESS-REALITY-XHTTP-H2-IPV6` (`10`) | TCP `20444` / `2001:db8::10` | `starter-xhttp-reality-v6` | `vless://<uuid>@[2001:db8::10]:20444?...` |
+
+- **Socket isolation & firewall:** `listen` binds to the server's exact global IPv6 address (preventing socket conflicts with IPv4 inbounds, Nginx, and Hysteria2), and firewall rules are applied automatically (`nftables` `table inet xui_work_sun`: `meta nfproto ipv6 tcp dport { 20443, 20444 } accept`, plus `ufw` / `ip6tables` support).
+- **Zero DB collisions & explicit IPv6 URIs:** unique `-v6` client emails avoid `UNIQUE(email)` collisions in `client_traffics` (preserving separate traffic & live speed stats), and subscription links use bracketed IPv6 hosts (`[2001:db8::10]:20443`, `[2001:db8::10]:20444`) so clients always connect over IPv6 rather than falling back to an IPv4 `A` record.
+
+```bash
+# Clean install with dedicated IPv6 inbounds:
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --ipv6 enable
+
+# Idempotent upgrade to v1.5.2 with dedicated IPv6 inbounds:
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade --version v1.5.2 --ipv6 enable
+
+# Manual / idempotent re-run via CLI:
+3xui-work-sun inbound create-ipv6
+
+# Server verification (listening sockets and nftables rules):
+ss -tlnp | grep -E "20443|20444"
+nft list table inet xui_work_sun
+```
+
 ## Documentation
 
 - Primary overview (Russian): [README.md](README.md)

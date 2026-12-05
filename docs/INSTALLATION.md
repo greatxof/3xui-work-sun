@@ -68,12 +68,39 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --role ru-relay --domain relay.example.com --upstream example.com:443
 ```
 
-Новые флаги `v1.5.0`:
-- `--ipv6 auto|enable|disable` и `--public-bind-ipv6 <ipv6>`: Dual-Stack IPv4+IPv6 (Nginx, ACME HTTP-01, Hysteria2, подписки).
+Новые флаги `v1.5.0+` / `v1.5.2`:
+- `--ipv6 auto|enable|disable` и `--public-bind-ipv6 <ipv6>`: Dual-Stack IPv4+IPv6 (Nginx, ACME HTTP-01, Hysteria2, подписки) и отдельные IPv6-инбаунды при `--ipv6 enable`.
 - `--hide-legacy-ports` *(по умолчанию)* / `--expose-legacy-ports`: скрытие не-443 портов REALITY (`8443`/`9443`/`10443`) за единым контуром `:443` с живым Self-Steal decoy (`127.0.0.1:19444`, `xver: 1`, `200 OK`, `Alt-Svc: h3=":443"; ma=86400`).
 - `--udp-443-hysteria2` *(по умолчанию)* / `--no-udp-443-hysteria2`: атомарный IPv4+IPv6 `nftables` редирект `UDP 443 -> 24443` без затрагивания `22`, `29177`, `41194`, `51820`.
 - `--finalmask-preset none|tlshello-6-98|tlshello-0-len` и `--udphop-range <start-end>`: клиентский `subJsonFinalMask`.
 - `--role server|ru-relay` и `--upstream <host[:port]>`: выбор роли узла.
+
+### Отдельные IPv6-инбаунды (`--ipv6 enable`, `v1.5.2`)
+
+При установке или обновлении с флагом `--ipv6 enable` на сервере с глобальным IPv6-адресом (например, IPv4 `198.51.100.10` + IPv6 `2001:db8::10`, домены `example.com` и `sub.example.com`) дополнительно идемпотентно создаются два отдельных IPv6-инбаунда. **В IPv4-only режиме (без `--ipv6 enable`) эти инбаунды не создаются.**
+
+| Тег | Протокол / транспорт | Порт | `listen` / `shareAddr` | `SubSortIndex` | Стартовый клиент (`email`) | Ссылка в подписке |
+|---|---|---|---|---|---|---|
+| `VLESS-REALITY-VISION-IPV6` | VLESS + TCP Vision + REALITY | TCP `20443` | `2001:db8::10` | `9` | `starter-reality-vision-v6` | `vless://<uuid>@[2001:db8::10]:20443?...` |
+| `VLESS-REALITY-XHTTP-H2-IPV6` | VLESS + XHTTP `stream-up` + REALITY | TCP `20444` | `2001:db8::10` | `10` | `starter-xhttp-reality-v6` | `vless://<uuid>@[2001:db8::10]:20444?...` |
+
+- **Изоляция сокетов и фаервол:** `listen` привязывается к конкретному глобальному IPv6-адресу сервера (без конфликта сокетов с IPv4-инбаундами, Nginx и Hysteria2); автоматически применяются правила фаервола (`nftables` `table inet xui_work_sun`: `meta nfproto ipv6 tcp dport { 20443, 20444 } accept`, а также `ufw` и `ip6tables`).
+- **Нет коллизий `email` в БД и IPv6 в скобках в подписке:** суффикс `-v6` исключает коллизии `UNIQUE(email)` в `client_traffics` (раздельный трафик и live speed), а ссылки подписки содержат `[2001:db8::10]:20443` и `[2001:db8::10]:20444` без отката на IPv4 по `A`-записи.
+
+```bash
+# Чистая установка с IPv6:
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --ipv6 enable
+
+# Обновление существующего сервера до v1.5.2 с созданием IPv6-инбаундов (идемпотентно):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade --version v1.5.2 --ipv6 enable
+
+# Ручное / повторное создание через CLI:
+3xui-work-sun inbound create-ipv6
+
+# Проверка сокетов и правил фаервола на сервере:
+ss -tlnp | grep -E "20443|20444"
+nft list table inet xui_work_sun
+```
 
 ### Дополнительные варианты запуска (`quick-install.sh`)
 

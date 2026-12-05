@@ -95,6 +95,33 @@ bash quick-install.sh --domain example.com --sub-domain sub.example.com --dry-ru
 | 7 | `<FLAG> 🚀 VLESS XHTTP h2Flow` | TCP `10443` | XHTTP + REALITY Self-Steal + `VLESS Encryption` + `h2Flow`/`h2mux` (`flow=""`) | Xray child | VLESS URI / Jolymmiles JSON / Xray / sing-box / Mihomo |
 | 8 | `<FLAG> 🛡️ OpenVPN (Error-Free)` | UDP `41194` | Патченный `openvpn-errorfree` (`Error-Free` UDP), ECDSA P-256 PKI, `tls-crypt` | `x-ui-openvpn@<id>.service` | `.ovpn` (`/root/starter-openvpn.ovpn` и `panel/api/inbounds/<id>/ovpn/<email>`) |
 
+#### Отдельные IPv6-инбаунды при `--ipv6 enable` (`v1.5.2`)
+
+При установке или обновлении (`--upgrade --ipv6 enable`) на сервере с глобальным IPv6-адресом (например, IPv4 `198.51.100.10` + IPv6 `2001:db8::10`, домены `example.com` и `sub.example.com`) дополнительно идемпотентно создаются два отдельных IPv6-инбаунда. **В IPv4-only режиме (без `--ipv6 enable`) эти инбаунды не создаются** — поведение установки полностью сохраняется.
+
+| № | Протокол / транспорт | Тег / `SubSortIndex` | Порт / `listen` | Стартовый клиент (`email`) | Ссылка в подписке |
+|---|---|---|---|---|---|
+| 9 | `<FLAG> ⚡ VLESS REALITY Vision [IPv6]` (`VLESS + TCP Vision + REALITY`) | `VLESS-REALITY-VISION-IPV6` (`9`) | TCP `20443` / `2001:db8::10` | `starter-reality-vision-v6` | `vless://<uuid>@[2001:db8::10]:20443?...` |
+| 10 | `<FLAG> 🚀 VLESS XHTTP REALITY [IPv6]` (`VLESS + XHTTP stream-up + REALITY`) | `VLESS-REALITY-XHTTP-H2-IPV6` (`10`) | TCP `20444` / `2001:db8::10` | `starter-xhttp-reality-v6` | `vless://<uuid>@[2001:db8::10]:20444?...` |
+
+- **Изоляция сокетов и фаервол:** `listen` привязывается к конкретному глобальному IPv6-адресу сервера (исключая конфликт сокетов с IPv4-инбаундами, Nginx и Hysteria2), а правила фаервола (`nftables` `table inet xui_work_sun`: `meta nfproto ipv6 tcp dport { 20443, 20444 } accept`, а также `ufw` и `ip6tables`) настраиваются автоматически.
+- **Нет коллизий в БД и честный IPv6 в подписках:** стартовые клиенты получают уникальные `email` с суффиксом `-v6` (исключая конфликт `UNIQUE(email)` в `client_traffics` с раздельным учётом трафика и live speed), а в ссылках подписки подставляется IPv6-адрес в квадратных скобках (`[2001:db8::10]:20443`, `[2001:db8::10]:20444`), чтобы клиенты гарантированно подключались по IPv6 без отката на IPv4 по `A`-записи.
+
+```bash
+# Чистая установка с отдельными IPv6-инбаундами:
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --ipv6 enable
+
+# Идемпотентное обновление существующего сервера до v1.5.2 с созданием IPv6-инбаундов:
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade --version v1.5.2 --ipv6 enable
+
+# Ручное / повторное (идемпотентное) создание через CLI:
+3xui-work-sun inbound create-ipv6
+
+# Проверка сокетов и правил фаервола на сервере:
+ss -tlnp | grep -E "20443|20444"
+nft list table inet xui_work_sun
+```
+
 ---
 
 ## ✨ Что внутри (`v1.5.0`)
