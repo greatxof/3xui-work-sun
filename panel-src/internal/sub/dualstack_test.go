@@ -948,3 +948,82 @@ func TestOpenVPNStaysIPv4OnlyUnderDualStack(t *testing.T) {
 		t.Fatalf("OpenVPN profile must remain IPv4-only under Dual-Stack:\n%s", ovpn)
 	}
 }
+
+func TestDedicatedIPv6Inbounds_SubscriptionURIBracketingAndNoDuplication(t *testing.T) {
+	initSubOpenVPNTestDB(t)
+	db := database.GetDB()
+	t.Setenv(DualStackStateEnvVar, writeTempDualStackState(t, `{"ipv6_enabled":true,"public_ipv6":"2001:db8::10"}`))
+
+	const subId = "sub-dedicated-v6"
+	visionStream := `{"network":"tcp","security":"reality","realitySettings":{"serverNames":["example.com"],"shortIds":["0123456789abcdef"],"settings":{"publicKey":"pub-v6","fingerprint":"chrome","spiderX":"/"}}}`
+	xhttpStream := `{"network":"xhttp","security":"reality","xhttpSettings":{"host":"example.com","path":"/xhttp-v6/","mode":"stream-up"},"realitySettings":{"serverNames":["example.com"],"shortIds":["fedcba9876543210"],"settings":{"publicKey":"pub-v6","fingerprint":"chrome","spiderX":"/"}}}`
+
+	inbounds := []*model.Inbound{
+		{
+			UserId: 1, Enable: true, Protocol: model.VLESS, Port: 20443,
+			Listen: "2001:db8::10", Tag: "VLESS-REALITY-VISION-IPV6",
+			Remark: "🌐 ⚡ VLESS REALITY Vision [IPv6]",
+			ShareAddrStrategy: "custom", ShareAddr: "2001:db8::10",
+			SubSortIndex: 9,
+			Settings: `{"clients":[{"id":"11111111-1111-4111-8111-111111111111","email":"starter-reality-vision-v6","flow":"xtls-rprx-vision","subId":"` + subId + `","enable":true}],"decryption":"none"}`,
+			StreamSettings: visionStream,
+		},
+		{
+			UserId: 1, Enable: true, Protocol: model.VLESS, Port: 20444,
+			Listen: "2001:db8::10", Tag: "VLESS-REALITY-XHTTP-H2-IPV6",
+			Remark: "🌐 🚀 VLESS XHTTP REALITY [IPv6]",
+			ShareAddrStrategy: "custom", ShareAddr: "2001:db8::10",
+			DisableFlow: true, SubSortIndex: 10,
+			Settings: `{"clients":[{"id":"22222222-2222-4222-8222-222222222222","email":"starter-xhttp-reality-v6","flow":"","subId":"` + subId + `","enable":true}],"decryption":"none"}`,
+			StreamSettings: xhttpStream,
+		},
+	}
+
+	for i, ib := range inbounds {
+		if err := db.Create(ib).Error; err != nil {
+			t.Fatalf("create inbound %d: %v", i, err)
+		}
+		email := "starter-reality-vision-v6"
+		uid := "11111111-1111-4111-8111-111111111111"
+		flow := "xtls-rprx-vision"
+		if i == 1 {
+			email = "starter-xhttp-reality-v6"
+			uid = "22222222-2222-4222-8222-222222222222"
+			flow = ""
+		}
+		rec := &model.ClientRecord{Email: email, SubID: subId, UUID: uid, Flow: flow, Enable: true}
+		if err := db.Create(rec).Error; err != nil {
+			t.Fatalf("create client %d: %v", i, err)
+		}
+		if err := db.Create(&model.ClientInbound{InboundId: ib.Id, ClientId: rec.Id, FlowOverride: flow}).Error; err != nil {
+			t.Fatalf("create link %d: %v", i, err)
+		}
+		if err := db.Create(&xray.ClientTraffic{InboundId: ib.Id, Enable: true, Email: email}).Error; err != nil {
+			t.Fatalf("create traffic %d: %v", i, err)
+		}
+	}
+
+	subSvc := NewSubService("")
+	links, _, _, _, err := subSvc.GetSubs(subId, "example.com")
+	if err != nil {
+		t.Fatalf("GetSubs: %v", err)
+	}
+	if len(links) != 2 {
+		t.Fatalf("got %d links, want 2 (dedicated IPv6 inbounds must not be duplicated):\n%s", len(links), strings.Join(links, "\n"))
+	}
+	if !strings.Contains(links[0], "@[2001:db8::10]:20443?") || !strings.Contains(links[0], "flow=xtls-rprx-vision") {
+		t.Fatalf("unexpected Vision IPv6 link: %s", links[0])
+	}
+	if !strings.Contains(links[1], "@[2001:db8::10]:20444?") || !strings.Contains(links[1], "type=xhttp") {
+		t.Fatalf("unexpected XHTTP IPv6 link: %s", links[1])
+	}
+	for idx, link := range links {
+		parsed, parseErr := url.Parse(link)
+		if parseErr != nil {
+			t.Fatalf("link[%d] invalid URI: %v", idx, parseErr)
+		}
+		if parsed.Hostname() != "2001:db8::10" {
+			t.Fatalf("link[%d] host = %q, want 2001:db8::10 (must not fall back to domain A record)", idx, parsed.Hostname())
+		}
+	}
+}

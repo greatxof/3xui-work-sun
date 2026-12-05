@@ -819,6 +819,30 @@ provision_openvpn_inbound() {
   chmod 0600 "${OPENVPN_OUT_FILE}" 2>/dev/null || true
 }
 
+provision_ipv6_inbounds() {
+  local cmd=(
+    "${WRAPPER_BIN}" inbound create-ipv6
+    --json
+  )
+  if [[ -n "${PUBLIC_BIND_IPV6}" ]]; then
+    cmd+=(--public-bind-ipv6 "${PUBLIC_BIND_IPV6}")
+  fi
+  if [[ -n "${DOMAIN}" ]]; then
+    cmd+=(--domain "${DOMAIN}")
+  fi
+  if [[ -n "${SUB_DOMAIN}" ]]; then
+    cmd+=(--sub-domain "${SUB_DOMAIN}")
+  fi
+  if (( EXPOSE_LEGACY_PORTS == 1 )); then
+    cmd+=(--expose-legacy-ports)
+  fi
+  if (( UDP_443_HY2 == 0 )); then
+    cmd+=(--no-udp-443-hysteria2)
+  fi
+  log_info "Ensuring dedicated IPv6 starter inbounds (VLESS-REALITY-VISION-IPV6 :20443, VLESS-REALITY-XHTTP-H2-IPV6 :20444)..."
+  "${cmd[@]}" >/dev/null
+}
+
 apply_default_sub_sort_order() {
   if [[ -f "${DATA_DIR}/preview-panel.json" && -f "${OPT_WORK_SUN}/release/sub_sort_order.py" ]]; then
     PYTHONPATH="${OPT_WORK_SUN}/release" python3 - <<'PY' >/dev/null 2>&1 || true
@@ -983,6 +1007,10 @@ run_clean_install() {
     provision_openvpn_inbound
   fi
 
+  if [[ "${IPV6_MODE}" == "enable" ]]; then
+    provision_ipv6_inbounds
+  fi
+
   apply_default_sub_sort_order
 
   local live_cfg
@@ -1048,6 +1076,10 @@ PY
     provision_openvpn_inbound
   fi
 
+  if [[ "${IPV6_MODE}" == "enable" ]]; then
+    provision_ipv6_inbounds
+  fi
+
   apply_default_sub_sort_order
 }
 
@@ -1092,6 +1124,9 @@ print_dry_run_plan() {
     if [[ "${MODE}" == "install" ]]; then
       actions+=("run install.sh (--version ${TARGET_VERSION} --domain ${DOMAIN:-<required>} --sub-domain ${SUB_DOMAIN:-<required>} --web-placeholder ${WEB_PLACEHOLDER}) [6 base inbounds]")
       starter_count=$(( 6 + WITH_H2FLOW + WITH_OPENVPN ))
+      if [[ "${IPV6_MODE}" == "enable" ]]; then
+        starter_count=$(( starter_count + 2 ))
+      fi
       if [[ "${CORE_PROFILE}" == "jolymmiles-h2flow" ]]; then
         actions+=("run 3xui-work-sun core switch jolymmiles-h2flow")
       fi
@@ -1113,12 +1148,20 @@ print_dry_run_plan() {
     elif [[ "${MODE}" == "upgrade" ]]; then
       actions+=("preserve any existing OpenVPN (Error-Free) inbound and PKI untouched")
     fi
+    if [[ "${IPV6_MODE}" == "enable" ]]; then
+      actions+=("run 3xui-work-sun inbound create-ipv6 (idempotent: VLESS-REALITY-VISION-IPV6 :20443, VLESS-REALITY-XHTTP-H2-IPV6 :20444)")
+    fi
   fi
 
-  python3 - "${MODE}" "${BRANCH}" "${TARGET_VERSION}" "${CORE_PROFILE}" "${WITH_H2FLOW}" "${WITH_OPENVPN}" "${NO_STARTER_INBOUNDS}" "${REALITY_MODE}" "${H2FLOW_PORT}" "${OPENVPN_PORT}" "${starter_count}" "${ROLLBACK_TARGET}" "${actions[@]}" <<'PY'
+  local with_ipv6_inbounds=0
+  if [[ "${IPV6_MODE}" == "enable" ]]; then
+    with_ipv6_inbounds=1
+  fi
+
+  python3 - "${MODE}" "${BRANCH}" "${TARGET_VERSION}" "${CORE_PROFILE}" "${WITH_H2FLOW}" "${WITH_OPENVPN}" "${NO_STARTER_INBOUNDS}" "${REALITY_MODE}" "${H2FLOW_PORT}" "${OPENVPN_PORT}" "${starter_count}" "${ROLLBACK_TARGET}" "${IPV6_MODE}" "${with_ipv6_inbounds}" "${actions[@]}" <<'PY'
 import json, sys
-mode, branch, target_ver, core_p, with_h2, with_ovpn, no_starter, r_mode, h2_port, ovpn_port, s_count, rb_target = sys.argv[1:13]
-plan = sys.argv[13:]
+mode, branch, target_ver, core_p, with_h2, with_ovpn, no_starter, r_mode, h2_port, ovpn_port, s_count, rb_target, ipv6_mode, with_v6_ib = sys.argv[1:15]
+plan = sys.argv[15:]
 payload = {
     'status': 'DRY_RUN_OK',
     'publicRepo': 'https://github.com/greatxof/3xui-work-sun',
@@ -1130,6 +1173,8 @@ payload = {
     'withH2FlowInbound': bool(int(with_h2)),
     'withOpenVPNInbound': bool(int(with_ovpn)),
     'noStarterInbounds': bool(int(no_starter)),
+    'ipv6Mode': ipv6_mode,
+    'dedicatedIpv6Inbounds': bool(int(with_v6_ib)),
     'realityMode': r_mode,
     'h2FlowPort': int(h2_port),
     'openVPNPort': int(ovpn_port),

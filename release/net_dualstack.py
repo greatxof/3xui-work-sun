@@ -28,6 +28,7 @@ DEFAULT_SYSCTL_FILE = Path('/etc/sysctl.d/99-3xui-work-sun-ipv6.conf')
 DEFAULT_NFT_PERSIST_FILE = Path('/etc/nftables.d/3xui-work-sun.nft')
 NFT_TABLE_NAME = 'xui_work_sun'
 LEGACY_REALITY_PORTS = (8443, 9443, 10443)
+DEFAULT_IPV6_TCP_PORTS = (20443, 20444)
 _IFACE_NAME_RE = re.compile(r'^[A-Za-z0-9_.:-]{1,32}$')
 
 
@@ -237,11 +238,13 @@ def write_dualstack_state(
     udp_443_hysteria2: bool = True,
     hy2_port: int = 24443,
     expose_legacy_ports: bool = False,
+    ipv6_tcp_ports: tuple[int, ...] | list[int] = (),
 ) -> Path:
     """Persist Dual-Stack state atomically for M2 Go subscription generator and M4 CLI."""
     dec = decision.to_dict() if isinstance(decision, DualStackDecision) else dict(decision)
     sfile = path_safety.safe_confined_path(state_file)
     sfile.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    clean_v6_tcp = sorted({_validate_port(int(p), 'ipv6_tcp') for p in ipv6_tcp_ports})
     payload = {
         'ipv6_enabled': bool(dec.get('enabled', dec.get('ipv6_enabled', False))),
         'public_ipv6': dec.get('public_ipv6') or None,
@@ -254,6 +257,7 @@ def write_dualstack_state(
         'udp_443_hysteria2': bool(udp_443_hysteria2),
         'hy2_port': int(hy2_port),
         'expose_legacy_ports': bool(expose_legacy_ports),
+        'ipv6_tcp_ports': clean_v6_tcp,
         'updated_at_utc': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
     }
     recovery_journal.atomic_write_json(
@@ -328,6 +332,7 @@ def build_nftables_ruleset(
     openvpn_port: int | None = 41194,
     expose_legacy_ports: bool = False,
     legacy_ports: tuple[int, ...] | list[int] = LEGACY_REALITY_PORTS,
+    ipv6_tcp_ports: tuple[int, ...] | list[int] = (),
     egress_v6_iface: str | None = None,
 ) -> str:
     """Build an atomic, isolated `table inet xui_work_sun` nftables ruleset."""
@@ -338,6 +343,7 @@ def build_nftables_ruleset(
         _validate_port(openvpn_port, 'openvpn')
 
     clean_legacy = sorted({_validate_port(int(p), 'legacy') for p in legacy_ports})
+    clean_v6_tcp = sorted({_validate_port(int(p), 'ipv6_tcp') for p in ipv6_tcp_ports})
     udp_ports = [awg_port, wg_port, hy2_port]
     if openvpn_port is not None:
         udp_ports.append(openvpn_port)
@@ -355,6 +361,9 @@ def build_nftables_ruleset(
         '        tcp dport { 80, 443 } accept',
         f'        udp dport {{ {udp_set} }} accept',
     ]
+    if ipv6_enabled and clean_v6_tcp:
+        v6_tcp_set = ', '.join(str(p) for p in clean_v6_tcp)
+        lines.append(f'        meta nfproto ipv6 tcp dport {{ {v6_tcp_set} }} accept')
     if clean_legacy:
         legacy_set = ', '.join(str(p) for p in clean_legacy)
         if expose_legacy_ports:
@@ -395,6 +404,7 @@ def build_nftables_ruleset(
 
 def _apply_ufw_rules(
     *,
+    ipv6_enabled: bool = False,
     udp_443_hysteria2: bool,
     hy2_port: int,
     wg_port: int,
@@ -402,6 +412,7 @@ def _apply_ufw_rules(
     openvpn_port: int | None,
     expose_legacy_ports: bool,
     legacy_ports: tuple[int, ...],
+    ipv6_tcp_ports: tuple[int, ...] = (),
     runner,
 ) -> bool:
     status_res = runner(['ufw', 'status'])
@@ -421,6 +432,9 @@ def _apply_ufw_rules(
         allow_rules.append('443/udp')
     else:
         runner(['ufw', 'delete', 'allow', '443/udp'])
+    if ipv6_enabled:
+        for port in sorted(set(ipv6_tcp_ports)):
+            allow_rules.append(f'{port}/tcp')
 
     for rule in allow_rules:
         res = runner(['ufw', 'allow', rule])
@@ -447,6 +461,7 @@ def _apply_iptables_fallback(
     openvpn_port: int | None,
     expose_legacy_ports: bool,
     legacy_ports: tuple[int, ...],
+    ipv6_tcp_ports: tuple[int, ...] = (),
     egress_v6_iface: str | None,
     runner,
     which_fn,
@@ -494,8 +509,11 @@ def _apply_iptables_fallback(
             ensure_rule(binary, 'nat', 'PREROUTING', nat_spec)
         else:
             remove_rule(binary, 'nat', 'PREROUTING', nat_spec)
-        if binary == 'ip6tables' and ipv6_enabled and egress_v6_iface:
-            ensure_rule(binary, 'nat', 'POSTROUTING', ['-o', egress_v6_iface, '-j', 'MASQUERADE'])
+        if binary == 'ip6tables' and ipv6_enabled:
+            for port in sorted(set(ipv6_tcp_ports)):
+                ensure_rule(binary, None, 'INPUT', ['-p', 'tcp', '--dport', str(port), '-j', 'ACCEPT'])
+            if egress_v6_iface:
+                ensure_rule(binary, 'nat', 'POSTROUTING', ['-o', egress_v6_iface, '-j', 'MASQUERADE'])
     return applied
 
 
@@ -509,6 +527,7 @@ def ensure_firewall_and_forwarding(
     openvpn_port: int | None = 41194,
     expose_legacy_ports: bool = False,
     legacy_ports: tuple[int, ...] | list[int] = LEGACY_REALITY_PORTS,
+    ipv6_tcp_ports: tuple[int, ...] | list[int] = (),
     egress_v6_iface: str | None = None,
     sysctl_file: Path = DEFAULT_SYSCTL_FILE,
     nft_persist_file: Path | None = DEFAULT_NFT_PERSIST_FILE,
@@ -519,6 +538,7 @@ def ensure_firewall_and_forwarding(
     """Idempotently configure scoped nftables/ufw rules, UDP 443->hy2 redirect, and IPv6 forwarding/NAT66."""
     runner = run_cmd or _default_run_cmd
     clean_legacy = tuple(sorted({_validate_port(int(p), 'legacy') for p in legacy_ports}))
+    clean_v6_tcp = tuple(sorted({_validate_port(int(p), 'ipv6_tcp') for p in ipv6_tcp_ports}))
 
     resolved_egress = egress_v6_iface
     if ipv6_enabled and not resolved_egress and which_fn('ip'):
@@ -533,6 +553,7 @@ def ensure_firewall_and_forwarding(
         openvpn_port=openvpn_port,
         expose_legacy_ports=expose_legacy_ports,
         legacy_ports=clean_legacy,
+        ipv6_tcp_ports=clean_v6_tcp,
         egress_v6_iface=resolved_egress,
     )
 
@@ -542,6 +563,7 @@ def ensure_firewall_and_forwarding(
             'ipv6_enabled': bool(ipv6_enabled),
             'udp_443_hysteria2': bool(udp_443_hysteria2),
             'expose_legacy_ports': bool(expose_legacy_ports),
+            'ipv6_tcp_ports': list(clean_v6_tcp),
             'egress_v6_iface': resolved_egress,
             'ruleset': ruleset,
         }
@@ -567,6 +589,7 @@ def ensure_firewall_and_forwarding(
     ufw_applied = False
     if which_fn('ufw'):
         ufw_applied = _apply_ufw_rules(
+            ipv6_enabled=ipv6_enabled,
             udp_443_hysteria2=udp_443_hysteria2,
             hy2_port=hy2_port,
             wg_port=wg_port,
@@ -574,6 +597,7 @@ def ensure_firewall_and_forwarding(
             openvpn_port=openvpn_port,
             expose_legacy_ports=expose_legacy_ports,
             legacy_ports=clean_legacy,
+            ipv6_tcp_ports=clean_v6_tcp,
             runner=runner,
         )
 
@@ -597,6 +621,7 @@ def ensure_firewall_and_forwarding(
             openvpn_port=openvpn_port,
             expose_legacy_ports=expose_legacy_ports,
             legacy_ports=clean_legacy,
+            ipv6_tcp_ports=clean_v6_tcp,
             egress_v6_iface=resolved_egress,
             runner=runner,
             which_fn=which_fn,
@@ -611,6 +636,7 @@ def ensure_firewall_and_forwarding(
         'ipv6_enabled': bool(ipv6_enabled),
         'udp_443_hysteria2': bool(udp_443_hysteria2),
         'expose_legacy_ports': bool(expose_legacy_ports),
+        'ipv6_tcp_ports': list(clean_v6_tcp),
         'egress_v6_iface': resolved_egress,
         'ruleset': ruleset,
     }

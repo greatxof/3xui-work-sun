@@ -10,6 +10,7 @@ try:
     import inbound_h2flow as h2flow_mod
     import panel_rollback as rollback_mod
     import path_safety
+    import preview_ipv6_inbounds as ipv6_mod
     import preview_openvpn as ovpn_mod
     import roscomvpn_sync as rosvpn_mod
     import router_export as router_mod
@@ -23,6 +24,7 @@ except ImportError:  # pragma: no cover
     from release import inbound_h2flow as h2flow_mod
     from release import panel_rollback as rollback_mod
     from release import path_safety
+    from release import preview_ipv6_inbounds as ipv6_mod
     from release import preview_openvpn as ovpn_mod
     from release import roscomvpn_sync as rosvpn_mod
     from release import router_export as router_mod
@@ -192,6 +194,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_ovpn.add_argument('--panel-state-file', type=Path, default=ovpn_mod.DEFAULT_PANEL_STATE_FILE)
     p_ovpn.add_argument('--no-verify-systemd', action='store_true', help='Skip waiting for x-ui-openvpn@<id>.service active state')
     p_ovpn.add_argument('--json', action='store_true')
+
+    p_v6 = ib_sub.add_parser(
+        'create-ipv6',
+        help='Idempotently provision dedicated IPv6 VLESS-REALITY Vision & XHTTP inbounds and firewall rules',
+    )
+    p_v6.add_argument('--public-bind-ipv6', dest='public_bind_ipv6', help='Explicit global IPv6 bind address (auto-detected if omitted)')
+    p_v6.add_argument('--domain', default='', help='Primary domain for REALITY SNI / AAAA verification')
+    p_v6.add_argument('--sub-domain', dest='sub_domain', default='', help='Subscription domain for AAAA verification')
+    p_v6.add_argument('--vision-port', type=int, default=ipv6_mod.DEFAULT_VISION_V6_PORT, help='TCP port for VLESS-REALITY-VISION-IPV6 (default: 20443)')
+    p_v6.add_argument('--xhttp-port', type=int, default=ipv6_mod.DEFAULT_XHTTP_V6_PORT, help='TCP port for VLESS-REALITY-XHTTP-H2-IPV6 (default: 20444)')
+    p_v6.add_argument('--panel-state-file', type=Path, default=ipv6_mod.DEFAULT_PANEL_STATE_FILE)
+    p_v6.add_argument('--bin-path', type=Path, default=ipv6_mod.DEFAULT_XRAY_BIN)
+    p_v6.add_argument('--no-firewall', action='store_true', help='Skip nftables/ufw/ip6tables firewall update')
+    p_v6.add_argument('--expose-legacy-ports', action='store_true', help='Keep legacy REALITY ports exposed in firewall')
+    p_v6.add_argument('--no-udp-443-hysteria2', action='store_true', help='Disable UDP 443 -> Hysteria2 redirect in firewall')
+    p_v6.add_argument('--json', action='store_true')
 
     # --- preflight ---
     pf_p = sub_root.add_parser('preflight', help='Xray v26.11.9+ preflight checks and safer config apply')
@@ -588,6 +606,19 @@ def main(argv: list[str] | None = None) -> int:
                     client_email=args.email,
                     out_ovpn_path=args.out_ovpn,
                     verify_systemd=not args.no_verify_systemd,
+                )
+            elif args.action == 'create-ipv6':
+                res = ipv6_mod.provision_ipv6_inbounds_from_state(
+                    panel_state_file=args.panel_state_file,
+                    address6=args.public_bind_ipv6,
+                    domain=args.domain,
+                    sub_domain=args.sub_domain,
+                    vision_port=args.vision_port,
+                    xhttp_port=args.xhttp_port,
+                    xray_bin=args.bin_path,
+                    apply_firewall=not args.no_firewall,
+                    expose_legacy_ports=args.expose_legacy_ports,
+                    udp_443_hysteria2=not args.no_udp_443_hysteria2,
                 )
             else:
                 parser.error(f'unsupported inbound action: {args.action}')

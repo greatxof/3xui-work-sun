@@ -32,6 +32,7 @@ import preview_acme as acme
 import preview_nginx_packages as nginx_packages
 import preview_two_domain as two
 import preview_panel_inbounds as native
+import preview_ipv6_inbounds as ipv6_inbounds
 import preview_vpn_inbounds as vpn
 import net_dualstack as dualstack
 import recovery_journal
@@ -827,6 +828,42 @@ def install(args, components):
                 else:
                     udp_443_redirect.remove_udp_443_redirect(args.hy2_port)
                 ownership.inspect_installed(manifest, require_standalone_awg=False)
+            ipv6_mode = getattr(args, 'ipv6', 'auto')
+            address6 = getattr(args, 'address6', None)
+            ipv6_tcp_ports = ()
+            if (getattr(args, 'panel_inbounds', False) or panel_managed) and ipv6_mode == 'enable' and address6:
+                v6_res = ipv6_inbounds.provision_ipv6_inbounds(
+                    native.api_client(),
+                    address6=address6,
+                    domain=args.domain,
+                )
+                ipv6_tcp_ports = tuple(v6_res.get('ports') or ())
+            if address6:
+                dualstack.ensure_firewall_and_forwarding(
+                    ipv6_enabled=True,
+                    udp_443_hysteria2=udp_443_hy2,
+                    hy2_port=args.hy2_port,
+                    wg_port=args.wg_port,
+                    awg_port=args.awg_port,
+                    expose_legacy_ports=expose_legacy,
+                    ipv6_tcp_ports=ipv6_tcp_ports,
+                )
+                dualstack.write_dualstack_state(
+                    dualstack.DualStackDecision(
+                        requested_mode=ipv6_mode,
+                        enabled=True,
+                        public_ipv6=address6,
+                        reason='dual-stack active',
+                        status_line=f'IPv6 Mode: enabled ({address6})',
+                    ),
+                    public_ipv4=args.public_bind,
+                    domain=args.domain,
+                    sub_domain=args.subscription_domain,
+                    udp_443_hysteria2=udp_443_hy2,
+                    hy2_port=args.hy2_port,
+                    expose_legacy_ports=expose_legacy,
+                    ipv6_tcp_ports=ipv6_tcp_ports,
+                )
             if getattr(args, 'panel_inbounds', False) or panel_managed:
                 sub_sort_order.apply_default_order(native.api_client())
         else:

@@ -2,6 +2,22 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [v1.5.2] — 2026-12-05
+
+### Added
+- **Отдельные IPv6-инбаунды при установке и обновлении с `--ipv6 enable`:**
+  - автоматическое идемпотентное создание двух отдельных IPv6-инбаундов при наличии глобального IPv6-адреса на сервере (например `2001:db8::10`):
+    - `VLESS-REALITY-VISION-IPV6` (`VLESS + TCP Vision + REALITY`, порт `20443`, `SubSortIndex: 9`, стартовый клиент `starter-reality-vision-v6`);
+    - `VLESS-REALITY-XHTTP-H2-IPV6` (`VLESS + XHTTP stream-up + REALITY`, anti-16KB hardening, порт `20444`, `SubSortIndex: 10`, стартовый клиент `starter-xhttp-reality-v6`);
+  - при IPv4-only установке (без `--ipv6 enable`) отдельные IPv6-инбаунды не создаются, поведение полностью сохраняется;
+  - `listen` привязывается к конкретному глобальному IPv6-адресу сервера без конфликта сокетов с IPv4-инбаундами, Nginx и Hysteria2; уникальные `email` с суффиксом `-v6` исключают коллизии `UNIQUE(email)` в `client_traffics`.
+- **Новая CLI-команда `3xui-work-sun inbound create-ipv6`:**
+  - ручной и идемпотентный запуск провижининга отдельных IPv6-инбаундов, обновления правил фаервола и записи `dualstack-state.json`.
+- **Фаервол и подписки:**
+  - автоматическое открытие IPv6 TCP-портов (`20443`, `20444`) в `nftables` (`table inet xui_work_sun`: `meta nfproto ipv6 tcp dport { 20443, 20444 } accept`), а также поддержка `ufw` и `ip6tables`-fallback;
+  - в подписках для отдельных IPv6-инбаундов формируются валидные URI с IPv6-адресом в квадратных скобках (`[2001:db8::10]:20443`, `[2001:db8::10]:20444`) без отката на IPv4 `A`-запись и без дублирования в `withDualStackEndpoints`.
+- **Тесты и документация:** добавлены Python-тесты `tests/release/test_ipv6_inbounds.py` и Go-тест `TestDedicatedIPv6Inbounds_SubscriptionURIBracketingAndNoDuplication` в `panel-src/internal/sub/dualstack_test.go`; обновлены `README.md`, `README.en.md` и `docs/INSTALLATION.md`.
+
 ## [v1.5.1] — 2026-12-05
 
 ### Fixed
