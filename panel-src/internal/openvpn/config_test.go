@@ -102,4 +102,131 @@ func TestRenderServerConfigAndClientProfile(t *testing.T) {
 	if strings.Contains(fullProfile, "route-nopull") || strings.Contains(fullProfile, "\nroute ") {
 		t.Fatalf("full profile must not contain split route directives:\n%s", fullProfile)
 	}
+	if strings.Contains(serverConf, "server-ipv6") || strings.Contains(serverConf, "route-ipv6") || strings.Contains(serverConf, "DNS6") {
+		t.Fatalf("IPv4-only server.conf must not contain IPv6 directives:\n%s", serverConf)
+	}
+}
+
+func TestRenderServerConfigAndClientProfileIPv6UDPAndTCP(t *testing.T) {
+	udpSettings := InboundSettings{
+		Proto:       ProtoUDP6,
+		Subnet:      "10.8.11.0/24",
+		SubnetIPv6:  "fd00:10:8:11::/64",
+		DNS:         []string{"1.1.1.1", "8.8.8.8"},
+		DNS6:        []string{"2606:4700:4700::1111", "2001:4860:4860::8888"},
+		TLSMode:     DefaultTLSMode,
+		DataCiphers: DefaultDataCiphers,
+		Clients: []ClientSettings{
+			{Email: "starter-openvpn-udp-v6", Enable: true, SubID: "subovpnv6udp"},
+		},
+	}
+	if _, err := EnsureInboundPKI(&udpSettings, "OPENVPN-UDP-IPV6"); err != nil {
+		t.Fatalf("EnsureInboundPKI(udp6): %v", err)
+	}
+	udpInst := Instance{
+		Id:       11,
+		Tag:      "OPENVPN-UDP-IPV6",
+		Remark:   "🇩🇪 🛡️ OpenVPN [IPv6 UDP]",
+		Listen:   "2001:db8::10",
+		Port:     21194,
+		Enable:   true,
+		Settings: udpSettings,
+	}
+
+	udpServerConf, err := RenderServerConfig(udpInst, DefaultConfigDir, DefaultStatusDir)
+	if err != nil {
+		t.Fatalf("RenderServerConfig(udp6): %v", err)
+	}
+	for _, want := range []string{
+		"local 2001:db8::10",
+		"port 21194",
+		"proto udp6",
+		"dev tun-ovpn-11",
+		"server 10.8.11.0 255.255.255.0",
+		"server-ipv6 fd00:10:8:11::/64",
+		`push "redirect-gateway def1 ipv6 bypass-dhcp"`,
+		`push "route-ipv6 2000::/3"`,
+		`push "dhcp-option DNS6 2606:4700:4700::1111"`,
+		`push "dhcp-option DNS6 2001:4860:4860::8888"`,
+		"explicit-exit-notify 1",
+		"management 127.0.0.1 7511",
+	} {
+		if !strings.Contains(udpServerConf, want) {
+			t.Fatalf("udp6 server.conf missing %q:\n%s", want, udpServerConf)
+		}
+	}
+
+	udpProfile, err := RenderClientProfile(udpInst, udpSettings.Clients[0], "[2001:db8::10]")
+	if err != nil {
+		t.Fatalf("RenderClientProfile(udp6): %v", err)
+	}
+	for _, want := range []string{
+		"proto udp6",
+		"remote 2001:db8::10 21194",
+		"<tls-crypt>",
+	} {
+		if !strings.Contains(udpProfile, want) {
+			t.Fatalf("udp6 client profile missing %q:\n%s", want, udpProfile)
+		}
+	}
+
+	tcpSettings := InboundSettings{
+		Proto:       ProtoTCP6Server,
+		Subnet:      "10.8.12.0/24",
+		TLSMode:     DefaultTLSMode,
+		DataCiphers: DefaultDataCiphers,
+		Clients: []ClientSettings{
+			{Email: "starter-openvpn-tcp-v6", Enable: true, SubID: "subovpnv6tcp"},
+		},
+	}
+	if _, err := EnsureInboundPKI(&tcpSettings, "OPENVPN-TCP-IPV6"); err != nil {
+		t.Fatalf("EnsureInboundPKI(tcp6): %v", err)
+	}
+	tcpInst := Instance{
+		Id:       12,
+		Tag:      "OPENVPN-TCP-IPV6",
+		Remark:   "🇩🇪 🛡️ OpenVPN [IPv6 TCP]",
+		Listen:   "2001:db8::10",
+		Port:     21195,
+		Enable:   true,
+		Settings: tcpSettings,
+	}
+
+	tcpServerConf, err := RenderServerConfig(tcpInst, DefaultConfigDir, DefaultStatusDir)
+	if err != nil {
+		t.Fatalf("RenderServerConfig(tcp6-server): %v", err)
+	}
+	for _, want := range []string{
+		"local 2001:db8::10",
+		"port 21195",
+		"proto tcp6-server",
+		"dev tun-ovpn-12",
+		"server 10.8.12.0 255.255.255.0",
+		"server-ipv6 fd00:10:8:c::/64",
+		`push "redirect-gateway def1 ipv6 bypass-dhcp"`,
+		`push "route-ipv6 2000::/3"`,
+		`push "dhcp-option DNS6 2606:4700:4700::1111"`,
+		"management 127.0.0.1 7512",
+	} {
+		if !strings.Contains(tcpServerConf, want) {
+			t.Fatalf("tcp6 server.conf missing %q:\n%s", want, tcpServerConf)
+		}
+	}
+	if strings.Contains(tcpServerConf, "explicit-exit-notify") {
+		t.Fatalf("tcp6-server server.conf must not emit explicit-exit-notify:\n%s", tcpServerConf)
+	}
+
+	tcpProfile, err := RenderClientProfile(tcpInst, tcpSettings.Clients[0], "2001:db8::10")
+	if err != nil {
+		t.Fatalf("RenderClientProfile(tcp6-client): %v", err)
+	}
+	for _, want := range []string{
+		"proto tcp6-client",
+		"remote 2001:db8::10 21195",
+		"<tls-crypt>",
+	} {
+		if !strings.Contains(tcpProfile, want) {
+			t.Fatalf("tcp6 client profile missing %q:\n%s", want, tcpProfile)
+		}
+	}
 }

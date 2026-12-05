@@ -39,7 +39,7 @@ DEFAULT_PANEL_STATE_FILE = Path('/var/lib/3xui-pro-fork/preview-panel.json')
 OPENVPN_RESERVED_PORTS = frozenset({
     22, 53, 80, 443, 2053, 2096, 8443, 9443, 10443,
     18080, 18443, 19440, 19441, 19443, 19444,
-    24443, 29177, 51820,
+    20443, 20444, 21194, 21195, 24443, 29177, 51820,
 })
 _CLIENT_EMAIL_RE = re.compile(r'^[A-Za-z0-9._@+-]{1,128}$')
 _SUB_ID_RE = re.compile(r'^[A-Za-z0-9_-]{4,128}$')
@@ -294,9 +294,31 @@ def export_client_ovpn(
     }
 
 
+_IPV6_OPENVPN_TAGS = frozenset({'OPENVPN-UDP-IPV6', 'OPENVPN-TCP-IPV6'})
+
+
+def _is_ipv6_openvpn_row(row: dict) -> bool:
+    if str(row.get('tag') or '') in _IPV6_OPENVPN_TAGS:
+        return True
+    raw = row.get('settings')
+    if isinstance(raw, str) and raw.strip():
+        try:
+            settings = json.loads(raw)
+        except ValueError:
+            settings = {}
+    elif isinstance(raw, dict):
+        settings = raw
+    else:
+        settings = {}
+    proto = str(settings.get('proto') or '').strip().lower()
+    return proto in ('udp6', 'tcp6-server', 'tcp6')
+
+
 def _find_existing_openvpn(rows: list[dict]) -> dict | None:
     for row in rows:
         if isinstance(row, dict) and str(row.get('protocol') or '').lower() == OPENVPN_PROTOCOL:
+            if _is_ipv6_openvpn_row(row):
+                continue
             return row
     return None
 

@@ -192,3 +192,78 @@ func TestOpenVPNAndAmneziaWGSpeedSampleIntervals(t *testing.T) {
 		t.Fatalf("elapsed amneziawg interval = %s, want 12s", got)
 	}
 }
+
+func TestOpenVPNIPv6UDPAndTCPTrafficAndLiveSpeedIsolation(t *testing.T) {
+	setupIntegrationDB(t)
+	db := database.GetDB()
+
+	ovpnUDP := &model.Inbound{
+		UserId:   1,
+		Tag:      "OPENVPN-UDP-IPV6",
+		Enable:   true,
+		Listen:   "2001:db8::10",
+		Port:     21194,
+		Protocol: model.OpenVPN,
+		Settings: `{"proto":"udp6","subnet":"10.8.11.0/24","subnetIpv6":"fd00:10:8:11::/64","clients":[{"email":"starter-openvpn-udp-v6","enable":true}]}`,
+	}
+	ovpnTCP := &model.Inbound{
+		UserId:   1,
+		Tag:      "OPENVPN-TCP-IPV6",
+		Enable:   true,
+		Listen:   "2001:db8::10",
+		Port:     21195,
+		Protocol: model.OpenVPN,
+		Settings: `{"proto":"tcp6-server","subnet":"10.8.12.0/24","subnetIpv6":"fd00:10:8:12::/64","clients":[{"email":"starter-openvpn-tcp-v6","enable":true}]}`,
+	}
+	for _, ib := range []*model.Inbound{ovpnUDP, ovpnTCP} {
+		if err := db.Create(ib).Error; err != nil {
+			t.Fatalf("create %s: %v", ib.Tag, err)
+		}
+	}
+	for _, ct := range []*xray.ClientTraffic{
+		{InboundId: ovpnUDP.Id, Email: "starter-openvpn-udp-v6", Enable: true},
+		{InboundId: ovpnTCP.Id, Email: "starter-openvpn-tcp-v6", Enable: true},
+	} {
+		if err := db.Create(ct).Error; err != nil {
+			t.Fatalf("create client traffic %s: %v", ct.Email, err)
+		}
+	}
+
+	ovpnJob := NewOpenVPNJob()
+	t0 := time.Date(2026, time.December, 5, 12, 0, 0, 0, time.UTC)
+	payload, ok := ovpnJob.processCollectedTraffic(
+		nil,
+		[]openvpn.InboundTrafficDelta{
+			{InboundID: ovpnUDP.Id, Tag: ovpnUDP.Tag, Up: 1100, Down: 2200},
+			{InboundID: ovpnTCP.Id, Tag: ovpnTCP.Tag, Up: 3300, Down: 4400},
+		},
+		[]openvpn.ClientTrafficDelta{
+			{InboundID: ovpnUDP.Id, Email: "starter-openvpn-udp-v6", Up: 1100, Down: 2200},
+			{InboundID: ovpnTCP.Id, Email: "starter-openvpn-tcp-v6", Up: 3300, Down: 4400},
+		},
+		[]string{"starter-openvpn-udp-v6", "starter-openvpn-tcp-v6"},
+		[]string{ovpnUDP.Tag, ovpnTCP.Tag},
+		t0,
+	)
+	if !ok {
+		t.Fatal("expected IPv6 OpenVPN traffic processing to persist")
+	}
+
+	var gotUDP, gotTCP model.Inbound
+	if err := db.First(&gotUDP, ovpnUDP.Id).Error; err != nil {
+		t.Fatalf("reload udp inbound: %v", err)
+	}
+	if err := db.First(&gotTCP, ovpnTCP.Id).Error; err != nil {
+		t.Fatalf("reload tcp inbound: %v", err)
+	}
+	if gotUDP.Up != 1100 || gotUDP.Down != 2200 {
+		t.Fatalf("OPENVPN-UDP-IPV6 traffic = (%d, %d), want (1100, 2200)", gotUDP.Up, gotUDP.Down)
+	}
+	if gotTCP.Up != 3300 || gotTCP.Down != 4400 {
+		t.Fatalf("OPENVPN-TCP-IPV6 traffic = (%d, %d), want (3300, 4400)", gotTCP.Up, gotTCP.Down)
+	}
+	inTr, _ := payload["traffics"].([]*xray.Traffic)
+	if len(inTr) != 2 {
+		t.Fatalf("expected 2 live speed inbound deltas, got %d", len(inTr))
+	}
+}

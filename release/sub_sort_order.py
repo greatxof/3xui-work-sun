@@ -3,7 +3,8 @@ from __future__ import annotations
 
 # 1 VLESS XHTTP TLS (:443), 2 VLESS XHTTP h2Flow, 3 REALITY Vision, 4 Hysteria2,
 # 5 AmneziaWG 3.1, 6 VLESS XHTTP REALITY (fallback), 7 WireGuard, 8 OpenVPN (Error-Free),
-# 9 REALITY Vision [IPv6], 10 VLESS XHTTP REALITY [IPv6].
+# 9 REALITY Vision [IPv6], 10 VLESS XHTTP REALITY [IPv6],
+# 11 OpenVPN [IPv6 UDP], 12 OpenVPN [IPv6 TCP].
 DEFAULT_TAG_ORDER = {
     'VLESS-TLS-XHTTP-H2': 1,
     'XHTTP-REALITY-ENC-H2FLOW': 2,
@@ -14,6 +15,8 @@ DEFAULT_TAG_ORDER = {
     'WIREGUARD': 7,
     'VLESS-REALITY-VISION-IPV6': 9,
     'VLESS-REALITY-XHTTP-H2-IPV6': 10,
+    'OPENVPN-UDP-IPV6': 11,
+    'OPENVPN-TCP-IPV6': 12,
 }
 OPENVPN_INDEX = 8
 SUB_SORT_ROUTE = 'inbounds/{id}/subSortIndex'

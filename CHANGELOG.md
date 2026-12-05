@@ -2,6 +2,21 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [v1.5.4] — 2026-12-05
+
+### Added
+- **Полноценная раздельная поддержка IPv6 для OpenVPN (`openvpn-errorfree`) — UDP (`udp6`) и TCP (`tcp6-server`):**
+  - в Go-панели (`panel-src/internal/openvpn`, `internal/web/service/inbound_openvpn.go`, `frontend/src/schemas/protocols/inbound/openvpn.ts`) добавлена поддержка раздельных протоколов `udp6` и `tcp6-server` с привязкой к глобальному IPv6 (`local <global_ipv6>`), уникальными ULA `/64`-подсетями туннеля (`server-ipv6 fd00:10:8:<id>::/64`), директивами `push "redirect-gateway def1 ipv6 bypass-dhcp"`, `push "route-ipv6 2000::/3"` и IPv6 DNS (`push "dhcp-option DNS6 ..."`), без `explicit-exit-notify` на TCP;
+  - генерация клиентских `.ovpn`-профилей (включая `/sub/ovpn/<token>.ovpn`) формирует `proto udp6` для UDP IPv6 и `proto tcp6-client` для TCP IPv6 с `remote <global_ipv6> <port>`;
+  - в `network.go` / `network_linux.go` добавлены включение `net.ipv6.conf.all.forwarding=1`, правила `nftables` (`inet xui_openvpn` `input`/`forward` + `ip6 xui_openvpn_nat` `postrouting` NAT66 с очисткой по комментарию `"ovpn-<id>"`), а также fallback для `ip6tables` и `ufw` (`<port>/udp`, `<port>/tcp`);
+  - в `release/preview_ipv6_inbounds.py`, `release/net_dualstack.py`, `release/work_sun_cli.py` (`3xui-work-sun inbound create-ipv6`) и `quick-install.sh --ipv6 enable` добавлено идемпотентное создание двух отдельных IPv6 OpenVPN-инбаундов с защитой от коллизий портов, `tun-ovpn-*`, подсетей, `email` и `subId`:
+    - `OPENVPN-UDP-IPV6` (`proto udp6`, UDP `21194`, `10.8.11.0/24`, `fd00:10:8:11::/64`, `SubSortIndex: 11`, `remark` `[IPv6 UDP]`, `starter-openvpn-udp-v6`);
+    - `OPENVPN-TCP-IPV6` (`proto tcp6-server`, TCP `21195`, `10.8.12.0/24`, `fd00:10:8:12::/64`, `SubSortIndex: 12`, `remark` `[IPv6 TCP]`, `starter-openvpn-tcp-v6`);
+  - в IPv4-only режиме (без `--ipv6 enable`) поведение не меняется; обновлены `README.md`, `README.en.md`, `docs/INSTALLATION.md` (только RFC-заглушки) и добавлены unit-тесты Go и Python.
+
+### Security
+- **Исправлено замечание SonarQube `pythonsecurity:S8707` (`release/preview_ipv6_inbounds.py`):** путь `panel_state_file` в `provision_ipv6_inbounds_from_state()` теперь валидируется через `path_safety.safe_confined_path(...)` с отказом от симлинков.
+
 ## [v1.5.3] — 2026-12-05
 
 ### Fixed

@@ -77,15 +77,18 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
 
 ### Отдельные IPv6-инбаунды (`--ipv6 enable`, `v1.5.2`)
 
-При установке или обновлении с флагом `--ipv6 enable` на сервере с глобальным IPv6-адресом (например, IPv4 `198.51.100.10` + IPv6 `2001:db8::10`, домены `example.com` и `sub.example.com`) дополнительно идемпотентно создаются два отдельных IPv6-инбаунда. **В IPv4-only режиме (без `--ipv6 enable`) эти инбаунды не создаются.**
+При установке или обновлении с флагом `--ipv6 enable` на сервере с глобальным IPv6-адресом (например, IPv4 `198.51.100.10` + IPv6 `2001:db8::10`, домены `example.com` и `sub.example.com`) дополнительно идемпотентно создаются четыре отдельных IPv6-инбаунда (2 VLESS REALITY + 2 OpenVPN раздельно для UDP и TCP). **В IPv4-only режиме (без `--ipv6 enable`) эти инбаунды не создаются.**
 
-| Тег | Протокол / транспорт | Порт | `listen` / `shareAddr` | `SubSortIndex` | Стартовый клиент (`email`) | Ссылка в подписке |
+| Тег | Протокол / транспорт | Порт | `listen` / `shareAddr` | `SubSortIndex` | Стартовый клиент (`email`) | Ссылка / профиль |
 |---|---|---|---|---|---|---|
 | `VLESS-REALITY-VISION-IPV6` | VLESS + TCP Vision + REALITY | TCP `20443` | `2001:db8::10` | `9` | `starter-reality-vision-v6` | `vless://<uuid>@[2001:db8::10]:20443?...` |
 | `VLESS-REALITY-XHTTP-H2-IPV6` | VLESS + XHTTP `stream-up` + REALITY | TCP `20444` | `2001:db8::10` | `10` | `starter-xhttp-reality-v6` | `vless://<uuid>@[2001:db8::10]:20444?...` |
+| `OPENVPN-UDP-IPV6` | OpenVPN (`openvpn-errorfree`, `udp6`, `fd00:10:8:11::/64`) | UDP `21194` | `2001:db8::10` | `11` | `starter-openvpn-udp-v6` | `.ovpn` (`proto udp6`, `remote 2001:db8::10 21194`) |
+| `OPENVPN-TCP-IPV6` | OpenVPN (`openvpn-errorfree`, `tcp6-server`, `fd00:10:8:12::/64`) | TCP `21195` | `2001:db8::10` | `12` | `starter-openvpn-tcp-v6` | `.ovpn` (`proto tcp6-client`, `remote 2001:db8::10 21195`) |
 
-- **Изоляция сокетов и фаервол:** `listen` привязывается к конкретному глобальному IPv6-адресу сервера (без конфликта сокетов с IPv4-инбаундами, Nginx и Hysteria2); автоматически применяются правила фаервола (`nftables` `table inet xui_work_sun`: `meta nfproto ipv6 tcp dport { 20443, 20444 } accept`, а также `ufw` и `ip6tables`).
-- **Нет коллизий `email` в БД и IPv6 в скобках в подписке:** суффикс `-v6` исключает коллизии `UNIQUE(email)` в `client_traffics` (раздельный трафик и live speed), а ссылки подписки содержат `[2001:db8::10]:20443` и `[2001:db8::10]:20444` без отката на IPv4 по `A`-записи.
+- **Изоляция сокетов и фаервол:** `listen` привязывается к конкретному глобальному IPv6-адресу сервера (без конфликта сокетов с IPv4-инбаундами, Nginx и Hysteria2); автоматически применяются правила фаервола (`nftables` `table inet xui_work_sun`: `meta nfproto ipv6 tcp dport { 20443, 20444, 21195 } accept` и `meta nfproto ipv6 udp dport { 21194 } accept`, плюс `table inet xui_openvpn` / `table ip6 xui_openvpn_nat` для NAT66 и `net.ipv6.conf.all.forwarding=1`, а также `ufw` и `ip6tables`).
+- **OpenVPN IPv6 (UDP и TCP раздельно):** каждый инбаунд использует свой `tun-ovpn-<id>`, изолированную IPv4-подсеть (`10.8.11.0/24` / `10.8.12.0/24`) и уникальную ULA IPv6-подсеть `/64` (`fd00:10:8:11::/64` / `fd00:10:8:12::/64`), `server-ipv6`, `push "route-ipv6 2000::/3"`, `push "redirect-gateway def1 ipv6 bypass-dhcp"` и IPv6 DNS (`push "dhcp-option DNS6 ..."`).
+- **Нет коллизий `email` в БД и честный IPv6 в подписках:** суффикс `-v6` и уникальные `subId` исключают коллизии `UNIQUE(email)` / `UNIQUE(sub_id)` (раздельный трафик и live speed); VLESS-ссылки содержат `[2001:db8::10]:port`, а `.ovpn`-профили — `proto udp6` / `proto tcp6-client` и `remote 2001:db8::10 <port>`.
 
 ```bash
 # Чистая установка с IPv6:
@@ -98,8 +101,9 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
 3xui-work-sun inbound create-ipv6
 
 # Проверка сокетов и правил фаервола на сервере:
-ss -tlnp | grep -E "20443|20444"
+ss -tulnp | grep -E "20443|20444|21194|21195"
 nft list table inet xui_work_sun
+nft list table ip6 xui_openvpn_nat
 ```
 
 ### Дополнительные варианты запуска (`quick-install.sh`)

@@ -839,7 +839,7 @@ provision_ipv6_inbounds() {
   if (( UDP_443_HY2 == 0 )); then
     cmd+=(--no-udp-443-hysteria2)
   fi
-  log_info "Ensuring dedicated IPv6 starter inbounds (VLESS-REALITY-VISION-IPV6 :20443, VLESS-REALITY-XHTTP-H2-IPV6 :20444)..."
+  log_info "Ensuring dedicated IPv6 starter inbounds (VLESS-REALITY-VISION-IPV6 :20443, VLESS-REALITY-XHTTP-H2-IPV6 :20444, OPENVPN-UDP-IPV6 :21194, OPENVPN-TCP-IPV6 :21195)..."
   "${cmd[@]}" >/dev/null
 }
 
@@ -1125,7 +1125,7 @@ print_dry_run_plan() {
       actions+=("run install.sh (--version ${TARGET_VERSION} --domain ${DOMAIN:-<required>} --sub-domain ${SUB_DOMAIN:-<required>} --web-placeholder ${WEB_PLACEHOLDER}) [6 base inbounds]")
       starter_count=$(( 6 + WITH_H2FLOW + WITH_OPENVPN ))
       if [[ "${IPV6_MODE}" == "enable" ]]; then
-        starter_count=$(( starter_count + 2 ))
+        starter_count=$(( starter_count + 4 ))
       fi
       if [[ "${CORE_PROFILE}" == "jolymmiles-h2flow" ]]; then
         actions+=("run 3xui-work-sun core switch jolymmiles-h2flow")
@@ -1149,7 +1149,7 @@ print_dry_run_plan() {
       actions+=("preserve any existing OpenVPN (Error-Free) inbound and PKI untouched")
     fi
     if [[ "${IPV6_MODE}" == "enable" ]]; then
-      actions+=("run 3xui-work-sun inbound create-ipv6 (idempotent: VLESS-REALITY-VISION-IPV6 :20443, VLESS-REALITY-XHTTP-H2-IPV6 :20444)")
+      actions+=("run 3xui-work-sun inbound create-ipv6 (idempotent: VLESS-REALITY-VISION-IPV6 :20443, VLESS-REALITY-XHTTP-H2-IPV6 :20444, OPENVPN-UDP-IPV6 :21194, OPENVPN-TCP-IPV6 :21195)")
     fi
   fi
 

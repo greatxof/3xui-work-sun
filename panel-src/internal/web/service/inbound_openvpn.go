@@ -19,8 +19,11 @@ import (
 )
 
 type OpenVPNPublicOptions struct {
+	Proto       string   `json:"proto,omitempty"`
 	Subnet      string   `json:"subnet"`
+	SubnetIPv6  string   `json:"subnetIpv6,omitempty"`
 	DNS         []string `json:"dns"`
+	DNS6        []string `json:"dns6,omitempty"`
 	TLSMode     string   `json:"tlsMode"`
 	DataCiphers string   `json:"dataCiphers"`
 }
@@ -34,8 +37,11 @@ func inboundOpenVPNOptions(protocol, settings string) *OpenVPNPublicOptions {
 		return nil
 	}
 	return &OpenVPNPublicOptions{
+		Proto:       parsed.Proto,
 		Subnet:      parsed.Subnet,
+		SubnetIPv6:  parsed.SubnetIPv6,
 		DNS:         parsed.DNS,
+		DNS6:        parsed.DNS6,
 		TLSMode:     parsed.TLSMode,
 		DataCiphers: parsed.DataCiphers,
 	}

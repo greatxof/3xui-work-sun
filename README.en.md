@@ -42,15 +42,18 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
 
 ### Dedicated IPv6 Inbounds (`--ipv6 enable`, `v1.5.2`)
 
-When installing or upgrading with `--ipv6 enable` on a host with a global IPv6 address (e.g., IPv4 `198.51.100.10` + IPv6 `2001:db8::10` with AAAA records for `example.com` and `sub.example.com`), two dedicated IPv6 inbounds are idempotently provisioned in addition to the base stack. **In IPv4-only mode (without `--ipv6 enable`), these inbounds are not created.**
+When installing or upgrading with `--ipv6 enable` on a host with a global IPv6 address (e.g., IPv4 `198.51.100.10` + IPv6 `2001:db8::10` with AAAA records for `example.com` and `sub.example.com`), four dedicated IPv6 inbounds (2 VLESS REALITY + 2 OpenVPN for UDP and TCP separately) are idempotently provisioned in addition to the base stack. **In IPv4-only mode (without `--ipv6 enable`), these inbounds are not created.**
 
-| # | Protocol / Transport | Tag (`SubSortIndex`) | Port / `listen` | Starter Client (`email`) | Subscription URI |
+| # | Protocol / Transport | Tag (`SubSortIndex`) | Port / `listen` | Starter Client (`email`) | Subscription / Profile |
 |---|---|---|---|---|---|
 | 9 | `<FLAG> ⚡ VLESS REALITY Vision [IPv6]` (`VLESS + TCP Vision + REALITY`) | `VLESS-REALITY-VISION-IPV6` (`9`) | TCP `20443` / `2001:db8::10` | `starter-reality-vision-v6` | `vless://<uuid>@[2001:db8::10]:20443?...` |
 | 10 | `<FLAG> 🚀 VLESS XHTTP REALITY [IPv6]` (`VLESS + XHTTP stream-up + REALITY`) | `VLESS-REALITY-XHTTP-H2-IPV6` (`10`) | TCP `20444` / `2001:db8::10` | `starter-xhttp-reality-v6` | `vless://<uuid>@[2001:db8::10]:20444?...` |
+| 11 | `<FLAG> 🛡️ OpenVPN [IPv6 UDP]` (`openvpn-errorfree`, `proto udp6`, `fd00:10:8:11::/64`) | `OPENVPN-UDP-IPV6` (`11`) | UDP `21194` / `2001:db8::10` | `starter-openvpn-udp-v6` | `.ovpn` (`proto udp6`, `remote 2001:db8::10 21194`) |
+| 12 | `<FLAG> 🛡️ OpenVPN [IPv6 TCP]` (`openvpn-errorfree`, `proto tcp6-server`, `fd00:10:8:12::/64`) | `OPENVPN-TCP-IPV6` (`12`) | TCP `21195` / `2001:db8::10` | `starter-openvpn-tcp-v6` | `.ovpn` (`proto tcp6-client`, `remote 2001:db8::10 21195`) |
 
-- **Socket isolation & firewall:** `listen` binds to the server's exact global IPv6 address (preventing socket conflicts with IPv4 inbounds, Nginx, and Hysteria2), and firewall rules are applied automatically (`nftables` `table inet xui_work_sun`: `meta nfproto ipv6 tcp dport { 20443, 20444 } accept`, plus `ufw` / `ip6tables` support).
-- **Zero DB collisions & explicit IPv6 URIs:** unique `-v6` client emails avoid `UNIQUE(email)` collisions in `client_traffics` (preserving separate traffic & live speed stats), and subscription links use bracketed IPv6 hosts (`[2001:db8::10]:20443`, `[2001:db8::10]:20444`) so clients always connect over IPv6 rather than falling back to an IPv4 `A` record.
+- **Socket isolation & firewall:** `listen` binds to the server's exact global IPv6 address (preventing socket conflicts with IPv4 inbounds, Nginx, and Hysteria2), and firewall rules are applied automatically (`nftables` `table inet xui_work_sun`: `meta nfproto ipv6 tcp dport { 20443, 20444, 21195 } accept` and `meta nfproto ipv6 udp dport { 21194 } accept`, plus `table inet xui_openvpn` / `table ip6 xui_openvpn_nat` NAT66 and `net.ipv6.conf.all.forwarding=1`, as well as `ufw` / `ip6tables` support).
+- **Separate OpenVPN IPv6 UDP & TCP:** each inbound gets its own `tun-ovpn-<id>`, isolated IPv4 subnet (`10.8.11.0/24` / `10.8.12.0/24`), unique ULA IPv6 `/64` subnet (`fd00:10:8:11::/64` / `fd00:10:8:12::/64`), `server-ipv6`, `push "route-ipv6 2000::/3"`, `push "redirect-gateway def1 ipv6 bypass-dhcp"`, and IPv6 DNS (`push "dhcp-option DNS6 ..."`).
+- **Zero DB collisions & explicit IPv6 endpoints:** unique `-v6` client emails and `subId`s avoid `UNIQUE(email)` / `UNIQUE(sub_id)` collisions (preserving separate traffic & live speed stats); VLESS links use bracketed IPv6 hosts (`[2001:db8::10]:port`), and `.ovpn` exports emit `proto udp6` / `proto tcp6-client` with `remote 2001:db8::10 <port>`.
 
 ```bash
 # Clean install with dedicated IPv6 inbounds:
@@ -63,8 +66,9 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
 3xui-work-sun inbound create-ipv6
 
 # Server verification (listening sockets and nftables rules):
-ss -tlnp | grep -E "20443|20444"
+ss -tulnp | grep -E "20443|20444|21194|21195"
 nft list table inet xui_work_sun
+nft list table ip6 xui_openvpn_nat
 ```
 
 ## Documentation

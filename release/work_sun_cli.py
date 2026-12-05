@@ -197,13 +197,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_v6 = ib_sub.add_parser(
         'create-ipv6',
-        help='Idempotently provision dedicated IPv6 VLESS-REALITY Vision & XHTTP inbounds and firewall rules',
+        help='Idempotently provision dedicated IPv6 VLESS-REALITY & OpenVPN (UDP/TCP) inbounds and firewall rules',
     )
     p_v6.add_argument('--public-bind-ipv6', dest='public_bind_ipv6', help='Explicit global IPv6 bind address (auto-detected if omitted)')
     p_v6.add_argument('--domain', default='', help='Primary domain for REALITY SNI / AAAA verification')
     p_v6.add_argument('--sub-domain', dest='sub_domain', default='', help='Subscription domain for AAAA verification')
     p_v6.add_argument('--vision-port', type=int, default=ipv6_mod.DEFAULT_VISION_V6_PORT, help='TCP port for VLESS-REALITY-VISION-IPV6 (default: 20443)')
     p_v6.add_argument('--xhttp-port', type=int, default=ipv6_mod.DEFAULT_XHTTP_V6_PORT, help='TCP port for VLESS-REALITY-XHTTP-H2-IPV6 (default: 20444)')
+    p_v6.add_argument('--ovpn-udp-port', type=int, default=ipv6_mod.DEFAULT_OVPN_UDP_V6_PORT, help='UDP port for OPENVPN-UDP-IPV6 (default: 21194)')
+    p_v6.add_argument('--ovpn-tcp-port', type=int, default=ipv6_mod.DEFAULT_OVPN_TCP_V6_PORT, help='TCP port for OPENVPN-TCP-IPV6 (default: 21195)')
     p_v6.add_argument('--panel-state-file', type=Path, default=ipv6_mod.DEFAULT_PANEL_STATE_FILE)
     p_v6.add_argument('--bin-path', type=Path, default=ipv6_mod.DEFAULT_XRAY_BIN)
     p_v6.add_argument('--no-firewall', action='store_true', help='Skip nftables/ufw/ip6tables firewall update')
@@ -615,6 +617,8 @@ def main(argv: list[str] | None = None) -> int:
                     sub_domain=args.sub_domain,
                     vision_port=args.vision_port,
                     xhttp_port=args.xhttp_port,
+                    ovpn_udp_port=args.ovpn_udp_port,
+                    ovpn_tcp_port=args.ovpn_tcp_port,
                     xray_bin=args.bin_path,
                     apply_firewall=not args.no_firewall,
                     expose_legacy_ports=args.expose_legacy_ports,

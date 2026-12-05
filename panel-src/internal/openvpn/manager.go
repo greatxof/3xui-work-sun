@@ -28,7 +28,9 @@ type managedInstance struct {
 	id           int
 	tag          string
 	port         int
+	proto        string
 	subnet       string
+	subnetIPv6   string
 	configDigest string
 	crlDigest    string
 	activeCNs    map[string]struct{}
@@ -39,8 +41,8 @@ type Manager struct {
 	ConfigDir    string
 	StatusDir    string
 	runner       SystemRunner
-	setupNetFn   func(id, port int, subnet string, run cmdRunner) error
-	cleanupNetFn func(id, port int, subnet string, run cmdRunner)
+	setupNetFn   func(cfg NetworkConfig, run cmdRunner) error
+	cleanupNetFn func(cfg NetworkConfig, run cmdRunner)
 	queryStatus  func(port int) ([]ClientSession, error)
 	killClient   func(port int, cn string) error
 
@@ -169,7 +171,14 @@ func (m *Manager) ensureLocked(inst Instance) error {
 		_ = os.WriteFile(statusPath, []byte{}, 0o644)
 	}
 
-	if err := m.setupNetFn(inst.Id, inst.Port, inst.Settings.Subnet, m.runner.Run); err != nil {
+	netCfg := NetworkConfig{
+		InboundID:  inst.Id,
+		Port:       inst.Port,
+		Proto:      NormalizeProto(inst.Settings.Proto),
+		Subnet:     inst.Settings.Subnet,
+		SubnetIPv6: inst.Settings.EffectiveSubnetIPv6(inst.Id),
+	}
+	if err := m.setupNetFn(netCfg, m.runner.Run); err != nil {
 		logger.Warningf("openvpn: inbound %d network setup failed: %v", inst.Id, err)
 	}
 
@@ -185,7 +194,9 @@ func (m *Manager) ensureLocked(inst Instance) error {
 		}
 		existing.tag = inst.Tag
 		existing.port = inst.Port
+		existing.proto = netCfg.Proto
 		existing.subnet = inst.Settings.Subnet
+		existing.subnetIPv6 = netCfg.SubnetIPv6
 		existing.crlDigest = crlDigest
 		existing.activeCNs = activeSet
 		delete(m.lastStartErr, inst.Id)
@@ -197,7 +208,9 @@ func (m *Manager) ensureLocked(inst Instance) error {
 			id:           inst.Id,
 			tag:          inst.Tag,
 			port:         inst.Port,
+			proto:        netCfg.Proto,
 			subnet:       inst.Settings.Subnet,
+			subnetIPv6:   netCfg.SubnetIPv6,
 			configDigest: cfgDigest,
 			crlDigest:    crlDigest,
 			activeCNs:    activeSet,
@@ -217,7 +230,9 @@ func (m *Manager) ensureLocked(inst Instance) error {
 				id:           inst.Id,
 				tag:          inst.Tag,
 				port:         inst.Port,
+				proto:        netCfg.Proto,
 				subnet:       inst.Settings.Subnet,
+				subnetIPv6:   netCfg.SubnetIPv6,
 				configDigest: onDiskDigest,
 				crlDigest:    crlDigest,
 				activeCNs:    activeSet,
@@ -232,7 +247,9 @@ func (m *Manager) ensureLocked(inst Instance) error {
 		id:           inst.Id,
 		tag:          inst.Tag,
 		port:         inst.Port,
+		proto:        netCfg.Proto,
 		subnet:       inst.Settings.Subnet,
+		subnetIPv6:   netCfg.SubnetIPv6,
 		configDigest: cfgDigest,
 		crlDigest:    crlDigest,
 		activeCNs:    activeSet,
@@ -284,13 +301,14 @@ func (m *Manager) removeLocked(inboundID int) {
 	_, _ = m.runner.Run("systemctl", "stop", unit)
 	_, _ = m.runner.Run("systemctl", "disable", unit)
 
-	var port int
-	var subnet string
+	netCfg := NetworkConfig{InboundID: inboundID}
 	if mg, ok := m.managed[inboundID]; ok && mg != nil {
-		port = mg.port
-		subnet = mg.subnet
+		netCfg.Port = mg.port
+		netCfg.Proto = mg.proto
+		netCfg.Subnet = mg.subnet
+		netCfg.SubnetIPv6 = mg.subnetIPv6
 	}
-	m.cleanupNetFn(inboundID, port, subnet, m.runner.Run)
+	m.cleanupNetFn(netCfg, m.runner.Run)
 
 	confPath, caPath, certPath, keyPath, tlsPath, crlPath, statusPath := ServerFilePaths(m.ConfigDir, m.StatusDir, inboundID)
 	for _, p := range []string{confPath, caPath, certPath, keyPath, tlsPath, crlPath, statusPath} {

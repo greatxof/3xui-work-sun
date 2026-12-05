@@ -10,6 +10,14 @@ import (
 )
 
 const (
+	ProtoUDP           = "udp"
+	ProtoTCPServer     = "tcp-server"
+	ProtoUDP6          = "udp6"
+	ProtoTCP6Server    = "tcp6-server"
+	ClientProtoUDP     = "udp"
+	ClientProtoTCP     = "tcp-client"
+	ClientProtoUDP6    = "udp6"
+	ClientProtoTCP6    = "tcp6-client"
 	DefaultTLSMode     = "tls-crypt"
 	TLSModeAuth        = "tls-auth"
 	DefaultDataCiphers = "AES-128-GCM:AES-256-GCM:CHACHA20-POLY1305"
@@ -23,6 +31,7 @@ const (
 var (
 	DefaultSubnet = net.IPv4(10, 8, 0, 0).String() + "/24"
 	DefaultDNS    = []string{net.IPv4(1, 1, 1, 1).String(), net.IPv4(8, 8, 8, 8).String()}
+	DefaultDNS6   = []string{"2606:4700:4700::1111", "2001:4860:4860::8888"}
 )
 
 type ClientSettings struct {
@@ -42,8 +51,11 @@ type ClientSettings struct {
 }
 
 type InboundSettings struct {
+	Proto          string           `json:"proto,omitempty"`
 	Subnet         string           `json:"subnet"`
+	SubnetIPv6     string           `json:"subnetIpv6,omitempty"`
 	DNS            []string         `json:"dns"`
+	DNS6           []string         `json:"dns6,omitempty"`
 	TLSMode        string           `json:"tlsMode"`
 	DataCiphers    string           `json:"dataCiphers"`
 	CACert         string           `json:"caCert,omitempty"`
@@ -94,6 +106,71 @@ func UnitName(inboundID int) string {
 	return fmt.Sprintf("%s%d.service", UnitTemplate, inboundID)
 }
 
+func NormalizeProto(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case ProtoUDP6:
+		return ProtoUDP6
+	case ProtoTCP6Server, "tcp6":
+		return ProtoTCP6Server
+	case ProtoTCPServer, "tcp", "tcp4", "tcp4-server":
+		return ProtoTCPServer
+	default:
+		return ProtoUDP
+	}
+}
+
+func ClientProto(serverProto string) string {
+	switch NormalizeProto(serverProto) {
+	case ProtoUDP6:
+		return ClientProtoUDP6
+	case ProtoTCP6Server:
+		return ClientProtoTCP6
+	case ProtoTCPServer:
+		return ClientProtoTCP
+	default:
+		return ClientProtoUDP
+	}
+}
+
+func IsTCPProto(proto string) bool {
+	p := NormalizeProto(proto)
+	return p == ProtoTCPServer || p == ProtoTCP6Server
+}
+
+func IsIPv6Proto(proto string) bool {
+	p := NormalizeProto(proto)
+	return p == ProtoUDP6 || p == ProtoTCP6Server
+}
+
+func TransportProtocol(proto string) string {
+	if IsTCPProto(proto) {
+		return "tcp"
+	}
+	return "udp"
+}
+
+func DefaultIPv6Subnet(inboundID int) string {
+	id := inboundID
+	if id <= 0 || id > 0xffff {
+		id = 1
+	}
+	return fmt.Sprintf("fd00:10:8:%x::/64", id)
+}
+
+func (s InboundSettings) HasIPv6() bool {
+	return IsIPv6Proto(s.Proto) || strings.TrimSpace(s.SubnetIPv6) != ""
+}
+
+func (s InboundSettings) EffectiveSubnetIPv6(inboundID int) string {
+	if trimmed := strings.TrimSpace(s.SubnetIPv6); trimmed != "" {
+		return trimmed
+	}
+	if IsIPv6Proto(s.Proto) {
+		return DefaultIPv6Subnet(inboundID)
+	}
+	return ""
+}
+
 func ParseSettings(raw string) (InboundSettings, error) {
 	var s InboundSettings
 	if strings.TrimSpace(raw) != "" {
@@ -109,10 +186,12 @@ func NormalizeSettings(s *InboundSettings) {
 	if s == nil {
 		return
 	}
+	s.Proto = NormalizeProto(s.Proto)
 	s.Subnet = strings.TrimSpace(s.Subnet)
 	if s.Subnet == "" {
 		s.Subnet = DefaultSubnet
 	}
+	s.SubnetIPv6 = strings.TrimSpace(s.SubnetIPv6)
 	s.TLSMode = strings.TrimSpace(strings.ToLower(s.TLSMode))
 	if s.TLSMode != TLSModeAuth {
 		s.TLSMode = DefaultTLSMode
@@ -121,22 +200,34 @@ func NormalizeSettings(s *InboundSettings) {
 	if s.DataCiphers == "" {
 		s.DataCiphers = DefaultDataCiphers
 	}
-	cleanedDNS := make([]string, 0, len(s.DNS))
-	for _, entry := range s.DNS {
-		for part := range strings.SplitSeq(entry, ",") {
-			trimmed := strings.TrimSpace(part)
-			if trimmed != "" {
-				cleanedDNS = append(cleanedDNS, trimmed)
-			}
-		}
-	}
+	cleanedDNS := cleanStringList(s.DNS)
 	if len(cleanedDNS) == 0 {
 		cleanedDNS = append(cleanedDNS, DefaultDNS...)
 	}
 	s.DNS = cleanedDNS
+
+	cleanedDNS6 := cleanStringList(s.DNS6)
+	if len(cleanedDNS6) == 0 && s.HasIPv6() {
+		cleanedDNS6 = append(cleanedDNS6, DefaultDNS6...)
+	}
+	s.DNS6 = cleanedDNS6
+
 	if s.Clients == nil {
 		s.Clients = []ClientSettings{}
 	}
+}
+
+func cleanStringList(items []string) []string {
+	out := make([]string, 0, len(items))
+	for _, entry := range items {
+		for part := range strings.SplitSeq(entry, ",") {
+			trimmed := strings.TrimSpace(part)
+			if trimmed != "" {
+				out = append(out, trimmed)
+			}
+		}
+	}
+	return out
 }
 
 func ValidateSubnetCIDR(subnet string) (net.IP, net.IPMask, error) {
@@ -153,6 +244,21 @@ func ValidateSubnetCIDR(subnet string) (net.IP, net.IPMask, error) {
 		return nil, nil, fmt.Errorf("openvpn: subnet %q prefix length must be between /16 and /30", subnet)
 	}
 	return ipNet.IP.To4(), ipNet.Mask, nil
+}
+
+func ValidateSubnetIPv6CIDR(subnet string) (string, error) {
+	ip, ipNet, err := net.ParseCIDR(strings.TrimSpace(subnet))
+	if err != nil {
+		return "", fmt.Errorf("openvpn: invalid IPv6 subnet %q: %w", subnet, err)
+	}
+	if ip == nil || ip.To4() != nil || ip.To16() == nil || ipNet == nil {
+		return "", fmt.Errorf("openvpn: subnet %q must be an IPv6 CIDR", subnet)
+	}
+	ones, bits := ipNet.Mask.Size()
+	if bits != 128 || ones < 48 || ones > 112 {
+		return "", fmt.Errorf("openvpn: IPv6 subnet %q prefix length must be between /48 and /112", subnet)
+	}
+	return ipNet.String(), nil
 }
 
 func InstanceFromInbound(ib *model.Inbound) (Instance, bool) {

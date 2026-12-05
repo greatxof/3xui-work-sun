@@ -181,3 +181,71 @@ func TestOpenVPNExcludedFromXraySubscriptionsAndServedOnOvpnEndpoint(t *testing.
 		t.Fatalf("expected openvpnProfiles with emoji remark in info JSON, got: %s", infoBody)
 	}
 }
+
+func TestOpenVPNIPv6UDPAndTCPSubscriptionDownload(t *testing.T) {
+	initSubOpenVPNTestDB(t)
+	db := database.GetDB()
+
+	createOvpnInbound := func(tag, remark, proto string, port int, subnet, subnet6, email, subID string) {
+		settings := openvpn.InboundSettings{
+			Proto:       proto,
+			Subnet:      subnet,
+			SubnetIPv6:  subnet6,
+			DNS:         []string{"1.1.1.1", "8.8.8.8"},
+			DNS6:        []string{"2606:4700:4700::1111", "2001:4860:4860::8888"},
+			TLSMode:     openvpn.DefaultTLSMode,
+			DataCiphers: openvpn.DefaultDataCiphers,
+			Clients:     []openvpn.ClientSettings{{Email: email, Enable: true, SubID: subID}},
+		}
+		if _, err := openvpn.EnsureInboundPKI(&settings, tag); err != nil {
+			t.Fatalf("EnsureInboundPKI(%s): %v", tag, err)
+		}
+		rawSettings, err := json.Marshal(settings)
+		if err != nil {
+			t.Fatalf("Marshal(%s): %v", tag, err)
+		}
+		ib := &model.Inbound{
+			UserId:            1,
+			Enable:            true,
+			Protocol:          model.OpenVPN,
+			Listen:            "2001:db8::10",
+			Port:              port,
+			Tag:               tag,
+			Remark:            remark,
+			ShareAddrStrategy: "custom",
+			ShareAddr:         "2001:db8::10",
+			Settings:          string(rawSettings),
+		}
+		if err := db.Create(ib).Error; err != nil {
+			t.Fatalf("create %s: %v", tag, err)
+		}
+	}
+
+	createOvpnInbound("OPENVPN-UDP-IPV6", "🇩🇪 🛡️ OpenVPN [IPv6 UDP]", openvpn.ProtoUDP6, 21194, "10.8.11.0/24", "fd00:10:8:11::/64", "starter-openvpn-udp-v6", "subovpnv6udp")
+	createOvpnInbound("OPENVPN-TCP-IPV6", "🇩🇪 🛡️ OpenVPN [IPv6 TCP]", openvpn.ProtoTCP6Server, 21195, "10.8.12.0/24", "fd00:10:8:12::/64", "starter-openvpn-tcp-v6", "subovpnv6tcp")
+
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	NewSUBController(router.Group("/"))
+
+	for _, tc := range []struct {
+		token     string
+		wantProto string
+		wantRem   string
+	}{
+		{"subovpnv6udp", "proto udp6", "remote 2001:db8::10 21194"},
+		{"subovpnv6tcp", "proto tcp6-client", "remote 2001:db8::10 21195"},
+	} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/sub/ovpn/"+tc.token+".ovpn", nil)
+		req.Host = "sub.example.com"
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /sub/ovpn/%s.ovpn status = %d, want 200", tc.token, rec.Code)
+		}
+		body := rec.Body.String()
+		if !strings.Contains(body, tc.wantProto) || !strings.Contains(body, tc.wantRem) {
+			t.Fatalf("profile %s missing %q or %q:\n%s", tc.token, tc.wantProto, tc.wantRem, body)
+		}
+	}
+}

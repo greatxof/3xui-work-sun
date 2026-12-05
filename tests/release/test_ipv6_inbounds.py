@@ -157,7 +157,7 @@ def _fake_x25519(args, **kwargs):
 
 
 class DedicatedIPv6InboundsTests(unittest.TestCase):
-    def test_provision_creates_two_isolated_ipv6_inbounds_and_is_idempotent(self):
+    def test_provision_creates_four_isolated_ipv6_inbounds_and_is_idempotent(self):
         api = FakePanelAPI(
             inbounds=_base_inbounds(),
             clients=[
@@ -176,13 +176,17 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
         )
         self.assertEqual(res1['status'], 'created')
         self.assertEqual(res1['address6'], RFC_V6)
-        self.assertEqual(res1['ports'], [20443, 20444])
-        self.assertEqual(len(res1['created']), 2)
+        self.assertEqual(res1['ports'], [20443, 20444, 21194, 21195])
+        self.assertEqual(res1['tcpPorts'], [20443, 20444, 21195])
+        self.assertEqual(res1['udpPorts'], [21194])
+        self.assertEqual(len(res1['created']), 4)
         self.assertEqual(res1['preserved'], [])
 
         by_tag = {row['tag']: row for row in api.inbounds}
         vision = by_tag['VLESS-REALITY-VISION-IPV6']
         xhttp = by_tag['VLESS-REALITY-XHTTP-H2-IPV6']
+        ovpn_udp = by_tag['OPENVPN-UDP-IPV6']
+        ovpn_tcp = by_tag['OPENVPN-TCP-IPV6']
 
         # Exact IPv6 listen and shareAddr (forces [2001:db8::10]:port in subscription URIs)
         self.assertEqual(vision['listen'], RFC_V6)
@@ -203,13 +207,42 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
         self.assertEqual(xhttp['streamSettings']['network'], 'xhttp')
         self.assertEqual(xhttp['streamSettings']['xhttpSettings']['path'], '/xhttp-abc123-v6/')
 
+        # Dedicated OpenVPN IPv6 UDP and TCP inbounds
+        self.assertEqual(ovpn_udp['protocol'], 'openvpn')
+        self.assertEqual(ovpn_udp['listen'], RFC_V6)
+        self.assertEqual(ovpn_udp['port'], 21194)
+        self.assertEqual(ovpn_udp['shareAddr'], RFC_V6)
+        self.assertIn('[IPv6 UDP]', ovpn_udp['remark'])
+        self.assertEqual(ovpn_udp['subSortIndex'], 11)
+        self.assertEqual(ovpn_udp['settings']['proto'], 'udp6')
+        self.assertEqual(ovpn_udp['settings']['subnet'], '10.8.11.0/24')
+        self.assertEqual(ovpn_udp['settings']['subnetIpv6'], 'fd00:10:8:11::/64')
+
+        self.assertEqual(ovpn_tcp['protocol'], 'openvpn')
+        self.assertEqual(ovpn_tcp['listen'], RFC_V6)
+        self.assertEqual(ovpn_tcp['port'], 21195)
+        self.assertEqual(ovpn_tcp['shareAddr'], RFC_V6)
+        self.assertIn('[IPv6 TCP]', ovpn_tcp['remark'])
+        self.assertEqual(ovpn_tcp['subSortIndex'], 12)
+        self.assertEqual(ovpn_tcp['settings']['proto'], 'tcp6-server')
+        self.assertEqual(ovpn_tcp['settings']['subnet'], '10.8.12.0/24')
+        self.assertEqual(ovpn_tcp['settings']['subnetIpv6'], 'fd00:10:8:12::/64')
+
         # Unique -v6 emails for DB client_traffics UNIQUE(email) isolation
         v6_clients = [c['client'] for c in api.clients if c['client']['email'].endswith('-v6')]
-        self.assertEqual(len(v6_clients), 2)
+        self.assertEqual(len(v6_clients), 4)
         emails = {c['email'] for c in v6_clients}
-        self.assertEqual(emails, {'starter-reality-vision-v6', 'starter-xhttp-reality-v6'})
+        self.assertEqual(
+            emails,
+            {
+                'starter-reality-vision-v6',
+                'starter-xhttp-reality-v6',
+                'starter-openvpn-udp-v6',
+                'starter-openvpn-tcp-v6',
+            },
+        )
         # Each distinct ClientRecord must have its own unique subId (panel enforces UNIQUE(sub_id) per email)
-        self.assertEqual(len({c['subId'] for c in v6_clients}), 2)
+        self.assertEqual(len({c['subId'] for c in v6_clients}), 4)
 
         # Idempotent re-run (--upgrade --ipv6 enable) must not duplicate
         calls_before = len(api.calls)
@@ -223,7 +256,7 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
         )
         self.assertEqual(res2['status'], 'unchanged')
         self.assertEqual(res2['created'], [])
-        self.assertEqual(len(res2['preserved']), 2)
+        self.assertEqual(len(res2['preserved']), 4)
         new_routes = [r for r, _ in api.calls[calls_before:]]
         self.assertNotIn('inbounds/add', new_routes)
         self.assertNotIn('clients/add', new_routes)
@@ -245,8 +278,8 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
             allow_documentation=True,
         )
         self.assertEqual(res['status'], 'created')
-        self.assertEqual(len(res['created']), 2)
-        self.assertEqual(len(res['attached']), 2)
+        self.assertEqual(len(res['created']), 4)
+        self.assertEqual(len(res['attached']), 4)
         routes = [r for r, _ in api.calls]
         self.assertIn('clients/starter-main/attach', routes)
         self.assertNotIn('clients/add', routes)
@@ -270,8 +303,8 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
         self.assertNotIn('clients/starter-main/attach', new_routes)
 
     def test_recovery_attaches_missing_clients_and_applies_firewall_when_inbounds_already_exist(self):
-        # Simulates partial run where both IPv6 inbounds exist, 20443 has its client,
-        # and 20444 was left without any client attached.
+        # Simulates partial run where all 4 IPv6 inbounds exist, 20443 & 21194 have clients,
+        # and 20444 & 21195 were left without any client attached.
         existing_inbounds = _base_inbounds() + [
             {
                 'id': 9,
@@ -291,11 +324,40 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
                 'remark': '🌐 🚀 VLESS XHTTP REALITY [IPv6]',
                 'settings': {'clients': [], 'decryption': 'none'},
             },
+            {
+                'id': 11,
+                'tag': 'OPENVPN-UDP-IPV6',
+                'port': 21194,
+                'listen': RFC_V6,
+                'protocol': 'openvpn',
+                'remark': '🌐 🛡️ OpenVPN [IPv6 UDP]',
+                'settings': {
+                    'proto': 'udp6',
+                    'subnet': '10.8.11.0/24',
+                    'subnetIpv6': 'fd00:10:8:11::/64',
+                    'clients': [{'id': 'starter-openvpn-udp-v6', 'email': 'starter-openvpn-udp-v6', 'subId': 'sub-v6-3'}],
+                },
+            },
+            {
+                'id': 12,
+                'tag': 'OPENVPN-TCP-IPV6',
+                'port': 21195,
+                'listen': RFC_V6,
+                'protocol': 'openvpn',
+                'remark': '🌐 🛡️ OpenVPN [IPv6 TCP]',
+                'settings': {
+                    'proto': 'tcp6-server',
+                    'subnet': '10.8.12.0/24',
+                    'subnetIpv6': 'fd00:10:8:12::/64',
+                    'clients': [],
+                },
+            },
         ]
         api = FakePanelAPI(
             inbounds=existing_inbounds,
             clients=[
                 {'client': {'email': 'starter-reality-vision-v6', 'subId': 'sub-v6-1'}, 'inboundIds': [9]},
+                {'client': {'email': 'starter-openvpn-udp-v6', 'subId': 'sub-v6-3'}, 'inboundIds': [11]},
             ],
         )
 
@@ -311,14 +373,21 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
         )
         self.assertEqual(res['status'], 'repaired')
         self.assertEqual(res['created'], [])
-        self.assertEqual(len(res['preserved']), 2)
-        self.assertEqual(len(res['attached']), 1)
-        self.assertEqual(res['attached'][0]['tag'], 'VLESS-REALITY-XHTTP-H2-IPV6')
-        self.assertEqual(res['attached'][0]['email'], 'starter-xhttp-reality-v6')
+        self.assertEqual(len(res['preserved']), 4)
+        self.assertEqual(len(res['attached']), 2)
+        attached_by_tag = {a['tag']: a['email'] for a in res['attached']}
+        self.assertEqual(
+            attached_by_tag,
+            {
+                'VLESS-REALITY-XHTTP-H2-IPV6': 'starter-xhttp-reality-v6',
+                'OPENVPN-TCP-IPV6': 'starter-openvpn-tcp-v6',
+            },
+        )
         self.assertIsNotNone(res['firewall'])
-        self.assertIn('meta nfproto ipv6 tcp dport { 20443, 20444 } accept', res['firewall']['ruleset'])
+        self.assertIn('meta nfproto ipv6 tcp dport { 20443, 20444, 21195 } accept', res['firewall']['ruleset'])
+        self.assertIn('meta nfproto ipv6 udp dport { 21194 } accept', res['firewall']['ruleset'])
 
-        # Third run: both inbounds have clients -> unchanged, firewall still applied
+        # Third run: all 4 inbounds have clients -> unchanged, firewall still applied
         res2 = ipv6_mod.provision_ipv6_inbounds(
             api,
             address6=RFC_V6,
@@ -332,13 +401,27 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
         self.assertEqual(res2['status'], 'unchanged')
         self.assertEqual(res2['attached'], [])
         self.assertIsNotNone(res2['firewall'])
-        self.assertIn('meta nfproto ipv6 tcp dport { 20443, 20444 } accept', res2['firewall']['ruleset'])
+        self.assertIn('meta nfproto ipv6 tcp dport { 20443, 20444, 21195 } accept', res2['firewall']['ruleset'])
+        self.assertIn('meta nfproto ipv6 udp dport { 21194 } accept', res2['firewall']['ruleset'])
 
-    def test_port_and_email_collision_avoidance(self):
-        inbounds = _base_inbounds() + [{'id': 99, 'tag': 'CUSTOM', 'port': 20443, 'listen': '0.0.0.0'}]
+    def test_port_subnet_and_email_collision_avoidance(self):
+        inbounds = _base_inbounds() + [
+            {'id': 98, 'tag': 'CUSTOM', 'port': 20443, 'listen': '0.0.0.0'},
+            {
+                'id': 99,
+                'tag': 'CUSTOM-OVPN',
+                'port': 21194,
+                'listen': '0.0.0.0',
+                'protocol': 'openvpn',
+                'settings': {'subnet': '10.8.11.0/24', 'subnetIpv6': 'fd00:10:8:11::/64'},
+            },
+        ]
         api = FakePanelAPI(
             inbounds=inbounds,
-            clients=[{'client': {'email': 'starter-reality-vision-v6'}}],
+            clients=[
+                {'client': {'email': 'starter-reality-vision-v6'}},
+                {'client': {'email': 'starter-openvpn-udp-v6'}},
+            ],
         )
         res = ipv6_mod.provision_ipv6_inbounds(
             api,
@@ -351,10 +434,20 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
         self.assertEqual(res['status'], 'created')
         ports = {item['tag']: item['port'] for item in res['created']}
         self.assertNotEqual(ports['VLESS-REALITY-VISION-IPV6'], 20443)
-        self.assertNotEqual(ports['VLESS-REALITY-VISION-IPV6'], ports['VLESS-REALITY-XHTTP-H2-IPV6'])
+        self.assertNotEqual(ports['OPENVPN-UDP-IPV6'], 21194)
+        self.assertEqual(len(set(ports.values())), 4)
         emails = {item['tag']: item['email'] for item in res['created']}
         self.assertEqual(emails['VLESS-REALITY-VISION-IPV6'], 'starter-reality-vision-v6-2')
-        self.assertEqual(emails['VLESS-REALITY-XHTTP-H2-IPV6'], 'starter-xhttp-reality-v6')
+        self.assertEqual(emails['OPENVPN-UDP-IPV6'], 'starter-openvpn-udp-v6-2')
+        self.assertEqual(emails['OPENVPN-TCP-IPV6'], 'starter-openvpn-tcp-v6')
+
+        by_tag = {row['tag']: row for row in api.inbounds}
+        udp_cfg = by_tag['OPENVPN-UDP-IPV6']['settings']
+        tcp_cfg = by_tag['OPENVPN-TCP-IPV6']['settings']
+        self.assertNotEqual(udp_cfg['subnet'], '10.8.11.0/24')
+        self.assertNotEqual(udp_cfg['subnetIpv6'], 'fd00:10:8:11::/64')
+        self.assertNotEqual(udp_cfg['subnet'], tcp_cfg['subnet'])
+        self.assertNotEqual(udp_cfg['subnetIpv6'], tcp_cfg['subnetIpv6'])
 
     def test_non_global_ipv6_rejected(self):
         api = FakePanelAPI(inbounds=_base_inbounds())
@@ -362,28 +455,35 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
             with self.assertRaises(ipv6_mod.Ipv6InboundError):
                 ipv6_mod.provision_ipv6_inbounds(api, address6=bad, domain='example.com')
 
-    def test_nftables_rules_for_ipv6_tcp_ports_only_when_enabled(self):
+    def test_nftables_rules_for_ipv6_tcp_and_udp_ports_only_when_enabled(self):
         v6_rules = dualstack.build_nftables_ruleset(
             ipv6_enabled=True,
-            ipv6_tcp_ports=(20443, 20444),
+            ipv6_tcp_ports=(20443, 20444, 21195),
+            ipv6_udp_ports=(21194,),
         )
-        self.assertIn('meta nfproto ipv6 tcp dport { 20443, 20444 } accept', v6_rules)
+        self.assertIn('meta nfproto ipv6 tcp dport { 20443, 20444, 21195 } accept', v6_rules)
+        self.assertIn('meta nfproto ipv6 udp dport { 21194 } accept', v6_rules)
 
         v4_rules = dualstack.build_nftables_ruleset(
             ipv6_enabled=False,
-            ipv6_tcp_ports=(20443, 20444),
+            ipv6_tcp_ports=(20443, 20444, 21195),
+            ipv6_udp_ports=(21194,),
         )
-        self.assertNotIn('20443', v4_rules)
-        self.assertNotIn('20444', v4_rules)
+        for port in ('20443', '20444', '21194', '21195'):
+            self.assertNotIn(port, v4_rules)
 
     def test_sub_sort_order_and_remarks_for_ipv6_tags(self):
         rows = [
             {'id': 10, 'tag': 'VLESS-REALITY-VISION-IPV6', 'subSortIndex': 0},
             {'id': 11, 'tag': 'VLESS-REALITY-XHTTP-H2-IPV6', 'subSortIndex': 0},
+            {'id': 12, 'tag': 'OPENVPN-UDP-IPV6', 'protocol': 'openvpn', 'subSortIndex': 0},
+            {'id': 13, 'tag': 'OPENVPN-TCP-IPV6', 'protocol': 'openvpn', 'subSortIndex': 0},
         ]
-        self.assertEqual(dict(sort_order.plan_order(rows)), {10: 9, 11: 10})
+        self.assertEqual(dict(sort_order.plan_order(rows)), {10: 9, 11: 10, 12: 11, 13: 12})
         self.assertIn('[IPv6]', geo_remark.format_inbound_remark('VLESS-REALITY-VISION-IPV6', flag='🌐'))
         self.assertIn('[IPv6]', geo_remark.format_inbound_remark('VLESS-REALITY-XHTTP-H2-IPV6', flag='🌐'))
+        self.assertIn('[IPv6 UDP]', geo_remark.format_inbound_remark('OPENVPN-UDP-IPV6', flag='🌐'))
+        self.assertIn('[IPv6 TCP]', geo_remark.format_inbound_remark('OPENVPN-TCP-IPV6', flag='🌐'))
 
     def test_quick_install_dry_run_ipv4_vs_ipv6_enable_and_upgrade(self):
         bash_bin = _find_bash()
@@ -404,7 +504,7 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
         self.assertEqual(p_v4['starterInboundCount'], 8)
         self.assertFalse(any('create-ipv6' in a for a in p_v4['actions']))
 
-        # --ipv6 enable clean install: 8 + 2 = 10 starter inbounds and create-ipv6 action
+        # --ipv6 enable clean install: 8 + 4 = 12 starter inbounds and create-ipv6 action
         r_v6 = subprocess.run(
             [
                 bash_bin, str(SCRIPT_PATH),
@@ -417,8 +517,9 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
         p_v6 = json.loads(r_v6.stdout)
         self.assertTrue(p_v6['dedicatedIpv6Inbounds'])
         self.assertEqual(p_v6['ipv6Mode'], 'enable')
-        self.assertEqual(p_v6['starterInboundCount'], 10)
+        self.assertEqual(p_v6['starterInboundCount'], 12)
         self.assertTrue(any('create-ipv6' in a for a in p_v6['actions']))
+        self.assertTrue(any('OPENVPN-UDP-IPV6' in a and 'OPENVPN-TCP-IPV6' in a for a in p_v6['actions']))
 
         # --upgrade --ipv6 enable: includes idempotent create-ipv6 action
         r_upg = subprocess.run(

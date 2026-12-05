@@ -46,6 +46,14 @@ func RenderServerConfig(inst Instance, configDir, statusDir string) (string, err
 	if err != nil {
 		return "", err
 	}
+	proto := NormalizeProto(inst.Settings.Proto)
+	subnetV6 := inst.Settings.EffectiveSubnetIPv6(inst.Id)
+	if subnetV6 != "" {
+		subnetV6, err = ValidateSubnetIPv6CIDR(subnetV6)
+		if err != nil {
+			return "", err
+		}
+	}
 
 	_, caPath, certPath, keyPath, tlsPath, crlPath, statusPath := ServerFilePaths(configDir, statusDir, inst.Id)
 	caPath = filepath.ToSlash(caPath)
@@ -54,18 +62,23 @@ func RenderServerConfig(inst Instance, configDir, statusDir string) (string, err
 	tlsPath = filepath.ToSlash(tlsPath)
 	crlPath = filepath.ToSlash(crlPath)
 	statusPath = filepath.ToSlash(statusPath)
-	lines := make([]string, 0, 32)
-	listen := strings.TrimSpace(inst.Listen)
+	lines := make([]string, 0, 38)
+	listen := strings.Trim(strings.TrimSpace(inst.Listen), "[]")
 	if !isUnspecifiedListen(listen) {
 		lines = append(lines, "local "+listen)
 	}
 	lines = append(lines,
 		fmt.Sprintf("port %d", inst.Port),
-		"proto udp",
+		"proto "+proto,
 		"dev "+InterfaceName(inst.Id),
 		"dev-type tun",
 		"topology subnet",
 		fmt.Sprintf("server %s %s", netIP.String(), formatIPv4Mask(mask)),
+	)
+	if subnetV6 != "" {
+		lines = append(lines, "server-ipv6 "+subnetV6)
+	}
+	lines = append(lines,
 		"dh none",
 		"ca "+caPath,
 		"cert "+certPath,
@@ -80,10 +93,22 @@ func RenderServerConfig(inst Instance, configDir, statusDir string) (string, err
 	lines = append(lines,
 		"data-ciphers "+inst.Settings.DataCiphers,
 		"auth SHA256",
-		`push "redirect-gateway def1 bypass-dhcp"`,
 	)
+	if subnetV6 != "" {
+		lines = append(lines,
+			`push "redirect-gateway def1 ipv6 bypass-dhcp"`,
+			`push "route-ipv6 2000::/3"`,
+		)
+	} else {
+		lines = append(lines, `push "redirect-gateway def1 bypass-dhcp"`)
+	}
 	for _, dns := range inst.Settings.DNS {
 		lines = append(lines, fmt.Sprintf(`push "dhcp-option DNS %s"`, dns))
+	}
+	if subnetV6 != "" {
+		for _, dns6 := range inst.Settings.DNS6 {
+			lines = append(lines, fmt.Sprintf(`push "dhcp-option DNS6 %s"`, dns6))
+		}
 	}
 	lines = append(lines,
 		"keepalive 10 60",
@@ -91,7 +116,11 @@ func RenderServerConfig(inst Instance, configDir, statusDir string) (string, err
 		"group nogroup",
 		"persist-key",
 		"persist-tun",
-		"explicit-exit-notify 1",
+	)
+	if !IsTCPProto(proto) {
+		lines = append(lines, "explicit-exit-notify 1")
+	}
+	lines = append(lines,
 		fmt.Sprintf("management %s %d", net.IPv4(127, 0, 0, 1).String(), ManagementPort(inst.Id)),
 		fmt.Sprintf("status %s 5", statusPath),
 		"status-version 2",
@@ -109,7 +138,7 @@ func RenderClientProfile(inst Instance, client ClientSettings, remoteHost string
 }
 
 func RenderClientProfileWithOptions(inst Instance, client ClientSettings, remoteHost string, _ ClientProfileOptions) (string, error) {
-	host := strings.TrimSpace(remoteHost)
+	host := strings.Trim(strings.TrimSpace(remoteHost), "[]")
 	if host == "" {
 		return "", fmt.Errorf("openvpn: remote host is required for client %q", client.Email)
 	}
@@ -120,6 +149,7 @@ func RenderClientProfileWithOptions(inst Instance, client ClientSettings, remote
 		return "", fmt.Errorf("openvpn: incomplete PKI material for client %q", client.Email)
 	}
 	NormalizeSettings(&inst.Settings)
+	clientProto := ClientProto(inst.Settings.Proto)
 
 	var b strings.Builder
 	if inst.Remark != "" || client.Email != "" {
@@ -128,7 +158,7 @@ func RenderClientProfileWithOptions(inst Instance, client ClientSettings, remote
 	lines := []string{
 		"client",
 		"dev tun",
-		"proto udp",
+		"proto " + clientProto,
 		fmt.Sprintf("remote %s %d", host, inst.Port),
 		"resolv-retry infinite",
 		"nobind",

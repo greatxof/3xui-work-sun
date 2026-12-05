@@ -42,8 +42,8 @@ func TestManagerLifecycleAndZeroDowntimeCRLRevoke(t *testing.T) {
 		ConfigDir:    filepath.Join(tmp, "cfg"),
 		StatusDir:    filepath.Join(tmp, "run"),
 		runner:       runner,
-		setupNetFn:   func(id, port int, subnet string, run cmdRunner) error { return nil },
-		cleanupNetFn: func(id, port int, subnet string, run cmdRunner) {},
+		setupNetFn:   func(cfg NetworkConfig, run cmdRunner) error { return nil },
+		cleanupNetFn: func(cfg NetworkConfig, run cmdRunner) {},
 		queryStatus:  func(port int) ([]ClientSession, error) { return nil, nil },
 		killClient: func(port int, cn string) error {
 			killed = append(killed, cn)
@@ -137,8 +137,8 @@ func TestManagerAdoptsRunningUnitAndCollectsTraffic(t *testing.T) {
 		ConfigDir:    filepath.Join(tmp, "cfg"),
 		StatusDir:    filepath.Join(tmp, "run"),
 		runner:       runner,
-		setupNetFn:   func(id, port int, subnet string, run cmdRunner) error { return nil },
-		cleanupNetFn: func(id, port int, subnet string, run cmdRunner) {},
+		setupNetFn:   func(cfg NetworkConfig, run cmdRunner) error { return nil },
+		cleanupNetFn: func(cfg NetworkConfig, run cmdRunner) {},
 		queryStatus:  func(port int) ([]ClientSession, error) { return nil, nil },
 		killClient:   func(port int, cn string) error { return nil },
 		managed:      make(map[int]*managedInstance),
@@ -155,8 +155,8 @@ func TestManagerAdoptsRunningUnitAndCollectsTraffic(t *testing.T) {
 		ConfigDir:    firstMgr.ConfigDir,
 		StatusDir:    firstMgr.StatusDir,
 		runner:       runner,
-		setupNetFn:   func(id, port int, subnet string, run cmdRunner) error { return nil },
-		cleanupNetFn: func(id, port int, subnet string, run cmdRunner) {},
+		setupNetFn:   func(cfg NetworkConfig, run cmdRunner) error { return nil },
+		cleanupNetFn: func(cfg NetworkConfig, run cmdRunner) {},
 		queryStatus: func(port int) ([]ClientSession, error) {
 			return []ClientSession{{
 				CommonName:     "starter",

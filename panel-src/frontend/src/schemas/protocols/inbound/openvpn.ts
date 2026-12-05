@@ -35,8 +35,11 @@ const dnsArray = z.preprocess((v) => {
 
 export const OpenvpnInboundSettingsSchema = z
   .object({
+    proto: z.enum(['udp', 'tcp-server', 'udp6', 'tcp6-server']).optional(),
     subnet: z.string().min(1).default(DEFAULT_OVPN_SUBNET),
+    subnetIpv6: z.string().optional(),
     dns: dnsArray,
+    dns6: z.array(z.string()).optional(),
     tlsMode: z.enum(['tls-crypt', 'tls-auth']).default('tls-crypt'),
     dataCiphers: z.string().min(1).default('AES-128-GCM:AES-256-GCM:CHACHA20-POLY1305'),
     caCert: z.string().optional(),

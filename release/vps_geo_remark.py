@@ -39,6 +39,8 @@ _PROTOCOL_TITLES = {
     'HYSTERIA2': '🌀 Hysteria2',
     'HYSTERIA': '🌀 Hysteria2',
     'OPENVPN': '🛡️ OpenVPN (Error-Free)',
+    'OPENVPN-UDP-IPV6': '🛡️ OpenVPN [IPv6 UDP]',
+    'OPENVPN-TCP-IPV6': '🛡️ OpenVPN [IPv6 TCP]',
 }
 
 

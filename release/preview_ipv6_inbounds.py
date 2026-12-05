@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Idempotent provisioning of dedicated IPv6 starter inbounds (VLESS REALITY Vision & XHTTP)."""
+"""Idempotent provisioning of dedicated IPv6 starter inbounds (VLESS REALITY & OpenVPN UDP/TCP)."""
 from __future__ import annotations
 
 import copy
+import ipaddress
 import json
 from pathlib import Path
 import secrets
@@ -12,12 +13,14 @@ import uuid
 
 try:
     import net_dualstack as dualstack
+    import path_safety
     import preview_panel_api as panel_api_mod
     import sub_sort_order
     import vps_geo_remark
     import xhttp_hardening
 except ImportError:  # pragma: no cover
     from release import net_dualstack as dualstack
+    from release import path_safety
     from release import preview_panel_api as panel_api_mod
     from release import sub_sort_order
     from release import vps_geo_remark
@@ -26,14 +29,36 @@ except ImportError:  # pragma: no cover
 
 DEFAULT_VISION_V6_TAG = 'VLESS-REALITY-VISION-IPV6'
 DEFAULT_XHTTP_V6_TAG = 'VLESS-REALITY-XHTTP-H2-IPV6'
-IPV6_INBOUND_TAGS = (DEFAULT_VISION_V6_TAG, DEFAULT_XHTTP_V6_TAG)
+DEFAULT_OVPN_UDP_V6_TAG = 'OPENVPN-UDP-IPV6'
+DEFAULT_OVPN_TCP_V6_TAG = 'OPENVPN-TCP-IPV6'
+IPV6_INBOUND_TAGS = (
+    DEFAULT_VISION_V6_TAG,
+    DEFAULT_XHTTP_V6_TAG,
+    DEFAULT_OVPN_UDP_V6_TAG,
+    DEFAULT_OVPN_TCP_V6_TAG,
+)
+IPV6_UDP_TAGS = frozenset({DEFAULT_OVPN_UDP_V6_TAG})
 
 DEFAULT_VISION_V6_PORT = 20443
 DEFAULT_XHTTP_V6_PORT = 20444
-DEFAULT_IPV6_TCP_PORTS = (DEFAULT_VISION_V6_PORT, DEFAULT_XHTTP_V6_PORT)
+DEFAULT_OVPN_UDP_V6_PORT = 21194
+DEFAULT_OVPN_TCP_V6_PORT = 21195
+DEFAULT_IPV6_TCP_PORTS = (DEFAULT_VISION_V6_PORT, DEFAULT_XHTTP_V6_PORT, DEFAULT_OVPN_TCP_V6_PORT)
+DEFAULT_IPV6_UDP_PORTS = (DEFAULT_OVPN_UDP_V6_PORT,)
 
 DEFAULT_VISION_V6_EMAIL = 'starter-reality-vision-v6'
 DEFAULT_XHTTP_V6_EMAIL = 'starter-xhttp-reality-v6'
+DEFAULT_OVPN_UDP_V6_EMAIL = 'starter-openvpn-udp-v6'
+DEFAULT_OVPN_TCP_V6_EMAIL = 'starter-openvpn-tcp-v6'
+
+DEFAULT_OVPN_UDP_V6_SUBNET = '10.8.11.0/24'
+DEFAULT_OVPN_TCP_V6_SUBNET = '10.8.12.0/24'
+DEFAULT_OVPN_UDP_V6_SUBNET6 = 'fd00:10:8:11::/64'
+DEFAULT_OVPN_TCP_V6_SUBNET6 = 'fd00:10:8:12::/64'
+DEFAULT_OVPN_DNS4 = ('1.1.1.1', '8.8.8.8')
+DEFAULT_OVPN_DNS6 = ('2606:4700:4700::1111', '2001:4860:4860::8888')
+DEFAULT_OVPN_CIPHERS = 'AES-128-GCM:AES-256-GCM:CHACHA20-POLY1305'
+
 DEFAULT_XHTTP_V6_PATH = '/xhttp-v6/'
 DEFAULT_COVER_TARGET = '127.0.0.1:19444'
 DEFAULT_PANEL_STATE_FILE = Path('/var/lib/3xui-pro-fork/preview-panel.json')
@@ -227,6 +252,105 @@ def _inbound_has_clients(row: dict, inbound_id: int, client_entries: list[tuple[
     return any(inbound_id in ib_ids for _, _, ib_ids in client_entries)
 
 
+def _collect_used_openvpn_subnets(existing_inbounds: list[dict]) -> tuple[set[str], set[str]]:
+    used_v4: set[str] = set()
+    used_v6: set[str] = set()
+    for row in existing_inbounds:
+        if not isinstance(row, dict) or str(row.get('protocol') or '').lower() != 'openvpn':
+            continue
+        settings = _json_obj(row.get('settings'))
+        raw_v4 = str(settings.get('subnet') or '').strip()
+        if raw_v4:
+            try:
+                used_v4.add(str(ipaddress.ip_network(raw_v4, strict=False)))
+            except ValueError:
+                pass
+        raw_v6 = str(settings.get('subnetIpv6') or '').strip()
+        if raw_v6:
+            try:
+                used_v6.add(str(ipaddress.ip_network(raw_v6, strict=False)))
+            except ValueError:
+                pass
+    return used_v4, used_v6
+
+
+def _pick_free_subnet_v4(preferred: str, used_v4: set[str]) -> str:
+    norm = str(ipaddress.ip_network(preferred, strict=False))
+    if norm not in used_v4:
+        used_v4.add(norm)
+        return norm
+    for octet in range(13, 251):
+        cand = f'10.8.{octet}.0/24'
+        if cand not in used_v4:
+            used_v4.add(cand)
+            return cand
+    raise Ipv6InboundError(f'no free IPv4 OpenVPN subnet available near {preferred}')
+
+
+def _pick_free_subnet_v6(preferred: str, used_v6: set[str]) -> str:
+    norm = str(ipaddress.ip_network(preferred, strict=False))
+    if norm not in used_v6:
+        used_v6.add(norm)
+        return norm
+    for idx in range(0x13, 0x100):
+        cand = str(ipaddress.ip_network(f'fd00:10:8:{idx:x}::/64', strict=False))
+        if cand not in used_v6:
+            used_v6.add(cand)
+            return cand
+    raise Ipv6InboundError(f'no free IPv6 ULA OpenVPN subnet available near {preferred}')
+
+
+def _build_openvpn_v6_spec(
+    *,
+    tag: str,
+    proto: str,
+    port: int,
+    norm_v6: str,
+    subnet_v4: str,
+    subnet_v6: str,
+    email: str,
+    sub_id: str,
+    resolved_flag: str,
+) -> dict:
+    inbound = {
+        'tag': tag,
+        'remark': vps_geo_remark.format_inbound_remark(tag, flag=resolved_flag),
+        'enable': True,
+        'listen': norm_v6,
+        'port': port,
+        'protocol': 'openvpn',
+        'settings': {
+            'proto': proto,
+            'subnet': subnet_v4,
+            'subnetIpv6': subnet_v6,
+            'dns': list(DEFAULT_OVPN_DNS4),
+            'dns6': list(DEFAULT_OVPN_DNS6),
+            'tlsMode': 'tls-crypt',
+            'dataCiphers': DEFAULT_OVPN_CIPHERS,
+            'clients': [],
+        },
+        'streamSettings': '',
+        'sniffing': '{}',
+        'shareAddrStrategy': 'custom',
+        'shareAddr': norm_v6,
+        'subSortIndex': sub_sort_order.DEFAULT_TAG_ORDER[tag],
+        'expiryTime': 0,
+        'up': 0,
+        'down': 0,
+        'total': 0,
+    }
+    client = {
+        'id': email,
+        'email': email,
+        'enable': True,
+        'expiryTime': 0,
+        'totalGB': 0,
+        'limitIp': 0,
+        'subId': sub_id,
+    }
+    return {'tag': tag, 'inbound': inbound, 'client': client}
+
+
 def build_ipv6_inbound_specs(
     *,
     address6: str,
@@ -236,18 +360,32 @@ def build_ipv6_inbound_specs(
     existing_sub_ids: set[str] | list[str] | None = None,
     vision_port: int = DEFAULT_VISION_V6_PORT,
     xhttp_port: int = DEFAULT_XHTTP_V6_PORT,
+    ovpn_udp_port: int = DEFAULT_OVPN_UDP_V6_PORT,
+    ovpn_tcp_port: int = DEFAULT_OVPN_TCP_V6_PORT,
     xray_bin: Path | None = DEFAULT_XRAY_BIN,
     run_cmd_fn=None,
     vps_flag: str | None = None,
     sub_id: str | None = None,
     allow_documentation: bool = False,
 ) -> list[dict]:
-    """Build dedicated IPv6 VLESS-REALITY Vision and XHTTP inbound + starter client specs."""
+    """Build dedicated IPv6 VLESS-REALITY (Vision/XHTTP) and OpenVPN (UDP/TCP) specs."""
     norm_v6 = _validate_ipv6_listen(address6, allow_documentation=allow_documentation)
     rows = list(existing_inbounds or [])
     used_ports = {int(r['port']) for r in rows if isinstance(r, dict) and r.get('port')}
+    used_subnets_v4, used_subnets_v6 = _collect_used_openvpn_subnets(rows)
     emails_lower = {str(e).casefold() for e in (existing_emails or []) if str(e).strip()}
     used_sub_ids = {str(s).strip() for s in (existing_sub_ids or []) if str(s).strip()}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        for c in (_json_obj(row.get('settings')).get('clients') or []):
+            if isinstance(c, dict):
+                c_email = str(c.get('email') or '').strip()
+                c_sid = str(c.get('subId') or '').strip()
+                if c_email:
+                    emails_lower.add(c_email.casefold())
+                if c_sid:
+                    used_sub_ids.add(c_sid)
 
     tpl = _extract_reality_template(rows, domain)
     priv_key, pub_key = _generate_reality_keys(
@@ -259,6 +397,8 @@ def build_ipv6_inbound_specs(
     resolved_flag = vps_flag if vps_flag is not None else vps_geo_remark.detect_vps_flag()
     vision_sub_id = _unique_sub_id(used_sub_ids, sub_id)
     xhttp_sub_id = _unique_sub_id(used_sub_ids)
+    ovpn_udp_sub_id = _unique_sub_id(used_sub_ids)
+    ovpn_tcp_sub_id = _unique_sub_id(used_sub_ids)
 
     def _reality_settings() -> dict:
         return {
@@ -280,9 +420,18 @@ def build_ipv6_inbound_specs(
 
     p_vision = _pick_free_port(vision_port, used_ports)
     p_xhttp = _pick_free_port(xhttp_port, used_ports)
+    p_ovpn_udp = _pick_free_port(ovpn_udp_port, used_ports)
+    p_ovpn_tcp = _pick_free_port(ovpn_tcp_port, used_ports)
 
     vision_email = _unique_email(DEFAULT_VISION_V6_EMAIL, emails_lower)
     xhttp_email = _unique_email(DEFAULT_XHTTP_V6_EMAIL, emails_lower)
+    ovpn_udp_email = _unique_email(DEFAULT_OVPN_UDP_V6_EMAIL, emails_lower)
+    ovpn_tcp_email = _unique_email(DEFAULT_OVPN_TCP_V6_EMAIL, emails_lower)
+
+    ovpn_udp_subnet = _pick_free_subnet_v4(DEFAULT_OVPN_UDP_V6_SUBNET, used_subnets_v4)
+    ovpn_tcp_subnet = _pick_free_subnet_v4(DEFAULT_OVPN_TCP_V6_SUBNET, used_subnets_v4)
+    ovpn_udp_subnet6 = _pick_free_subnet_v6(DEFAULT_OVPN_UDP_V6_SUBNET6, used_subnets_v6)
+    ovpn_tcp_subnet6 = _pick_free_subnet_v6(DEFAULT_OVPN_TCP_V6_SUBNET6, used_subnets_v6)
 
     vision_inbound = {
         'tag': DEFAULT_VISION_V6_TAG,
@@ -357,10 +506,44 @@ def build_ipv6_inbound_specs(
         'subId': xhttp_sub_id,
     }
 
+    ovpn_udp_spec = _build_openvpn_v6_spec(
+        tag=DEFAULT_OVPN_UDP_V6_TAG,
+        proto='udp6',
+        port=p_ovpn_udp,
+        norm_v6=norm_v6,
+        subnet_v4=ovpn_udp_subnet,
+        subnet_v6=ovpn_udp_subnet6,
+        email=ovpn_udp_email,
+        sub_id=ovpn_udp_sub_id,
+        resolved_flag=resolved_flag,
+    )
+    ovpn_tcp_spec = _build_openvpn_v6_spec(
+        tag=DEFAULT_OVPN_TCP_V6_TAG,
+        proto='tcp6-server',
+        port=p_ovpn_tcp,
+        norm_v6=norm_v6,
+        subnet_v4=ovpn_tcp_subnet,
+        subnet_v6=ovpn_tcp_subnet6,
+        email=ovpn_tcp_email,
+        sub_id=ovpn_tcp_sub_id,
+        resolved_flag=resolved_flag,
+    )
+
     return [
         {'tag': DEFAULT_VISION_V6_TAG, 'inbound': vision_inbound, 'client': vision_client},
         {'tag': DEFAULT_XHTTP_V6_TAG, 'inbound': xhttp_inbound, 'client': xhttp_client},
+        ovpn_udp_spec,
+        ovpn_tcp_spec,
     ]
+
+
+def _is_udp_ipv6_inbound(tag: str, row: dict | None = None) -> bool:
+    if tag in IPV6_UDP_TAGS:
+        return True
+    if isinstance(row, dict) and str(row.get('protocol') or '').lower() == 'openvpn':
+        proto = str(_json_obj(row.get('settings')).get('proto') or '').strip().lower()
+        return proto.startswith('udp')
+    return False
 
 
 def provision_ipv6_inbounds(
@@ -370,6 +553,8 @@ def provision_ipv6_inbounds(
     domain: str = '',
     vision_port: int = DEFAULT_VISION_V6_PORT,
     xhttp_port: int = DEFAULT_XHTTP_V6_PORT,
+    ovpn_udp_port: int = DEFAULT_OVPN_UDP_V6_PORT,
+    ovpn_tcp_port: int = DEFAULT_OVPN_TCP_V6_PORT,
     xray_bin: Path | None = DEFAULT_XRAY_BIN,
     run_cmd_fn=None,
     vps_flag: str | None = None,
@@ -396,7 +581,8 @@ def provision_ipv6_inbounds(
     created_items: list[dict] = []
     preserved_items: list[dict] = []
     attached_items: list[dict] = []
-    active_ports: list[int] = []
+    active_tcp_ports: list[int] = []
+    active_udp_ports: list[int] = []
     tag_to_id: dict[str, int] = {}
     tag_has_clients: dict[str, bool] = {}
 
@@ -406,7 +592,10 @@ def provision_ipv6_inbounds(
             ib_id = int(row['id'])
             port = int(row.get('port') or 0)
             if port:
-                active_ports.append(port)
+                if _is_udp_ipv6_inbound(tag, row):
+                    active_udp_ports.append(port)
+                else:
+                    active_tcp_ports.append(port)
             tag_to_id[tag] = ib_id
             tag_has_clients[tag] = _inbound_has_clients(row, ib_id, client_entries)
             preserved_items.append({
@@ -431,6 +620,8 @@ def provision_ipv6_inbounds(
             existing_sub_ids=existing_sub_ids,
             vision_port=vision_port,
             xhttp_port=xhttp_port,
+            ovpn_udp_port=ovpn_udp_port,
+            ovpn_tcp_port=ovpn_tcp_port,
             xray_bin=xray_bin,
             run_cmd_fn=run_cmd_fn,
             vps_flag=vps_flag,
@@ -448,7 +639,10 @@ def provision_ipv6_inbounds(
         rank = sub_sort_order.DEFAULT_TAG_ORDER.get(tag)
         if rank is not None:
             api.call(sub_sort_order.SUB_SORT_ROUTE.format(id=inbound_id), {'subSortIndex': rank})
-        active_ports.append(int(payload['port']))
+        if _is_udp_ipv6_inbound(tag, payload):
+            active_udp_ports.append(int(payload['port']))
+        else:
+            active_tcp_ports.append(int(payload['port']))
         tag_to_id[tag] = inbound_id
         tag_has_clients[tag] = False
         item = {
@@ -460,6 +654,12 @@ def provision_ipv6_inbounds(
             'email': '',
             'subSortIndex': rank,
         }
+        if payload.get('protocol') == 'openvpn':
+            ovpn_cfg = _json_obj(payload.get('settings'))
+            item['proto'] = ovpn_cfg.get('proto')
+            item['subnet'] = ovpn_cfg.get('subnet')
+            item['subnetIpv6'] = ovpn_cfg.get('subnetIpv6')
+            item['tun'] = f'tun-ovpn-{inbound_id}'
         created_items.append(item)
         created_by_tag[tag] = item
 
@@ -484,6 +684,8 @@ def provision_ipv6_inbounds(
         default_emails = {
             DEFAULT_VISION_V6_TAG: DEFAULT_VISION_V6_EMAIL,
             DEFAULT_XHTTP_V6_TAG: DEFAULT_XHTTP_V6_EMAIL,
+            DEFAULT_OVPN_UDP_V6_TAG: DEFAULT_OVPN_UDP_V6_EMAIL,
+            DEFAULT_OVPN_TCP_V6_TAG: DEFAULT_OVPN_TCP_V6_EMAIL,
         }
         for tag in IPV6_INBOUND_TAGS:
             ib_id = tag_to_id.get(tag)
@@ -510,11 +712,16 @@ def provision_ipv6_inbounds(
                 else:
                     attached_items.append({'inboundId': ib_id, 'tag': tag, 'email': c_email})
 
+    sorted_tcp_ports = sorted(set(active_tcp_ports))
+    sorted_udp_ports = sorted(set(active_udp_ports))
+    all_ports = sorted(set(sorted_tcp_ports + sorted_udp_ports))
+
     firewall_result = None
-    if apply_firewall and active_ports:
+    if apply_firewall and all_ports:
         fw_args = dict(firewall_kwargs or {})
         fw_args.setdefault('ipv6_enabled', True)
-        fw_args['ipv6_tcp_ports'] = sorted(set(active_ports))
+        fw_args['ipv6_tcp_ports'] = sorted_tcp_ports
+        fw_args['ipv6_udp_ports'] = sorted_udp_ports
         firewall_result = dualstack.ensure_firewall_and_forwarding(**fw_args)
 
     return {
@@ -523,7 +730,9 @@ def provision_ipv6_inbounds(
         'created': created_items,
         'preserved': preserved_items,
         'attached': attached_items,
-        'ports': sorted(set(active_ports)),
+        'ports': all_ports,
+        'tcpPorts': sorted_tcp_ports,
+        'udpPorts': sorted_udp_ports,
         'firewall': firewall_result,
     }
 
@@ -536,6 +745,8 @@ def provision_ipv6_inbounds_from_state(
     sub_domain: str = '',
     vision_port: int = DEFAULT_VISION_V6_PORT,
     xhttp_port: int = DEFAULT_XHTTP_V6_PORT,
+    ovpn_udp_port: int = DEFAULT_OVPN_UDP_V6_PORT,
+    ovpn_tcp_port: int = DEFAULT_OVPN_TCP_V6_PORT,
     xray_bin: Path | None = DEFAULT_XRAY_BIN,
     apply_firewall: bool = True,
     write_state: bool = True,
@@ -545,7 +756,9 @@ def provision_ipv6_inbounds_from_state(
     hy2_port: int = 24443,
 ) -> dict:
     """Resolve global IPv6 (when omitted), connect to Panel API, and provision IPv6 inbounds."""
-    state_path = Path(panel_state_file)
+    state_path = path_safety.safe_confined_path(panel_state_file)
+    if state_path.is_symlink() or not state_path.is_file():
+        raise Ipv6InboundError(f'missing panel state file: {state_path}')
     panel_state = json.loads(state_path.read_text(encoding='utf-8'))
     eff_domain = domain or str(panel_state.get('domain') or panel_state.get('decoyDomain') or '').strip()
 
@@ -590,6 +803,8 @@ def provision_ipv6_inbounds_from_state(
         domain=eff_domain,
         vision_port=vision_port,
         xhttp_port=xhttp_port,
+        ovpn_udp_port=ovpn_udp_port,
+        ovpn_tcp_port=ovpn_tcp_port,
         xray_bin=xray_bin,
         apply_firewall=apply_firewall,
         firewall_kwargs={
@@ -609,6 +824,7 @@ def provision_ipv6_inbounds_from_state(
             udp_443_hysteria2=udp_443_hysteria2,
             hy2_port=hy2_port,
             expose_legacy_ports=expose_legacy_ports,
-            ipv6_tcp_ports=result['ports'],
+            ipv6_tcp_ports=result['tcpPorts'],
+            ipv6_udp_ports=result['udpPorts'],
         )
     return result
