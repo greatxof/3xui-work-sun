@@ -182,4 +182,34 @@ describe('client summary always reflects the server, never a client_stats recomp
       vi.useRealTimers();
     }
   });
+
+  it('tracks OpenVPN and AmneziaWG client speeds independently alongside Xray', async () => {
+    const result = await loadedHook();
+
+    act(() => {
+      result.current.applyTrafficEvent({
+        clientTrafficSource: 'openvpn',
+        clientTrafficIntervalMs: 10_000,
+        clientTraffics: [{ email: 'starter', up: 1000, down: 2000 }],
+      });
+    });
+    expect(result.current.clientSpeed['starter']).toEqual({ up: 100, down: 200 });
+
+    act(() => {
+      result.current.applyTrafficEvent({
+        clientTrafficSource: 'amneziawg',
+        clientTrafficIntervalMs: 10_000,
+        clientTraffics: [{ email: 'starter', up: 3000, down: 4000 }],
+      });
+    });
+    expect(result.current.clientSpeed['starter']).toEqual({ up: 400, down: 600 });
+
+    // Xray 5s poll with no starter traffic must not clobber OpenVPN or AmneziaWG speeds.
+    act(() => {
+      result.current.applyTrafficEvent({
+        clientTraffics: [],
+      });
+    });
+    expect(result.current.clientSpeed['starter']).toEqual({ up: 400, down: 600 });
+  });
 });

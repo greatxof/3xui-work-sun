@@ -76,9 +76,10 @@ type ClientTrafficDelta struct {
 }
 
 type InboundTrafficDelta struct {
-	Tag  string
-	Up   int64
-	Down int64
+	InboundID int
+	Tag       string
+	Up        int64
+	Down      int64
 }
 
 func ManagementPort(inboundID int) int {

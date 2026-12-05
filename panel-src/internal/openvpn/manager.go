@@ -137,6 +137,7 @@ func (m *Manager) ensureLocked(inst Instance) error {
 
 	cfgDigest := digestStrings(serverConf, inst.Settings.CACert, inst.Settings.ServerCert, inst.Settings.ServerKey, inst.Settings.TLSKey)
 	crlDigest := digestStrings(crlPEM)
+	onDiskDigest := readOnDiskConfigDigest(confPath, caPath, certPath, keyPath, tlsPath)
 
 	activeSet := make(map[string]struct{}, len(inst.ActiveClients))
 	for _, c := range inst.ActiveClients {
@@ -191,11 +192,36 @@ func (m *Manager) ensureLocked(inst Instance) error {
 		return nil
 	}
 
+	if existing == nil && serviceActive && onDiskDigest == cfgDigest {
+		m.managed[inst.Id] = &managedInstance{
+			id:           inst.Id,
+			tag:          inst.Tag,
+			port:         inst.Port,
+			subnet:       inst.Settings.Subnet,
+			configDigest: cfgDigest,
+			crlDigest:    crlDigest,
+			activeCNs:    activeSet,
+		}
+		delete(m.lastStartErr, inst.Id)
+		return nil
+	}
+
 	if out, err := m.runner.Run("systemctl", "restart", unit); err != nil {
 		msg := fmt.Sprintf("%v (%s)", err, strings.TrimSpace(out))
 		if m.lastStartErr[inst.Id] != msg {
 			m.lastStartErr[inst.Id] = msg
 			logger.Warningf("openvpn: start %s failed: %s", unit, msg)
+		}
+		if serviceActive && existing == nil {
+			m.managed[inst.Id] = &managedInstance{
+				id:           inst.Id,
+				tag:          inst.Tag,
+				port:         inst.Port,
+				subnet:       inst.Settings.Subnet,
+				configDigest: onDiskDigest,
+				crlDigest:    crlDigest,
+				activeCNs:    activeSet,
+			}
 		}
 		return fmt.Errorf("openvpn: restart %s: %s", unit, msg)
 	}
@@ -212,6 +238,19 @@ func (m *Manager) ensureLocked(inst Instance) error {
 		activeCNs:    activeSet,
 	}
 	return nil
+}
+
+func readOnDiskConfigDigest(confPath, caPath, certPath, keyPath, tlsPath string) string {
+	paths := []string{confPath, caPath, certPath, keyPath, tlsPath}
+	parts := make([]string, 0, len(paths))
+	for _, p := range paths {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return ""
+		}
+		parts = append(parts, string(b))
+	}
+	return digestStrings(parts...)
 }
 
 func (m *Manager) isUnitActiveLocked(unit string) bool {

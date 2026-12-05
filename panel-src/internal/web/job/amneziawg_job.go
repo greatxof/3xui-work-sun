@@ -9,6 +9,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/amneziawgnet"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
+	"github.com/mhsanaei/3x-ui/v3/internal/web/websocket"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 )
 
@@ -16,12 +17,15 @@ import (
 // counted toward its IP limit -- Xray's access log never sees these peers.
 const endpointWindow = 30 * time.Minute
 
+const defaultAmneziaWGSpeedSampleInterval = 10 * time.Second
+
 // AmneziaWGJob converges AmneziaWG interfaces (inbounds on either datapath AND
 // the template's "amneziawg" outbounds) every 10s; only kernel mode needs stats.
 type AmneziaWGJob struct {
-	inboundService service.InboundService
-	settingService service.SettingService
-	xrayService    service.XrayService
+	inboundService  service.InboundService
+	settingService  service.SettingService
+	xrayService     service.XrayService
+	lastSpeedSample time.Time
 }
 
 // NewAmneziaWGJob creates a new AmneziaWG reconcile job instance.
@@ -182,10 +186,22 @@ func (j *AmneziaWGJob) desiredOutboundInstances() ([]amneziawgnet.OutboundDesire
 // collectKernelTraffic feeds each kernel interface's per-peer counter
 // increments into the same accounting the rest of the panel uses.
 func (j *AmneziaWGJob) collectKernelTraffic(kernel []amneziawgkern.Desired) {
-	collectKernelTrafficWith(
+	sampledAt := time.Now()
+	sampleInterval := amneziawgSpeedSampleInterval(j.lastSpeedSample, sampledAt)
+	inTraffics, clientTraffics, movedEmails, hasManaged, persisted := collectKernelTrafficSample(
 		&j.inboundService, kernel, amneziawgkern.GetManager(),
-		amneziawgkern.GetCollector(), amneziawgkern.Dump,
+		amneziawgkern.GetCollector(), amneziawgkern.Dump, sampledAt,
 	)
+	if !persisted {
+		return
+	}
+	if hasManaged || !j.lastSpeedSample.IsZero() {
+		j.lastSpeedSample = sampledAt
+		websocket.BroadcastTraffic(amneziawgSpeedPayload(inTraffics, clientTraffics, sampleInterval))
+		if (len(inTraffics) > 0 || len(clientTraffics) > 0) && websocket.HasClients() {
+			broadcastExternalClientStats(&j.inboundService, movedEmails)
+		}
+	}
 }
 
 type kernelTrafficManager interface {
@@ -199,8 +215,21 @@ type kernelTrafficDumper func(string) ([]amneziawgkern.PeerStat, error)
 // collectKernelTrafficWith reads every managed interface, not only desired
 // ones, so a peer or inbound that is about to be dropped is still charged.
 func collectKernelTrafficWith(inboundService *service.InboundService, kernel []amneziawgkern.Desired, manager kernelTrafficManager, collector *amneziawgkern.Collector, dump kernelTrafficDumper) {
+	_, _, _, _, _ = collectKernelTrafficSample(inboundService, kernel, manager, collector, dump, time.Now())
+}
+
+func collectKernelTrafficSample(
+	inboundService *service.InboundService,
+	kernel []amneziawgkern.Desired,
+	manager kernelTrafficManager,
+	collector *amneziawgkern.Collector,
+	dump kernelTrafficDumper,
+	now time.Time,
+) ([]*xray.Traffic, []*xray.ClientTraffic, []string, bool, bool) {
 	emailsByID := make(map[int]map[string]string, len(kernel))
+	tagsByID := make(map[int]string, len(kernel))
 	for _, d := range kernel {
+		tagsByID[d.Instance.Id] = d.Instance.Tag
 		emails := make(map[string]string, len(d.Instance.Peers))
 		for _, p := range d.Instance.Peers {
 			emails[p.PublicKey] = p.Email
@@ -208,9 +237,18 @@ func collectKernelTrafficWith(inboundService *service.InboundService, kernel []a
 		emailsByID[d.Instance.Id] = emails
 	}
 
-	now := time.Now()
-	var traffics []*xray.ClientTraffic
-	for _, id := range manager.ManagedIDs() {
+	managedIDs := manager.ManagedIDs()
+	hasManaged := len(managedIDs) > 0
+
+	var inboundTraffics []*xray.Traffic
+	var clientTraffics []*xray.ClientTraffic
+	movedEmails := make([]string, 0)
+	activeTags := make([]string, 0)
+	activeTagSet := make(map[string]struct{})
+	onlineEmails := make([]string, 0)
+	onlineEmailSet := make(map[string]struct{})
+
+	for _, id := range managedIDs {
 		state, ok := manager.TrafficStateFor(id)
 		if !ok {
 			continue
@@ -232,6 +270,8 @@ func collectKernelTrafficWith(inboundService *service.InboundService, kernel []a
 		}
 
 		emails, desired := emailsByID[id]
+		tag := tagsByID[id]
+		var inUp, inDown int64
 		// Adopted: downtime traffic is unknowable without durable accounting state.
 		// Otherwise deltas, never totals: counters restart at zero on every rebuild.
 		if !state.Adopted {
@@ -240,15 +280,39 @@ func collectKernelTrafficWith(inboundService *service.InboundService, kernel []a
 				if email == "" {
 					email = collector.EmailFor(state.Name, delta.PublicKey)
 				}
+				if delta.Up > 0 || delta.Down > 0 {
+					inUp += delta.Up
+					inDown += delta.Down
+				}
 				if email == "" {
 					continue
 				}
-				traffics = append(traffics, &xray.ClientTraffic{
+				clientTraffics = append(clientTraffics, &xray.ClientTraffic{
 					InboundId: id,
 					Email:     email,
 					Up:        delta.Up,
 					Down:      delta.Down,
 				})
+				movedEmails = append(movedEmails, email)
+				if _, seen := onlineEmailSet[email]; !seen {
+					onlineEmailSet[email] = struct{}{}
+					onlineEmails = append(onlineEmails, email)
+				}
+			}
+		}
+		if inUp > 0 || inDown > 0 {
+			inboundTraffics = append(inboundTraffics, &xray.Traffic{
+				IsInbound: true,
+				InboundId: id,
+				Tag:       tag,
+				Up:        inUp,
+				Down:      inDown,
+			})
+			if tag != "" {
+				if _, seen := activeTagSet[tag]; !seen {
+					activeTagSet[tag] = struct{}{}
+					activeTags = append(activeTags, tag)
+				}
 			}
 		}
 		if desired {
@@ -258,12 +322,56 @@ func collectKernelTrafficWith(inboundService *service.InboundService, kernel []a
 		collector.ObserveHandshakes(state.Name, stats)
 	}
 
-	if len(traffics) == 0 {
-		return
+	for _, email := range collector.OnlineEmails(now) {
+		if _, seen := onlineEmailSet[email]; !seen {
+			onlineEmailSet[email] = struct{}{}
+			onlineEmails = append(onlineEmails, email)
+		}
 	}
-	// A client that just crossed its limit is disabled here; the next reconcile
-	// tick drops its peer from the interface, which is what cuts it off.
-	if _, _, err := inboundService.AddTraffic(nil, traffics); err != nil {
-		logger.Warning("amneziawg job: recording kernel-mode traffic:", err)
+
+	if len(inboundTraffics) > 0 || len(clientTraffics) > 0 {
+		// A client that just crossed its limit is disabled here; the next reconcile
+		// tick drops its peer from the interface, which is what cuts it off.
+		if _, _, err := inboundService.AddTraffic(inboundTraffics, clientTraffics); err != nil {
+			logger.Warning("amneziawg job: recording kernel-mode traffic:", err)
+			return nil, nil, nil, hasManaged, false
+		}
+	}
+	if len(onlineEmails) > 0 {
+		if err := inboundService.BumpClientsLastOnline(onlineEmails); err != nil {
+			logger.Warning("amneziawg job: bump last online failed:", err)
+		}
+	}
+	if len(onlineEmails) > 0 || len(activeTags) > 0 {
+		inboundService.RefreshLocalOnlineClients(onlineEmails, activeTags)
+	}
+	return inboundTraffics, clientTraffics, movedEmails, hasManaged, true
+}
+
+func amneziawgSpeedSampleInterval(previous, current time.Time) time.Duration {
+	if previous.IsZero() || !current.After(previous) {
+		return defaultAmneziaWGSpeedSampleInterval
+	}
+	return current.Sub(previous)
+}
+
+func amneziawgSpeedPayload(inboundTraffics []*xray.Traffic, clientTraffics []*xray.ClientTraffic, sampleInterval time.Duration) map[string]any {
+	intervalMs := sampleInterval.Milliseconds()
+	if intervalMs < 1 {
+		intervalMs = 1
+	}
+	if inboundTraffics == nil {
+		inboundTraffics = []*xray.Traffic{}
+	}
+	if clientTraffics == nil {
+		clientTraffics = []*xray.ClientTraffic{}
+	}
+	return map[string]any{
+		"traffics":                inboundTraffics,
+		"trafficSource":           "amneziawg",
+		"trafficIntervalMs":       intervalMs,
+		"clientTraffics":          clientTraffics,
+		"clientTrafficSource":     "amneziawg",
+		"clientTrafficIntervalMs": intervalMs,
 	}
 }

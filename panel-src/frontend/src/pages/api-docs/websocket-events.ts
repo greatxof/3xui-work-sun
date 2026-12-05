@@ -122,11 +122,20 @@ const trafficPayloadSchema = {
   type: 'object',
   properties: {
     traffics: { type: 'array', items: { $ref: '#/components/schemas/Traffic' } },
+    trafficSource: {
+      type: 'string',
+      enum: ['xray', 'openvpn', 'amneziawg'],
+      description: 'Present for native OpenVPN and kernel-mode AmneziaWG samples; omitted Xray samples default to xray.',
+    },
+    trafficIntervalMs: {
+      type: 'integer',
+      description: 'Sampling interval used to calculate inbound speed, in milliseconds.',
+    },
     clientTraffics: { type: 'array', items: { $ref: '#/components/schemas/ClientTraffic' } },
     clientTrafficSource: {
       type: 'string',
-      enum: ['xray', 'tuic'],
-      description: 'Present for native TUIC samples; omitted Xray samples default to xray.',
+      enum: ['xray', 'tuic', 'openvpn', 'amneziawg'],
+      description: 'Present for native TUIC, OpenVPN, and kernel-mode AmneziaWG samples; omitted Xray samples default to xray.',
     },
     clientTrafficIntervalMs: {
       type: 'integer',

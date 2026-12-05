@@ -114,15 +114,24 @@ func (s *InboundService) addInboundTraffic(tx *gorm.DB, traffics []*xray.Traffic
 	var err error
 
 	for _, traffic := range traffics {
-		if traffic.IsInbound {
-			err = tx.Model(&model.Inbound{}).Where("tag = ? AND node_id IS NULL", traffic.Tag).
-				Updates(map[string]any{
-					"up":   gorm.Expr(database.ClampedAddExpr("up"), traffic.Up),
-					"down": gorm.Expr(database.ClampedAddExpr("down"), traffic.Down),
-				}).Error
-			if err != nil {
-				return err
-			}
+		if traffic == nil || !traffic.IsInbound || (traffic.Up == 0 && traffic.Down == 0) {
+			continue
+		}
+		q := tx.Model(&model.Inbound{})
+		switch {
+		case traffic.InboundId > 0:
+			q = q.Where("id = ? AND node_id IS NULL", traffic.InboundId)
+		case traffic.Tag != "":
+			q = q.Where("tag = ? AND node_id IS NULL", traffic.Tag)
+		default:
+			continue
+		}
+		err = q.Updates(map[string]any{
+			"up":   gorm.Expr(database.ClampedAddExpr("up"), traffic.Up),
+			"down": gorm.Expr(database.ClampedAddExpr("down"), traffic.Down),
+		}).Error
+		if err != nil {
+			return err
 		}
 	}
 	return nil

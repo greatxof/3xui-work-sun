@@ -109,3 +109,84 @@ func TestManagerLifecycleAndZeroDowntimeCRLRevoke(t *testing.T) {
 		t.Fatalf("expected server-8.conf removed, err=%v", err)
 	}
 }
+
+func TestManagerAdoptsRunningUnitAndCollectsTraffic(t *testing.T) {
+	tmp := t.TempDir()
+	runner := &fakeRunner{isActive: true}
+
+	settings := InboundSettings{
+		Subnet:      "10.8.0.0/24",
+		DNS:         []string{"1.1.1.1"},
+		TLSMode:     "tls-crypt",
+		DataCiphers: DefaultDataCiphers,
+		Clients:     []ClientSettings{{Email: "starter", Enable: true, SubID: "sub1"}},
+	}
+	if _, err := EnsureInboundPKI(&settings, "ovpn-41194-udp"); err != nil {
+		t.Fatalf("EnsureInboundPKI: %v", err)
+	}
+	inst := Instance{
+		Id:            12,
+		Tag:           "ovpn-41194-udp",
+		Port:          41194,
+		Enable:        true,
+		Settings:      settings,
+		ActiveClients: settings.Clients,
+	}
+
+	firstMgr := &Manager{
+		ConfigDir:    filepath.Join(tmp, "cfg"),
+		StatusDir:    filepath.Join(tmp, "run"),
+		runner:       runner,
+		setupNetFn:   func(id, port int, subnet string, run cmdRunner) error { return nil },
+		cleanupNetFn: func(id, port int, subnet string, run cmdRunner) {},
+		queryStatus:  func(port int) ([]ClientSession, error) { return nil, nil },
+		killClient:   func(port int, cn string) error { return nil },
+		managed:      make(map[int]*managedInstance),
+		tracker:      NewTrafficTracker(),
+		lastStartErr: make(map[int]string),
+	}
+	if err := firstMgr.Ensure(inst); err != nil {
+		t.Fatalf("initial Ensure: %v", err)
+	}
+
+	// Simulate panel restart: new Manager with empty managed map, unit still active.
+	runner.cmds = nil
+	restartedMgr := &Manager{
+		ConfigDir:    firstMgr.ConfigDir,
+		StatusDir:    firstMgr.StatusDir,
+		runner:       runner,
+		setupNetFn:   func(id, port int, subnet string, run cmdRunner) error { return nil },
+		cleanupNetFn: func(id, port int, subnet string, run cmdRunner) {},
+		queryStatus: func(port int) ([]ClientSession, error) {
+			return []ClientSession{{
+				CommonName:     "starter",
+				BytesReceived:  1500,
+				BytesSent:      2500,
+				ConnectedSince: 1700000000,
+			}}, nil
+		},
+		killClient:   func(port int, cn string) error { return nil },
+		managed:      make(map[int]*managedInstance),
+		tracker:      NewTrafficTracker(),
+		lastStartErr: make(map[int]string),
+	}
+	if err := restartedMgr.Ensure(inst); err != nil {
+		t.Fatalf("restarted Ensure: %v", err)
+	}
+	for _, cmd := range runner.cmds {
+		if len(cmd) >= 2 && cmd[0] == "systemctl" && cmd[1] == "restart" {
+			t.Fatalf("unexpected systemctl restart when adopting unchanged active unit: %v", cmd)
+		}
+	}
+
+	inDeltas, clientDeltas, online, activeTags := restartedMgr.CollectAllTraffic()
+	if len(inDeltas) != 1 || inDeltas[0].InboundID != 12 || inDeltas[0].Tag != "ovpn-41194-udp" || inDeltas[0].Up != 1500 || inDeltas[0].Down != 2500 {
+		t.Fatalf("unexpected inbound deltas: %+v", inDeltas)
+	}
+	if len(clientDeltas) != 1 || clientDeltas[0].InboundID != 12 || clientDeltas[0].Email != "starter" || clientDeltas[0].Up != 1500 || clientDeltas[0].Down != 2500 {
+		t.Fatalf("unexpected client deltas: %+v", clientDeltas)
+	}
+	if !slices.Equal(online, []string{"starter"}) || !slices.Equal(activeTags, []string{"ovpn-41194-udp"}) {
+		t.Fatalf("unexpected online/activeTags: online=%v activeTags=%v", online, activeTags)
+	}
+}

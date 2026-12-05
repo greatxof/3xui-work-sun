@@ -5645,6 +5645,106 @@
         }
       }
     },
+    "/panel/api/inbounds/{id}/ovpn/{email}": {
+      "get": {
+        "tags": [
+          "Inbounds"
+        ],
+        "summary": "Download a client OpenVPN (.ovpn) profile for an OpenVPN inbound.",
+        "operationId": "get_panel_api_inbounds_id_ovpn_email",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Inbound ID.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "email",
+            "in": "path",
+            "required": true,
+            "description": "Client email identifier.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "obj": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/panel/api/inbounds/{id}/mikrotik/{email}": {
+      "get": {
+        "tags": [
+          "Inbounds"
+        ],
+        "summary": "Generate a MikroTik RouterOS 7 configuration script for a client on an inbound.",
+        "operationId": "get_panel_api_inbounds_id_mikrotik_email",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Inbound ID.",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "email",
+            "in": "path",
+            "required": true,
+            "description": "Client email identifier.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "obj": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/panel/api/inbounds/add": {
       "post": {
         "tags": [
@@ -6833,6 +6933,36 @@
                     "v25.9.15",
                     "v25.8.1"
                   ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/panel/api/server/getXrayUpdateInfo": {
+      "get": {
+        "tags": [
+          "Server"
+        ],
+        "summary": "Check whether a newer Xray-core release is available compared to the installed binary.",
+        "operationId": "get_panel_api_server_getXrayUpdateInfo",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "obj": {}
+                  }
                 }
               }
             }
@@ -13671,6 +13801,316 @@
         }
       }
     },
+    "/panel/api/setting/roscomvpn/status": {
+      "get": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Return RoscomVPN routing synchronization status and metadata.",
+        "operationId": "get_panel_api_setting_roscomvpn_status",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "obj": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/panel/api/setting/roscomvpn/sync": {
+      "post": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Trigger immediate synchronization of RoscomVPN routing rules.",
+        "operationId": "post_panel_api_setting_roscomvpn_sync",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "obj": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/panel/api/setting/roscomvpn/config": {
+      "post": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Update RoscomVPN routing synchronization configuration.",
+        "operationId": "post_panel_api_setting_roscomvpn_config",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "obj": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/panel/api/setting/sub-sources": {
+      "get": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "List configured external subscription sources.",
+        "operationId": "get_panel_api_setting_sub_sources",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "obj": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Create a new external subscription source.",
+        "operationId": "post_panel_api_setting_sub_sources",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "obj": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/panel/api/setting/sub-sources/{id}": {
+      "post": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Update an existing external subscription source.",
+        "operationId": "post_panel_api_setting_sub_sources_id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Subscription source ID.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "obj": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Delete an external subscription source.",
+        "operationId": "delete_panel_api_setting_sub_sources_id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Subscription source ID.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "obj": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/panel/api/setting/sub-sources/{id}/test": {
+      "post": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Test fetching and parsing an external subscription source.",
+        "operationId": "post_panel_api_setting_sub_sources_id_test",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Subscription source ID.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "obj": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/panel/api/setting/sub-sources/{id}/del": {
+      "post": {
+        "tags": [
+          "Settings"
+        ],
+        "summary": "Delete an external subscription source (POST alias for clients without DELETE).",
+        "operationId": "post_panel_api_setting_sub_sources_id_del",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Subscription source ID.",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "obj": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/panel/api/setting/apiTokens": {
       "get": {
         "tags": [
@@ -14926,6 +15366,96 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "obj": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/panel/api/xray/warp-presets": {
+      "get": {
+        "tags": [
+          "Xray Settings"
+        ],
+        "summary": "List curated WARP MASQUE routing presets and their active state.",
+        "operationId": "get_panel_api_xray_warp_presets",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "obj": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/panel/api/xray/warp-presets/apply": {
+      "post": {
+        "tags": [
+          "Xray Settings"
+        ],
+        "summary": "Apply one or more curated WARP MASQUE routing presets to the Xray routing rules.",
+        "operationId": "post_panel_api_xray_warp_presets_apply",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "obj": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/panel/api/xray/warp-presets/remove": {
+      "post": {
+        "tags": [
+          "Xray Settings"
+        ],
+        "summary": "Remove one or more curated WARP MASQUE routing presets from the Xray routing rules.",
+        "operationId": "post_panel_api_xray_warp_presets_remove",
         "responses": {
           "200": {
             "description": "Successful response",
@@ -16538,6 +17068,19 @@
                     "$ref": "#/components/schemas/Traffic"
                   }
                 },
+                "trafficSource": {
+                  "type": "string",
+                  "enum": [
+                    "xray",
+                    "openvpn",
+                    "amneziawg"
+                  ],
+                  "description": "Present for native OpenVPN and kernel-mode AmneziaWG samples; omitted Xray samples default to xray."
+                },
+                "trafficIntervalMs": {
+                  "type": "integer",
+                  "description": "Sampling interval used to calculate inbound speed, in milliseconds."
+                },
                 "clientTraffics": {
                   "type": "array",
                   "items": {
@@ -16548,9 +17091,11 @@
                   "type": "string",
                   "enum": [
                     "xray",
-                    "tuic"
+                    "tuic",
+                    "openvpn",
+                    "amneziawg"
                   ],
-                  "description": "Present for native TUIC samples; omitted Xray samples default to xray."
+                  "description": "Present for native TUIC, OpenVPN, and kernel-mode AmneziaWG samples; omitted Xray samples default to xray."
                 },
                 "clientTrafficIntervalMs": {
                   "type": "integer",

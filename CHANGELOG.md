@@ -2,6 +2,18 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [v1.5.1] — 2026-12-05
+
+### Fixed
+- **Изоляция учёта трафика OpenVPN (`openvpn-errorfree`) и AmneziaWG (AWG):**
+  - обновление счётчиков `inbounds` при передаче `InboundId` привязано строго к `id = ? AND node_id IS NULL` (исключено попадание трафика OpenVPN в статистику AmneziaWG при совпадении `email` клиента);
+  - `openvpn.Manager` усыновляет уже активный systemd-юнит `x-ui-openvpn@<id>.service` после перезапуска панели без потери учёта трафика; `OpenVPNJob` больше не помечает простаивающие OpenVPN-инбаунды активными;
+  - для kernel-mode AmneziaWG добавлены агрегация трафика на уровне inbound (`AddTraffic(inboundTraffics, clientTraffics)`), обновление `last_online` и регистрация активных клиентов/инбаундов.
+- **Текущая скорость (live speed) на уровне inbound и клиента для OpenVPN и AmneziaWG:**
+  - `OpenVPNJob` и `AmneziaWGJob` вычисляют фактический интервал опроса и отправляют WebSocket-события `traffic` (`trafficSource`/`clientTrafficSource`: `openvpn`, `amneziawg`, `*IntervalMs`) и `client_stats`;
+  - на фронтенде (`useInbounds`, `useClients`, `websocket-events.ts`) добавлен `Protocols.OPENVPN` в `TRACKED_PROTOCOLS` для клиентского rollup и переведена скорость инбаундов и клиентов на независимые бакеты по источникам (`xray`, `node`, `tuic`, `openvpn`, `amneziawg`), чтобы 5s-тики Xray не затирали 10s-скорость OpenVPN/AWG.
+- **Тесты:** добавлены Go unit-тесты на изоляцию трафика OpenVPN/AWG при общем `email`, расчёт интервалов/live speed и усыновление юнита OpenVPN, а также Vitest-тесты на клиентский rollup OpenVPN и независимую live speed OpenVPN/AWG.
+
 ## [v1.5.0] — 2026-12-04
 
 ### Added / Changed

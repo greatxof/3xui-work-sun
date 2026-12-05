@@ -158,6 +158,7 @@ func (t *TrafficTracker) Observe(inboundID int, tag string, sessions []ClientSes
 	defer t.mu.Unlock()
 
 	var inboundDelta InboundTrafficDelta
+	inboundDelta.InboundID = inboundID
 	inboundDelta.Tag = tag
 	clientDeltas := make([]ClientTrafficDelta, 0, len(sessions))
 	online := make([]string, 0, len(sessions))

@@ -35,10 +35,35 @@ type DBInboundInstance = InstanceType<typeof DBInbound>;
 // while recent, so returning to the page shows the last throughput immediately
 // and the next poll refreshes it.
 const SPEED_CACHE_TTL_MS = 15000;
-let inboundSpeedCache: { at: number; data: Record<number, InboundSpeedEntry> } = {
+type InboundSpeedSource = 'xray' | 'node' | 'openvpn' | 'amneziawg';
+let inboundSpeedCache: {
+  at: number;
+  bySource: Partial<Record<InboundSpeedSource, Record<number, InboundSpeedEntry>>>;
+} = {
   at: 0,
-  data: {},
+  bySource: {},
 };
+
+function sameInboundSpeedMap(
+  a: Record<number, InboundSpeedEntry>,
+  b: Record<number, InboundSpeedEntry>,
+): boolean {
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  if (keysA.length !== keysB.length) return false;
+  for (const k of keysA) {
+    const id = Number(k);
+    const va = a[id];
+    const vb = b[id];
+    if (!vb || va.up !== vb.up || va.down !== vb.down) return false;
+  }
+  return true;
+}
+
+function normalizeInboundTrafficSource(raw: unknown): 'xray' | 'openvpn' | 'amneziawg' {
+  if (raw === 'openvpn' || raw === 'amneziawg') return raw;
+  return 'xray';
+}
 
 interface TrafficDelta {
   Tag: string;
@@ -68,6 +93,7 @@ const TRACKED_PROTOCOLS: readonly string[] = [
   Protocols.AMNEZIAWG,
   Protocols.TUIC,
   Protocols.MASQUE,
+  Protocols.OPENVPN,
 ];
 
 async function fetchSlimInbounds(): Promise<unknown[]> {
@@ -226,12 +252,41 @@ export function useInbounds() {
     dbInboundsRef.current = dbInbounds;
   });
 
-  const [inboundSpeed, setInboundSpeed] = useState<Record<number, InboundSpeedEntry>>(() =>
-    Date.now() - inboundSpeedCache.at < SPEED_CACHE_TTL_MS ? inboundSpeedCache.data : {},
+  const [inboundSpeedBySource, setInboundSpeedBySource] = useState<
+    Partial<Record<InboundSpeedSource, Record<number, InboundSpeedEntry>>>
+  >(() =>
+    Date.now() - inboundSpeedCache.at < SPEED_CACHE_TTL_MS ? inboundSpeedCache.bySource : {},
   );
+  const inboundSpeedExpiryTimers = useRef<Partial<Record<InboundSpeedSource, number>>>({});
+  const inboundSpeedSourceVersions = useRef<Record<InboundSpeedSource, number>>({
+    xray: 0,
+    node: 0,
+    openvpn: 0,
+    amneziawg: 0,
+  });
+  const inboundSpeed = useMemo(() => {
+    const combined: Record<number, InboundSpeedEntry> = {};
+    for (const source of Object.values(inboundSpeedBySource)) {
+      if (!source) continue;
+      for (const [idStr, speed] of Object.entries(source)) {
+        const id = Number(idStr);
+        const current = combined[id] ?? { up: 0, down: 0 };
+        combined[id] = { up: current.up + speed.up, down: current.down + speed.down };
+      }
+    }
+    return combined;
+  }, [inboundSpeedBySource]);
   useEffect(() => {
-    inboundSpeedCache = { at: Date.now(), data: inboundSpeed };
-  }, [inboundSpeed]);
+    inboundSpeedCache = { at: Date.now(), bySource: inboundSpeedBySource };
+  }, [inboundSpeedBySource]);
+  useEffect(
+    () => () => {
+      for (const timer of Object.values(inboundSpeedExpiryTimers.current)) {
+        if (timer !== undefined) window.clearTimeout(timer);
+      }
+    },
+    [],
+  );
 
   const [onlineClients, setOnlineClients] = useState<string[]>([]);
 
@@ -440,6 +495,8 @@ export function useInbounds() {
     if (!payload || typeof payload !== 'object') return;
     const p = payload as {
       traffics?: TrafficDelta[];
+      trafficSource?: 'xray' | 'openvpn' | 'amneziawg';
+      trafficIntervalMs?: number;
       nodeTraffics?: TrafficDelta[];
       onlineClients?: string[];
       onlineByGuid?: Record<string, string[]>;
@@ -460,14 +517,15 @@ export function useInbounds() {
     if (p.lastOnlineMap && typeof p.lastOnlineMap === 'object') {
       setLastOnlineMap((prev) => ({ ...prev, ...p.lastOnlineMap! }));
     }
-    // Speed arrives from two independent 5s polls: the local Xray poll sends
-    // `traffics` (local inbounds) and the node sync sends `nodeTraffics` (node
-    // inbounds). Each replaces speed only within its own scope so the two don't
-    // clobber each other; an idle in-scope inbound — absent from its payload —
-    // clears instead of showing a stale value.
+    // Speed arrives from independent polls: local Xray (5s), OpenVPN (10s),
+    // kernel-mode AmneziaWG (10s), and remote node sync (5s). Storing each
+    // source in its own bucket prevents one poll from clobbering another and
+    // lets each source divide by its own sampling interval.
     const applyTraffics = (
       traffics: TrafficDelta[],
+      source: InboundSpeedSource,
       inScope: (ib: DBInboundInstance) => boolean,
+      intervalMs: number,
     ) => {
       const byTag = new Map<string, TrafficDelta>();
       for (const tr of traffics) {
@@ -475,25 +533,63 @@ export function useInbounds() {
         if (tr.IsInbound === false) continue;
         byTag.set(tr.Tag, tr);
       }
-      setInboundSpeed((prev) => {
-        const next = { ...prev };
-        for (const ib of dbInboundsRef.current) {
-          if (!inScope(ib)) continue;
-          const delta = byTag.get(ib.tag);
-          if (delta) {
-            next[ib.id] = {
-              up: (delta.Up || 0) / TRAFFIC_POLL_INTERVAL_S,
-              down: (delta.Down || 0) / TRAFFIC_POLL_INTERVAL_S,
-            };
-          } else {
-            delete next[ib.id];
-          }
-        }
-        return next;
-      });
+      const intervalSeconds = intervalMs / 1000;
+      const nextBucket: Record<number, InboundSpeedEntry> = {};
+      for (const ib of dbInboundsRef.current) {
+        if (!inScope(ib)) continue;
+        const delta = byTag.get(ib.tag);
+        if (!delta) continue;
+        const up = delta.Up || 0;
+        const down = delta.Down || 0;
+        if (up === 0 && down === 0) continue;
+        nextBucket[ib.id] = {
+          up: up / intervalSeconds,
+          down: down / intervalSeconds,
+        };
+      }
+      setInboundSpeedBySource((prev) =>
+        sameInboundSpeedMap(prev[source] ?? {}, nextBucket) ? prev : { ...prev, [source]: nextBucket },
+      );
+
+      const version = ++inboundSpeedSourceVersions.current[source];
+      const previousTimer = inboundSpeedExpiryTimers.current[source];
+      if (previousTimer !== undefined) window.clearTimeout(previousTimer);
+      inboundSpeedExpiryTimers.current[source] = window.setTimeout(
+        () => {
+          if (inboundSpeedSourceVersions.current[source] !== version) return;
+          delete inboundSpeedExpiryTimers.current[source];
+          setInboundSpeedBySource((prev) => {
+            if (!prev[source]) return prev;
+            const nextSources = { ...prev };
+            delete nextSources[source];
+            return nextSources;
+          });
+        },
+        Math.min(intervalMs * 2, 120_000),
+      );
     };
-    if (Array.isArray(p.traffics)) applyTraffics(p.traffics, (ib) => ib.nodeId == null);
-    if (Array.isArray(p.nodeTraffics)) applyTraffics(p.nodeTraffics, (ib) => ib.nodeId != null);
+    const sampleIntervalMs =
+      typeof p.trafficIntervalMs === 'number' &&
+      Number.isFinite(p.trafficIntervalMs) &&
+      p.trafficIntervalMs > 0
+        ? p.trafficIntervalMs
+        : TRAFFIC_POLL_INTERVAL_S * 1000;
+    if (Array.isArray(p.traffics)) {
+      applyTraffics(
+        p.traffics,
+        normalizeInboundTrafficSource(p.trafficSource),
+        (ib) => ib.nodeId == null,
+        sampleIntervalMs,
+      );
+    }
+    if (Array.isArray(p.nodeTraffics)) {
+      applyTraffics(
+        p.nodeTraffics,
+        'node',
+        (ib) => ib.nodeId != null,
+        TRAFFIC_POLL_INTERVAL_S * 1000,
+      );
+    }
   }, []);
 
   const applyClientStatsEvent = useCallback((payload: unknown) => {
