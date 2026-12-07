@@ -1,37 +1,85 @@
-# Руководство для участников (`CONTRIBUTING.md`)
+# CONTRIBUTING.md — Правила Разработки и Внесения Изменений
 
-## Правила разработки
+Этот документ устанавливает правила работы с ветками, требования к коммитам и Pull Request, критерии код-ревью и стандарты стиля кода в проекте `3xui-work-sun`. Главный координационный документ — [GEMINI.md](GEMINI.md).
 
-1. **Изоляция протоколов**:
-   - `WIREGUARD` (`release/preview_wireguard.py`, `tests/protocols/wireguard/`) и `AMNEZIAWG-3.1` (`release/preview_amneziawg31.py`, `tests/protocols/amneziawg31/`) развиваются и тестируются независимо.
-   - Запрещено добавлять AWG-поля в WireGuard или подменять AWG 3.1 обычным WireGuard.
-2. **Неизменяемые инварианты**:
-   - Целевой набор протоколов: ровно 6 нативных inbounds (`P0`, `P1`, `P3`, `WIREGUARD`, `AMNEZIAWG-3.1`, `HYSTERIA2`).
-   - Глобальный серверный MTU для WG и AWG 3.1 остаётся `1420`.
-   - `AMNEZIAWG-3.1` работает в embedded-режиме (`kernelMode: false`) с обязательным `HeaderProtectionKey`.
-   - Исходные `web/placeholders/*/index.html` остаются автономными однофайловыми HTML5-ресурсами с 0 внешними сетевыми запросами и подтверждёнными SHA256 в `web/placeholders/registry.json`.
-3. **Кодировка, переводы строк и права**:
-   - Все текстовые файлы — UTF-8 без BOM с переводами строк `LF` (`\n`).
-   - Исполняемые скрипты (`install.sh`, `upgrade.sh`, `uninstall.sh`, `bin/3xui-work-sun`, `scripts/*.sh`) должны иметь режим `100755` в Git-индексе.
-4. **Анонимизация и безопасность**:
-   - Запрещено коммитить реальные IP-адреса, домены, SSH-алиасы, пути панели, ключи, SQLite-базы и резервные копии.
+---
 
-## Обязательные проверки перед PR / коммитом
+## 1. Как работать с ветками
 
-```bash
-# 1. Сканирование секретов, CRLF и запрещённых идентификаторов
-python3 scripts/secret_scan.py --root .
+1. **`main` — эталонная защищённая ветка:**
+   - Ветка `main` всегда должна оставаться собираемой, проходить все тесты CI, сканер секретов и `SonarQube Cloud` Quality Gate (`OK`).
+   - В `main` должен лежать валидный подписанный `release-manifest.json` + `release-manifest.json.sig`.
+2. **Именование рабочих веток:**
+   - `feat/<short-slug>` — новая функциональность (например `feat/ipv6-openvpn-nat66`);
+   - `fix/<short-slug>` — исправление бага или замечания безопасности (например `fix/subid-collision`);
+   - `chore/<short-slug>` — обслуживание сборки, зависимостей, линтинга;
+   - `docs/<short-slug>` — обновление документации и файлов передачи смены (`handoff`);
+   - `release/vX.Y.Z` — подготовка очередного подписанного релиза.
+3. **Запрещённые операции:**
+   - Запрещён `git push --force` в `main` и перезапись уже опубликованных релизных тегов `v*`.
 
-# 2. Юнит- и контрактные тесты (offline)
-python3 -m unittest discover -s tests/web -p "test_*.py" -v
-python3 -m unittest discover -s tests/recovery -p "test_*.py" -v
-python3 -m unittest discover -s tests/security -p "test_*.py" -v
-python3 -m unittest discover -s tests/protocols -p "test_*.py" -v
-python3 -m unittest discover -s tests/release -p "test_*.py" -v
+---
 
-# 3. Проверка целостности локального релиза и подписи манифеста
-python3 scripts/verify_release_consistency.py --local --require-signature
+## 2. Правила коммитов и сообщений
 
-# 4. Проверка Go-модулей (если менялся panel-src/)
-cd panel-src && go test -count=1 ./internal/amneziawgnet/...
-```
+1. **Формат сообщений — Conventional Commits:**
+   ```text
+   <type>(<scope>): <краткое описание в повелительном наклонении до 72 символов>
+
+   [необязательное тело коммита: что и почему изменено, без воды]
+   ```
+   - Допустимые `<type>`: `feat`, `fix`, `security`, `perf`, `refactor`, `test`, `docs`, `build`, `ci`, `chore`, `release`.
+   - Примеры `<scope>`: `panel`, `openvpn`, `awg`, `ipv6`, `sub`, `installer`, `web`, `sonar`, `handoff`, `v1.5.5`.
+2. **Криптографическое подписание:**
+   - Все коммиты и релизные теги подписываются ключом разработчика (`commit.gpgsign=true`, `tag.gpgsign=true`, SSH или GPG — см. [SECURITY.md](SECURITY.md)).
+3. **Атомарность и самодостаточность:**
+   - Один коммит решает одну логическую задачу.
+   - Не оставляйте в коммитах отладочные принты, временные файлы (`*.tmp`, `*.bak`), скомпилированные бинарники или артефакты тестов.
+   - Если коммит изменяет файлы, входящие в `releaseFiles` манифеста `release-manifest.json`, перед слиянием в `main` манифест должен быть обновлён и подписан (см. [DEPLOY.md](DEPLOY.md)).
+
+---
+
+## 3. Как оформлять Pull Request
+
+При открытии PR в `main` заполняйте шаблон [.github/PULL_REQUEST_TEMPLATE.md](.github/PULL_REQUEST_TEMPLATE.md) и обязательно указывайте:
+1. **Цель и контекст изменений** (какую проблему решает PR, какие протоколы или подсистемы затронуты).
+2. **Подтверждение соблюдения архитектурных инвариантов:**
+   - отсутствие смешивания `WIREGUARD` и `AMNEZIAWG-3.1`;
+   - сохранение `CGO_ENABLED=0` и Pure-Go SQLite;
+   - идемпотентность `--upgrade` и обратная совместимость IPv4-only режима;
+   - использование исключительно RFC-заглушек (`example.com`, `198.51.100.10`, `2001:db8::10`) в примерах и тестах.
+3. **Отчёт о прохождении локальных проверок** (`secret_scan.py`, Python/Go/Vitest тесты, `verify_release_consistency.py`, `SonarQube Cloud`).
+4. **Обновление `CHANGELOG.md` и профильных `.md` документов**, если меняется поведение CLI, API, протоколов или флагов установки.
+
+---
+
+## 4. Требования к код-ревью
+
+Pull Request может быть влит в `main` только при одновременном выполнении всех условий:
+- Зелёный статус всех 4 workflows GitHub Actions (`Core CI`, `Web Placeholders CI`, `Release Verify`, а для релизов — `Build Release Artifacts`);
+- Статус **`SonarQube Cloud Quality Gate: OK`** (`0` новых багов, `0` новых уязвимостей, `0` неразобранных хотспотов, дублирование нового кода `<= 3%`);
+- `0` срабатываний `python3 scripts/secret_scan.py --root .`;
+- Наличие unit/контрактных тестов на любую новую ветку логики или исправленный баг;
+- Отсутствие регрессий безопасности: все файловые операции с внешними/конфигурируемыми путями защищены `path_safety.safe_confined_path`, внешние HTTP-запросы проверены на SSRF, системные вызовы не используют shell-интерполяцию.
+
+---
+
+## 5. Стиль кода и технические соглашения
+
+### 5.1. Кодировка, переводы строк и права файлов
+- **Кодировка:** Строго `UTF-8` без BOM во всех текстовых файлах.
+- **Переводы строк:** Строго `LF` (`\n`). Символы `CRLF` (`\r\n`) в `.sh`, `.py`, `.go`, `.yml` и других текстовых файлах автоматически блокируются `scripts/secret_scan.py` и `verify_release_consistency.py`.
+- **Исполняемые биты в Git (`100755`):** Скрипты `install.sh`, `upgrade.sh`, `uninstall.sh`, `quick-install.sh`, `bin/3xui-work-sun` и `scripts/*.sh` обязаны сохранять бит исполнения (`git update-index --chmod=+x <file>` при создании на Windows).
+
+### 5.2. Языковые стандарты
+- **Python (`release/`, `web/`, `scripts/`, `tests/`):**
+  - Чистая стандартная библиотека Python 3 без добавления сторонних `pip`-зависимостей в runtime серверов Debian 13.
+  - Явная обработка ошибок с понятными исключениями (`SafeUpdateError`, `ConsistencyError`), запись файлов состояния через транзакционный replace + `fsync`.
+- **Go (`panel-src/`):**
+  - Форматирование `gofmt`, нулевые предупреждения `CGO_ENABLED=0 go vet ./...`.
+  - Платформозависимый Linux-код (`nftables`, `netlink`, `syscall`) изолируется build-тегами (`//go:build linux` и соответствующие `*_stub.go` для кросс-платформенного запуска `go test` на Windows/macOS).
+  - При изменении моделей или API-маршрутов панели обязательно синхронизируйте клиентские схемы фронтенда (`npm run gen` / `npm run gen:api` в `panel-src/frontend/`).
+- **Frontend (`panel-src/frontend/`):**
+  - Строгий TypeScript (`npm run typecheck`), форматирование `oxfmt` (`npm run format:check`) и линтинг `oxlint` (`npm run lint`).
+- **Bash (`quick-install.sh`, `install.sh`, `scripts/*.sh`):**
+  - Обязательный пролог `set -euo pipefail`, экранирование всех переменных в кавычках и синтаксическая проверка `bash -n`.

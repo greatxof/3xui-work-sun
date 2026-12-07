@@ -1,0 +1,202 @@
+# DEPLOY.md — Руководство по Выпуску Релизов, Деплою и Откату
+
+Этот документ описывает все целевые окружения проекта `3xui-work-sun`, пошаговый процесс выпуска подписанного релиза и его развёртывания на серверах, работу CI/CD конвейера, необходимые переменные/секреты (без значений), процедуры отката и известные эксплуатационные риски. Главный документ проекта — [GEMINI.md](GEMINI.md).
+
+---
+
+## 1. Описание окружений
+
+| Окружение | ОС / Платформа | Назначение и особенности |
+|---|---|---|
+| **Local Dev** | Linux / macOS / Windows (WSL2 / PowerShell) | Разработка кода `panel-src/`, `release/`, `web/`, запуск оффлайн unit-тестов, статического анализа и локальная сборка артефактов. Без мутации хостового `systemd`/`nftables`. |
+| **Lab / Staging VM** | Одноразовая VM **Debian 13 (`trixie`)** `amd64` / `arm64` (QEMU/KVM или облачный стенд) | Предрелизная проверка `quick-install.sh`, `--upgrade`, `--ipv6 enable`, `SafeUpdater` (`H04`), матрицы MTU и аварийного восстановления до выкатки на боевые узлы. |
+| **Production VPS (`server`)** | **Debian 13 (`trixie`, `systemd`)**, `amd64` или `arm64`, `>= 512 MiB` свободно на диске, `>= 128 MiB` RAM | Боевой VPN-сервер с публичным IPv4 (и опционально глобальным IPv6 `/64`), двумя DNS-записями (`MAIN_DOMAIN` и `SUB_DOMAIN`), ACME TLS, панелью `x-ui` и 8 (или 12 при Dual-Stack) инбаундами. |
+| **RU-Relay Node (`ru-relay`)** | **Debian 13 (`trixie`, `systemd`)** | Минимальный транзитный ретранслятор TCP/UDP `:443` (`Nginx stream`) перед зарубежным `Production VPS` без локальной панели, БД и сертификатов. |
+
+---
+
+## 2. Требования перед деплоем / выпуском релиза
+
+Перед созданием релизного тега или обновлением боевого сервера обязательно убедитесь, что:
+1. Все тесты из [TESTING.md](TESTING.md) (Python, Go `CGO_ENABLED=0`, Frontend `vitest`/`tsc`/`oxlint`) проходят на `100%`.
+2. Сканер `python3 scripts/secret_scan.py --root .` выдаёт `SECRET_SCAN_PASS: 0 findings`.
+3. Ветка `main` прошла облачный анализ **SonarQube Cloud** со статусом `Quality Gate: OK` (см. [SonarQube.md](SonarQube.md)).
+4. Актуализирована запись о версии в [CHANGELOG.md](CHANGELOG.md).
+5. Коммиты и теги подписываются ключом разработчика (`SSH` или `GPG`), а манифест `release-manifest.json` подписан внешним оффлайн-ключом `Ed25519` (`release-manifest.json.sig`).
+
+---
+
+## 3. Как деплоить проект
+
+В проекте разделены два контура деплоя: **А) Выпуск нового релиза в GitHub Releases** и **Б) Развёртывание / обновление целевого VPS**.
+
+### Контур А. Пошаговый выпуск нового релиза (`vX.Y.Z`)
+
+Поскольку CI проверяет подпись манифеста на каждом пуше (`release-verify.yml`), а финальные бинарники `x-ui-linux-{amd64,arm64}` и `openvpn-errorfree-linux-{amd64,arm64}` собираются в GitHub Actions при пуше тега `vX.Y.Z` (`build-release.yml`), выпуск выполняется строго в две фазы:
+
+```bash
+# Фаза 1: Подготовка и пуш подписанного CANDIDATE-манифеста + тега
+# 1. Убедиться, что все тесты и secret_scan проходят, а CHANGELOG.md содержит секцию [vX.Y.Z]
+python3 scripts/secret_scan.py --root .
+
+# 2. Если менялись файлы из releaseFiles / webPlaceholders — пересобрать и подписать CANDIDATE манифест
+#    (приватный ключ лежит СТРОГО ВНЕ дерева репозитория!)
+python3 scripts/generate_release_manifest.py \
+  --release-status CANDIDATE \
+  --release-tag vX.Y.Z \
+  --signing-key /path/outside/repo/release-signing-key.pem
+
+python3 scripts/verify_release_consistency.py --local --require-signature
+
+# 3. Закоммитить подготовку релиза, поставить подписанный тег и отправить в origin
+git add -A
+git commit -m "chore(release): prepare vX.Y.Z release"
+git tag -s vX.Y.Z -m "vX.Y.Z"
+git push origin main vX.Y.Z
+
+# Фаза 2: Фиксация финальных SHA-256 CI-артефактов в RELEASED-манифесте
+# 4. Дождаться успешного завершения workflow "Build Release Artifacts" для тега vX.Y.Z,
+#    скачать собранные артефакты релиза во временный каталог вне репозитория:
+gh release download vX.Y.Z --dir /tmp/release-vX.Y.Z --clobber
+
+# 5. Обновить release-manifest.json точными SHA-256 собранных бинарников со статусом RELEASED и подписать:
+python3 scripts/generate_release_manifest.py \
+  --release-status RELEASED \
+  --release-tag vX.Y.Z \
+  --xui-amd64-sha256 "$(awk '{print $1}' /tmp/release-vX.Y.Z/x-ui-linux-amd64.sha256)" \
+  --xui-arm64-sha256 "$(awk '{print $1}' /tmp/release-vX.Y.Z/x-ui-linux-arm64.sha256)" \
+  --ovpn-amd64-sha256 "$(awk '{print $1}' /tmp/release-vX.Y.Z/openvpn-errorfree-linux-amd64.sha256)" \
+  --ovpn-arm64-sha256 "$(awk '{print $1}' /tmp/release-vX.Y.Z/openvpn-errorfree-linux-arm64.sha256)" \
+  --signing-key /path/outside/repo/release-signing-key.pem
+
+python3 scripts/verify_release_consistency.py --local --require-signature
+
+# 6. Загрузить финальные release-manifest.json и release-manifest.json.sig в GitHub Release и в ветку main:
+gh release upload vX.Y.Z release-manifest.json release-manifest.json.sig --clobber
+git add release-manifest.json release-manifest.json.sig
+git commit -m "release(vX.Y.Z): sign RELEASED manifest for CI vX.Y.Z artifacts"
+git push origin main
+rm -rf /tmp/release-vX.Y.Z
+```
+
+### Контур Б. Деплой и обновление на целевом VPS (Debian 13)
+
+*(В примерах ниже используются исключительно RFC-заглушки `example.com`, `sub.example.com`, `198.51.100.10`, `2001:db8::10`).*
+
+```bash
+# 1. Предварительный безопасный dry-run без внесения изменений в систему:
+curl -fsSLO https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh
+bash quick-install.sh --domain example.com --sub-domain sub.example.com --dry-run
+
+# 2. Чистая установка (IPv4-only, 8 стартовых инбаундов):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
+  --domain example.com --sub-domain sub.example.com --acme-email admin@example.com --web-placeholder xonix
+
+# 3. Чистая установка с полным Dual-Stack IPv6 (8 базовых + 4 выделенных IPv6-инбаунда + NAT66):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
+  --domain example.com --sub-domain sub.example.com --acme-email admin@example.com --ipv6 enable
+
+# 4. Безопасное идемпотентное обновление существующего боевого сервера (создаёт бэкап, сохраняет БД/PKI/клиентов):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade
+# (или с одновременным включением выделенных IPv6-инбаундов: --upgrade --ipv6 enable)
+
+# 5. Развёртывание лёгкого транзитного узла (RU-Relay):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
+  --role ru-relay --domain relay.example.com --upstream 198.51.100.10:443
+
+# 6. Пост-деплойная верификация целостности установленного релиза (H05) на VPS:
+python3 /opt/3xui-work-sun/scripts/verify_release_consistency.py \
+  --installed \
+  --prefix /opt/3xui-pro-fork \
+  --manifest /opt/3xui-work-sun/release-manifest.json \
+  --sig /opt/3xui-work-sun/release-manifest.json.sig \
+  --pubkey /opt/3xui-work-sun/configs/release/release-signing-pub.pem \
+  --systemd-unit 3xui-pro-fork.service \
+  --require-signature
+```
+
+Для оффлайн-обновления из заранее скачанного локального бандла также доступен 9-стадийный оркестратор `./upgrade.sh` (`release/safe_updater.py`, см. [docs/UPGRADE_AND_ROLLBACK.md](docs/UPGRADE_AND_ROLLBACK.md)).
+
+---
+
+## 4. Секреты и переменные для деплоя (только названия, без значений)
+
+| Название секрета / параметра | Где используется | Назначение |
+|---|---|---|
+| `secrets.GITHUB_TOKEN` | GitHub Actions (`build-release.yml`) | Автоматический токен GitHub для создания релиза и загрузки артефактов при пуше тега `v*` |
+| Внешний файл ключа `--signing-key` | Локальная машина релиз-менеджера (вне репозитория) | Приватный ключ `Ed25519` для подписания `release-manifest.json.sig` |
+| `GH_TOKEN` / `GITHUB_TOKEN` | Опционально на VPS или у релиз-менеджера | Обход анонимного rate-limit GitHub API при скачивании релизных ассетов и вызовах `gh release` |
+| `XUI_VERSION` | Опционально на VPS (`quick-install.sh`) | Фиксация конкретного тега версии (например `v1.5.5` вместо `latest`) |
+| `--domain`, `--sub-domain`, `--acme-email` | CLI аргументы `quick-install.sh` при clean install | Публичные FQDN узла и контактный адрес для выпуска SAN-сертификата Let's Encrypt |
+
+---
+
+## 5. Как откатывать деплой
+
+В системе предусмотрено 4 независимых контура отката в зависимости от затронутого слоя:
+
+```bash
+# 1. Откат панели x-ui и базы SQLite x-ui.db к последнему или выбранному снапшоту (/root/backups/3xui-work-sun/):
+sudo 3xui-work-sun rollback --list
+sudo 3xui-work-sun rollback --dry-run
+sudo 3xui-work-sun rollback --yes
+# (или к конкретному ID: sudo 3xui-work-sun rollback --to <BACKUP_ID> --yes)
+# (или через установщик: curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --rollback --yes)
+
+# 2. Откат через 9-стадийный SafeUpdater (для снапшотов в /var/backups/3xui-work-sun/):
+sudo python3 /opt/3xui-work-sun/release/safe_updater.py \
+  --restore-backup <BACKUP_ID> --confirm-restore \
+  --prefix /opt/3xui-pro-fork --panel-unit 3xui-pro-fork.service
+
+# 3. Откат только бинарника Xray-core после обновления ядра:
+sudo 3xui-work-sun core rollback --json
+
+# 4. Мгновенный откат только активной HTML5 веб-заглушки (без рестарта панели и Xray):
+sudo 3xui-work-sun web rollback --reload-nginx
+```
+
+---
+
+## 6. Конвейер CI/CD (`.github/workflows/`)
+
+В репозитории настроены 4 автоматических workflow GitHub Actions:
+
+1. **[core-ci.yml](.github/workflows/core-ci.yml)** *(на каждый `push` и `pull_request` в `main`)*:
+   - `bash -n` и проверка битов исполнения `chmod +x` скриптов;
+   - проверка компиляции всех `.py` файлов;
+   - сканирование секретов, БД, путей ОС и `CRLF` (`scripts/secret_scan.py --root .`);
+   - полный прогон 6 оффлайн-сьютов Python внутри эталонного контейнера Debian 13 (`python:3.13-slim-trixie`);
+   - сборка и прогон Go-тестов с `CGO_ENABLED=0` (`go vet`, `config`, `database`, `amneziawgnet`, `openvpn`, `sub`, `service`, `TestVersionLdflagsInjection`, кросс-сборка `linux/amd64` и `linux/arm64`).
+2. **[web-placeholders-ci.yml](.github/workflows/web-placeholders-ci.yml)** *(на каждый `push` и `pull_request` в `main`)*:
+   - побайтовая сверка `SHA-256` и размеров всех 5 HTML5-заглушек с `web/placeholders/registry.json`;
+   - запуск `tests/web` и полный smoke-цикл CLI `bin/3xui-work-sun web` (`list`, `set`, `verify`, `rollback`, `reset`, `status`).
+3. **[release-verify.yml](.github/workflows/release-verify.yml)** *(на `push` в `main`, теги `v*` и `pull_request`)*:
+   - валидация открытого ключа `configs/release/release-signing-pub.pem` через `openssl pkey`, `secret_scan.py` и строгая проверка отсоединённой подписи релиза `verify_release_consistency.py --local --require-signature`.
+4. **[build-release.yml](.github/workflows/build-release.yml)** *(при пуше тега `v*` или ручном `workflow_dispatch`)*:
+   - параллельная сборка патченного `openvpn-errorfree-linux-{amd64,arm64}` в контейнере `debian:trixie-slim` (с патчем AntiZapret `Error-Free` UDP и проверкой линковки `libsystemd` без `libnl`);
+   - сборка фронтенда и статических Pure-Go бинарников `x-ui-linux-{amd64,arm64}` (`CGO_ENABLED=0`, проверка `statically linked`, отсутствия upstream-строк и точного вывода `x-ui -v == <tag>`);
+   - генерация заметок релиза (`scripts/generate_release_notes.py`) и публикация всех бинарников, `.sha256` и манифеста в **GitHub Releases**.
+
+Дополнительно на каждый `push` / `pull_request` автоматически срабатывает облачный анализ **SonarQube Cloud**.
+
+---
+
+## 7. Важные ограничения и риски при деплое
+
+- **Лимиты Let's Encrypt и доступность порта `80/tcp`:** Для первичного выпуска SAN-сертификата по HTTP-01 порт `80/tcp` должен быть открыт на внешнем фаерволе хостинга, а `A`-записи (и `AAAA` при Dual-Stack) обоих доменов должны указывать строго на этот VPS. Для проверки без расхода квот используйте `--dry-run`.
+- **Поведение `--ipv6 enable` (fail-closed):** Если передать `--ipv6 enable` на сервере без рабочей глобальной IPv6-маршрутизации или с неверной `AAAA`-записью домена, установщик аварийно остановится до внесения ломающих изменений (используйте `--ipv6 auto`, если наличие IPv6 на узле заранее неизвестно).
+- **Синхронность `releaseFiles` и подписи манифеста:** Прямое редактирование файлов в `release/`, `scripts/*.py`, `configs/systemd/*` или `quick-install.sh` без переподписания `release-manifest.json` сломает job `Release Verify` в CI и будет отклонено `SafeUpdater` на боевых серверах.
+- **Окно reconcile для non-relay клиентов:** При удалении временных клиентов `WireGuard` / `Hysteria2` на боевом узле учитывайте штатный ~30-секундный цикл рестарта Xray (`AmneziaWG 3.1` перестраивается горячо без рестарта).
+
+---
+
+## 8. История последних релизов и решённых проблем деплоя
+
+| Версия | Дата | Ключевые изменения деплоя и решённые эксплуатационные проблемы |
+|---|---|---|
+| **`v1.5.5`** | `2026-12-05` | Закрыты замечания SonarCloud `S8705`/`S5332` в `preview_transport.py` и `preview_acme.py`; актуализирована post-install документация и подписан `RELEASED` манифест. |
+| **`v1.5.4`** | `2026-12-05` | Добавлен автоматический деплой выделенных IPv6 OpenVPN-инбаундов (`OPENVPN-UDP-IPV6` `:21194` и `OPENVPN-TCP-IPV6` `:21195`) с ULA `/64` и `nftables` NAT66 при `--ipv6 enable`. |
+| **`v1.5.3`** | `2026-12-05` | Устранена ошибка деплоя `subId already in use` при повторном или частичном провижининге IPv6-инбаундов; добавлено автовосстановление клиентов и правил фаервола в `inbound create-ipv6`. |
+| **`v1.5.2`** | `2026-12-05` | Внедрён деплой выделенных IPv6 REALITY-инбаундов (`:20443` Vision и `:20444` XHTTP) при `--ipv6 enable` и команда `3xui-work-sun inbound create-ipv6`. |
+| **`v1.5.1`** | `2026-12-05` | Исправлено усыновление работающего `x-ui-openvpn@<id>.service` после рестарта панели и изолирован учёт трафика/live speed OpenVPN и AmneziaWG. |
+| **`v1.5.0`** | `2026-12-04` | Внедрён Dual-Stack IPv4+IPv6, единый внешний контур `:443`, `nftables` `UDP 443 -> 24443`, роль `--role ru-relay`, решены проблемы порядка установки `openvpn-errorfree` и динамических `geoip.dat`/`geosite.dat` в `verify_installed`. |

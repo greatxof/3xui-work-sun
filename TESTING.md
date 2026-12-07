@@ -1,0 +1,142 @@
+# TESTING.md — Руководство по Тестированию Проекта `3xui-work-sun`
+
+Этот документ описывает виды тестов в проекте, способы их локального и контейнерного запуска, требования к покрытию, правила написания новых тестов и обязательный предкоммитный чек-лист. Главный документ проекта — [GEMINI.md](GEMINI.md).
+
+---
+
+## 1. Виды тестов в проекте
+
+Тестовая стратегия `3xui-work-sun` разделена на 5 уровней верификации:
+
+1. **Оффлайн unit- и контрактные наборы Python (`tests/`):**
+   - `tests/security/` — тесты сканера секретов `secret_scan.py`, запрета приватных ключей/путей ОС и строгой изоляции шаблонов `Nginx`.
+   - `tests/web/` — реестр 5 HTML5 веб-заглушек (`SHA-256`, размеры), валидатор, атомарное переключение symlink, откат и локальный Web Admin API.
+   - `tests/recovery/` — crash-safe транзакционные журналы (`H02`), `SQLite PRAGMA integrity_check`, защита от симлинков и `veth_guard.py`.
+   - `tests/protocols/` — изолированные контрактные и протокольные тесты для `vless`, `wireguard`, `amneziawg31` и `hysteria2`.
+   - `tests/release/` — крупнейший набор (35+ тестовых модулей): `quick-install.sh`, `universal_installer`, `safe_updater` (`H04`), `release_contract` (`H05`), Dual-Stack и выделенные IPv6-инбаунды (`test_ipv6_inbounds.py`), OpenVPN IPv4/IPv6, `h2Flow`, `xray_core_manager`, `warp_presets`, `roscomvpn`, `router_export`, `sub_aggregator`, `preview_transport`, `two_domain_preview`.
+   - `tests/integration/` — сквозная проверка сборки мульти-инбаунд конфигурации и взаимодействия компонентов.
+2. **Модульные и конкурентные тесты Go-панели (`panel-src/`):**
+   - Проверка Pure-Go SQLite драйвера и миграций (`internal/database/`), инжекции версии `-ldflags`, zero-downtime hot gRPC reconcile `AmneziaWG 3.1` (`internal/amneziawgnet/`, `internal/web/service/`), генерации конфигов и сетевых правил `OpenVPN` IPv4/UDP6/TCP6 (`internal/openvpn/`), изоляции трафика и live speed (`internal/web/job/`) и Dual-Stack подписок (`internal/sub/`).
+3. **Тесты фронтенда (`panel-src/frontend/`):**
+   - Наборы `Vitest` + Testing Library (`src/test/*.test.ts{,x}`): схемы протоколов, `finalmask`, `sockopt`, `dns`, безопасность настроек, `warp-masque`, агрегация трафика OpenVPN и независимые бакеты live speed по WebSocket.
+4. **Browser QA веб-заглушек (`tests/xonix/*.cjs`, Playwright Chromium):**
+   - Проверка всех 5 автономных HTML5-сайтов на отсутствие `console.error`, `pageerror` и любых внешних сетевых запросов, рендеринг Canvas/SVG и интерактивные сценарии на desktop (`1024..1920`) и mobile (`320×568`..`414×896`) экранах.
+5. **Квалификационные E2E-испытания в Debian 13 VM (QEMU/KVM):**
+   - Полный цикл чистой установки, `--upgrade`, `--ipv6 enable`, `CAP_NET_ADMIN`, проверка матрицы MTU/PQ-TLS (`scripts/mtu_pqtls_matrix.py`) и тест жёсткого отключения питания во время фазы `DEPLOYING` с проверкой `RECOVERY_REQUIRED` / автоотката.
+
+---
+
+## 2. Как запускать тесты
+
+### 2.1. Python unit- и контрактные тесты (локально)
+```bash
+export PYTHONDONTWRITEBYTECODE=1
+
+python3 -m unittest discover -s tests/security -p "test_*.py" -v
+python3 -m unittest discover -s tests/web -p "test_*.py" -v
+python3 -m unittest discover -s tests/recovery -p "test_*.py" -v
+python3 -m unittest discover -s tests/protocols -p "test_*.py" -v
+python3 -m unittest discover -s tests/release -p "test_*.py" -v
+python3 -m unittest discover -s tests/integration -p "test_*.py" -v
+```
+Запуск одного конкретного тестового файла:
+```bash
+python3 -m unittest tests/release/test_ipv6_inbounds.py -v
+```
+
+### 2.2. Эталонный прогон Python-тестов в контейнере Debian 13 (как в CI)
+```bash
+docker run --rm -e PYTHONDONTWRITEBYTECODE=1 -v "$(pwd):/work:ro" python:3.13-slim-trixie bash -lc '
+  set -euo pipefail
+  apt-get update -qq && apt-get install -y --no-install-recommends openssl >/dev/null
+  cd /work
+  for suite in tests/protocols tests/integration tests/recovery tests/release tests/security tests/web; do
+    echo "=== SUITE: $suite ==="
+    python3 -m unittest discover -s "$suite" -p "test_*.py" -v
+  done
+'
+```
+
+### 2.3. Тесты Go-панели (`panel-src/`)
+```bash
+cd panel-src
+mkdir -p internal/web/dist
+test -f internal/web/dist/index.html || printf '<!doctype html><title>test</title>\n' > internal/web/dist/index.html
+
+# Основные пакеты с чистым Go SQLite (CGO_ENABLED=0):
+CGO_ENABLED=0 go vet ./...
+CGO_ENABLED=0 go test -count=1 ./internal/config/... ./internal/database/... ./internal/amneziawgnet/... ./internal/openvpn/... ./internal/sub/... ./internal/web/job/...
+CGO_ENABLED=0 go test -count=1 -run 'Test.*Reconcile|Test.*AmneziaWG|Test.*Hot|Test.*XrayUpdate|TestGetXrayUpdateInfo' ./internal/web/service
+CGO_ENABLED=0 go test -count=1 -run 'TestVersionLdflagsInjection' .
+
+# Кросс-проверка статической компиляции обеих архитектур:
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o /dev/null .
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -o /dev/null .
+```
+
+### 2.4. Тесты фронтенда (`panel-src/frontend/`) и Browser QA
+```bash
+cd panel-src/frontend
+npm run typecheck
+npm run lint
+npm run format:check
+npm test
+
+# Browser QA 5 веб-заглушек (из корня репозитория при установленном Playwright Chromium):
+cd ../..
+node tests/xonix/web_placeholders_qa.cjs
+```
+
+---
+
+## 3. Требования к покрытию и качеству тестов
+
+1. **100% прохождение существующих наборов:** Любое изменение кода обязано сохранять 100% зелёный статус всех оффлайн-сьютов Python, Go и Vitest.
+2. **Правило обязательного регрессионного теста:**
+   - Каждый исправленный баг, коллизия миграции/БД или закрытое замечание `SonarQube Cloud` должны сопровождаться целевым unit-тестом, который падал бы до фикса и проходит после него.
+   - Новые подкоманды CLI `3xui-work-sun` и флаги `quick-install.sh` покрываются тестами парсинга аргументов, `--dry-run`, идемпотентности повторного запуска и отказа при невалидных входных данных.
+3. **Оффлайн-детерминированность:** Unit-тесты в `tests/` и `panel-src/` не должны ходить во внешнюю сеть, обращаться к реальному `systemd`/`nftables` рабочей станции или модифицировать файлы вне `tempfile.TemporaryDirectory()`.
+
+---
+
+## 4. Как добавлять новые тесты
+
+- **Куда класть:**
+  - Логика установщика, провижининга инбаундов, CLI, бэкапов и апдейтера → `tests/release/test_<feature>.py`.
+  - Правила безопасности, сканеры, права доступа и шаблоны Nginx → `tests/security/test_<feature>.py`.
+  - Менеджер веб-заглушек → `tests/web/test_<feature>.py`.
+  - Специфика конкретного протокола → `tests/protocols/<protocol>/test_<feature>.py`.
+  - Go-пакеты панели → рядом с тестируемым кодом `panel-src/internal/<pkg>/<feature>_test.go` (кросс-платформенно совместимо с `CGO_ENABLED=0`).
+  - Компоненты, хуки и схемы фронтенда → `panel-src/frontend/src/test/<feature>.test.ts` (или `.tsx`).
+- **Правила оформления фикстур:**
+  - Используйте исключительно RFC-домены и IP (`example.com`, `sub.example.com`, `198.51.100.10`, `2001:db8::10`).
+  - Никогда не вставляйте в тесты реальные заголовки приватных PEM-ключей — генерируйте временные ключи на лету через `openssl` в `TemporaryDirectory` либо мокайте крипто-вызовы, чтобы не вызывать срабатываний `scripts/secret_scan.py`.
+  - Для тестирования взаимодействия с панелью без поднятия реального процесса используйте паттерн `FakePanelAPI` (см. пример в [tests/release/test_ipv6_inbounds.py](tests/release/test_ipv6_inbounds.py)).
+
+---
+
+## 5. Команды для проверки качества перед коммитом
+
+Перед каждым `git commit` и перед завершением смены выполните обязательный проверочный набор:
+
+```bash
+# 1. Синтаксис shell-скриптов и проверка битов исполнения (Linux/WSL/Git Bash)
+bash -n install.sh upgrade.sh uninstall.sh quick-install.sh scripts/build_panel.sh \
+  scripts/web-list.sh scripts/web-set.sh scripts/web-verify.sh scripts/web-rollback.sh
+
+# 2. Проверка компилируемости всех Python-модулей
+python3 -c "import pathlib, py_compile; [py_compile.compile(str(p), doraise=True) for r in ('release','scripts','web','tests') for p in pathlib.Path(r).rglob('*.py')]"
+
+# 3. Сканер секретов, приватных ключей, SQLite БД, путей ОС и CRLF
+python3 scripts/secret_scan.py --root .
+
+# 4. Проверка консистентности релиза и Ed25519-подписи манифеста
+python3 scripts/verify_release_consistency.py --local --require-signature
+
+# 5. Прогон оффлайн-тестов Python, Go (CGO_ENABLED=0) и Frontend (Vitest + TypeScript + Oxlint)
+for s in tests/security tests/web tests/recovery tests/protocols tests/release tests/integration; do
+  python3 -m unittest discover -s "$s" -p "test_*.py"
+done
+(cd panel-src && CGO_ENABLED=0 go vet ./... && CGO_ENABLED=0 go test -count=1 ./internal/config/... ./internal/database/... ./internal/amneziawgnet/... ./internal/openvpn/... ./internal/sub/...)
+(cd panel-src/frontend && npm run typecheck && npm run lint && npm test)
+```

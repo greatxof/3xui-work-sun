@@ -1,0 +1,107 @@
+# ARCHITECTURE.md — Архитектура Проекта `3xui-work-sun`
+
+Этот документ описывает общую архитектуру системы, зоны ответственности ключевых модулей, потоки данных и неизменяемые технические ограничения проекта `3xui-work-sun` (`v1.5.5`). Главный документ проекта — [GEMINI.md](GEMINI.md). Дополнительные детали по подсистемам доступны в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) и [docs/hardening01/](docs/hardening01/).
+
+---
+
+## 1. Общая архитектура системы
+
+`3xui-work-sun` представляет собой единый контролируемый серверный стек на базе **Debian 13 (`systemd`)**, спроектированный вокруг принципов разделения привилегий сокетов, криптографической верификации обновлений и минимизации поверхности обнаружения (единый внешний контур `:443` + реалистичный Self-Steal decoy).
+
+```mermaid
+flowchart LR
+    WAN["Internet / WAN (IPv4 + IPv6)"]
+    WAN -->|"TCP 80 (ACME HTTP-01 + 308)"| NGINX["Nginx (SAN TLS + Stream ssl_preread)"]
+    WAN -->|"TCP 443 (TLS / REALITY mux)"| NGINX
+    WAN -->|"UDP 443 -> nftables DNAT"| HY2["Xray Child: Hysteria2 (:24443/udp)"]
+    WAN -->|"UDP 51820"| WG["Xray Child: WireGuard (noKernelTun)"]
+    WAN -->|"UDP 29177"| AWG["x-ui MainPID: Embedded AmneziaWG 3.1"]
+    WAN -->|"UDP 41194"| OVPN4["x-ui-openvpn@ID: openvpn-errorfree (IPv4)"]
+    WAN -->|"IPv6 TCP 20443 / 20444"| XRAY6["Xray Child: Dedicated IPv6 REALITY Vision & XHTTP"]
+    WAN -->|"IPv6 UDP 21194 / TCP 21195"| OVPN6["x-ui-openvpn@ID: Dedicated IPv6 UDP6 & TCP6 + NAT66"]
+
+    NGINX -->|"Self-Steal / Decoy HTTPS"| WEB["/var/www/3xui-work-sun/active (HTML5 Placeholder)"]
+    NGINX -->|"XHTTP stream-up"| XRAY_P1["Xray Child: P1 VLESS XHTTP TLS (127.0.0.1:19441)"]
+    NGINX -->|"ssl_preread -> loopback"| XRAY_REALITY["Xray Child: P0/P3/h2Flow REALITY (8443/9443/10443)"]
+    NGINX -->|"https://main/<panel_path>/"| PANEL_UI["x-ui Web/API (127.0.0.1:<webPort>)"]
+    NGINX -->|"https://sub/{sub,json,clash,mihomo}/"| PANEL_SUB["x-ui Sub Server (127.0.0.1:2096)"]
+
+    AWG -->|"Hot gRPC SOCKS5 Loopback"| XRAY_CORE["Jolymmiles / Upstream Xray-core"]
+    PANEL_UI <-->|"Pure-Go modernc.org/sqlite (WAL)"| DB[("/var/lib/3xui-pro-fork/x-ui.db")]
+```
+
+### Поддерживаемые роли развёртывания
+1. **`--role server` (по умолчанию):** Полноценный VPN-узел с панелью `x-ui`, SQLite БД, двухдоменным `Nginx` + ACME SAN TLS, веб-заглушкой, 8 стартовыми IPv4-инбаундами и (при `--ipv6 enable`) 4 выделенными IPv6-инбаундами (`SubSortIndex` `1..12`).
+2. **`--role ru-relay`:** Лёгкий транзитный узел (`release/ru_relay.py`) — прозрачный `Nginx stream` TCP/UDP `:443` ретранслятор до зарубежного `--upstream` без установки панели, SQLite и ACME.
+
+---
+
+## 2. Основные модули и их ответственность
+
+| Модуль / Каталог | Язык / Среда | Зона ответственности |
+|---|---|---|
+| `panel-src/` | Go `1.27.3` (`CGO_ENABLED=0`) | Статический сервер панели `x-ui`: HTTP API/UI, управление процессом Xray по gRPC, Pure-Go SQLite (`internal/database/`), embedded `AmneziaWG 3.1` (`internal/amneziawgnet/`), системный менеджер OpenVPN (`internal/openvpn/`), генератор подписок и Dual-Stack URI (`internal/sub/`), фоновая синхронизация `roscomvpn-routing`, расчёт трафика и WebSocket live speed (`internal/web/job/`). |
+| `panel-src/frontend/` | React 19 + TypeScript + Vite 8 | Веб-интерфейс панели управления: управление инбаундами и клиентами, QR/профили (`.ovpn`, `MikroTik .rsc`), настройки безопасности, `RoscomVPN`, `Multi-VPS Aggregator`, live-телеметрия скорости по независимым бакетам источников. |
+| `release/` | Python 3 (stdlib) | Серверный оркестратор жизненного цикла: установка (`universal_installer.py`, `preview_install.py`), ACME HTTP-01 (`preview_acme.py`), двухдоменный Nginx (`preview_two_domain.py`), провижининг 8 IPv4 и 4 IPv6 инбаундов (`preview_vpn_inbounds.py`, `preview_openvpn.py`, `preview_ipv6_inbounds.py`, `inbound_h2flow.py`), `SafeUpdater` (`safe_updater.py`), транзакционные журналы (`recovery_journal.py`), откаты (`panel_rollback.py`), менеджер ядер Xray (`xray_core_manager.py`) и единый CLI (`work_sun_cli.py`). |
+| `bin/3xui-work-sun` & `quick-install.sh` | Bash / Python CLI | Публичный интерфейс администратора: однокомандная установка, `--upgrade`, `--rollback`, `--dry-run` и подкоманды `core`, `inbound`, `preflight`, `web`, `routing`, `security`, `router`, `sub-agg`, `rollback`. |
+| `web/` | Python 3 + автономный HTML5 | Система управления сайтами-прикрытиями (`web/manager/` и `web/placeholders/`): валидация SHA-256 по `registry.json`, атомарный деплой через symlink `/var/www/3xui-work-sun/active`, откат и локальная админка `127.0.0.1:18090`. |
+| `configs/` | Nginx, systemd, PEM | Эталонные шаблоны двухдоменного `Nginx`, unit-файлы `3xui-work-sun.service` / `x-ui-openvpn@.service` и открытый ключ проверки релизов `configs/release/release-signing-pub.pem`. |
+| `scripts/` | Python 3 / Bash | Инфраструктура сборки и контроля целостности: `build_panel.sh`, `generate_release_manifest.py`, `verify_release_consistency.py`, `secret_scan.py`, `generate_release_notes.py`, `mtu_pqtls_matrix.py`. |
+| `tests/` | Python `unittest`, Playwright | Контрактные, модульные, протокольные, security, recovery и браузерные тесты. |
+
+---
+
+## 3. Ключевые потоки данных
+
+### 3.1. Обработка клиентского трафика и единый контур `:443`
+1. **Внешний TCP `:443`:** Принимается модулем `Nginx` (`ssl_preread` / TLS SAN):
+   - Трафик REALITY маршрутизируется на внутренние слушатели Xray (`P0`, `P3`, `VLESS XHTTP h2Flow`), использующие живой локальный Self-Steal блок Nginx (`127.0.0.1:19444`, `proxy_protocol`, `200 OK`, заголовок `Alt-Svc: h3=":443"; ma=86400`).
+   - HTTPS-запросы к основному домену отдают активную HTML5-заглушку из `/var/www/3xui-work-sun/active`, проксируют рандомизированный путь XHTTP (`/assets/stream-<12hex>/`) в `127.0.0.1:19441` (`P1`) и закрытый путь панели `/<panel_path>/` в `127.0.0.1:<webPort>`.
+   - HTTPS-запросы к домену подписок (`sub.example.com`) проксируют `/sub-<12hex>/`, `/json-<12hex>/`, `/clash/`, `/mihomo/` и `/ovpn/` на внутренний HTTP-порт подписок `127.0.0.1:2096`.
+2. **Внешний UDP `:443`:** Таблица `nftables` (`inet xui_work_sun_hy2`) атомарно перенаправляет входящий IPv4/IPv6 UDP `:443` на порт `24443` (`Hysteria2` в Xray), не затрагивая выделенные UDP-порты `29177` (AWG 3.1), `41194` (OpenVPN) и `51820` (WireGuard).
+3. **Выделенные IPv6-инбаунды (`--ipv6 enable`):** Слушают непосредственно глобальный IPv6-адрес хоста на портах `20443/tcp` (REALITY Vision), `20444/tcp` (REALITY XHTTP), `21194/udp` (`OPENVPN-UDP-IPV6`, `fd00:10:8:11::/64`) и `21195/tcp` (`OPENVPN-TCP-IPV6`, `fd00:10:8:12::/64` с NAT66 через `table ip6 xui_openvpn_nat`).
+
+### 3.2. Zero-Downtime Peer Reconcile для `AmneziaWG 3.1` (`H01`)
+1. CRUD-операция над клиентом записывается в SQLite (`x-ui.db`).
+2. Таблица пиров обновляется в памяти embedded-стека `amneziawgnet` внутри `MainPID` `x-ui` без закрытия UDP-сокета `:29177`.
+3. Вызов `SetToNeedReconcile()` мгновенно будит воркер через неблокирующий канал `reconcileWake` → `ApplyPendingReconcile()`.
+4. `reconcileAwgHotConfig()` обновляет loopback SOCKS5-аккаунты в работающем процессе Xray через gRPC `HandlerService` за `< 1 с` без перезапуска `xray` и без обрыва активных сессий других протоколов.
+
+### 3.3. Изолированный учёт трафика и Live Speed (`v1.5.1+`)
+- Счётчики трафика инбаундов привязаны строго к `id = ? AND node_id IS NULL`, исключая перетекание байтов между `OpenVPN` и `AmneziaWG` даже при общем `email` клиента на классических инбаундах.
+- Фоновые джобы (`XrayTrafficJob`, `OpenVPNJob`, `AmneziaWGJob`) транслируют по WebSocket события `traffic` с тегом источника (`trafficSource`: `xray`, `openvpn`, `amneziawg`, `tuic`, `node`) и фактическим интервалом `*IntervalMs`; фронтенд хранит скорости в независимых бакетах и суммирует их без взаимного затирания.
+
+### 3.4. Генерация подписок и автосинк `roscomvpn-routing`
+- Внутри процесса `x-ui` каждые 6 часов работает сериализованный планировщик `StartAutoSync`, скачивающий 36 файлов правил и гео-баз `hydraponique/roscomvpn-routing` во временный staging-каталог с атомарной подменой локального кеша (при сбое сети старый кеш сохраняется на 100%).
+- Сервис подписок (`internal/sub/`) отдаёт узлы в порядке приоритета `SubSortIndex` (`1..12`), формирует валидные квадратные скобки `[<ipv6>]:port` для выделенных IPv6-инбаундов, подставляет текущий рандомизированный `subPath` в ссылки `happ://routing/onadd/...`, `incy://routing/onadd/...` и `rule-providers` `Mihomo` (`interval: 43200`), а также объединяет внешние узлы через SSRF-защищённый `Multi-VPS Aggregator`.
+
+### 3.5. Транзакционное обновление и откат (`H02` / `H04` / `H05`)
+- Любое обновление проходит стадии `CHECK → VERIFY (Ed25519 + SHA256) → BACKUP (VACUUM INTO + PRAGMA integrity_check) → DRY_RUN → STAGING → TEST (ELF64 + nginx -t) → DEPLOY (fsync + os.replace) → VERIFY_POST → COMPLETE`.
+- При сбое на стадиях `DEPLOY` или `VERIFY_POST` выполняется автоматический откат из верифицированного бэкапа (`SAFE_ROLLBACK_SUCCEEDED`) либо fail-closed перевод журнала в `RECOVERY_REQUIRED`.
+
+---
+
+## 4. Изоляция слоёв хранения на целевом сервере
+
+| Путь на VPS | Назначение | Права / Владелец |
+|---|---|---|
+| `/opt/3xui-pro-fork/` | Исполняемые файлы `panel/x-ui`, `panel/bin/xray-linux-*`, `geoip.dat`, `geosite.dat`, `awg/` | `0700`–`0755`, `root` |
+| `/opt/3xui-work-sun/` | Код оркестратора `release/`, `web/`, `scripts/`, `configs/`, `release-manifest.json{,.sig}` | `0755` / `0644`, `root` |
+| `/usr/local/sbin/openvpn-errorfree` | Системный бинарник OpenVPN с патчем AntiZapret `Error-Free` UDP | `0755`, `root` |
+| `/etc/x-ui/openvpn/` | Серверные конфиги, ECDSA P-256 PKI, CRL и ключи `tls-crypt` каждого инстанса | `0755` / `0600`, `root` |
+| `/var/lib/3xui-pro-fork/` | Рабочая БД `x-ui.db` (25 таблиц: 24 прикладные + `sqlite_sequence`), state-файлы панели | `0700` / `0600`, `root` |
+| `/var/lib/3xui-work-sun/` | `installed-release.json`, `web-state.json`, `xray-core-state.json`, `dualstack-state.json` | `0700` / `0600`, `root` |
+| `/root/backups/3xui-work-sun/` | Стандартизированные снапшоты `<UTC_STAMP>-<VERSION>/` для быстрого `rollback` | `0700` / `0600`, `root` |
+| `/var/www/3xui-work-sun/` | Каталоги `releases/<site>-<ts>-<hash>/` и атомарная ссылка `active` | `0755` / `0644` (чтение `www-data`) |
+
+---
+
+## 5. Важные технические ограничения и инварианты
+
+1. **Pure-Go без CGO (`CGO_ENABLED=0`):** Запрещено возвращать `mattn/go-sqlite3` или любые C-зависимости в `panel-src/` — бинарник `x-ui` обязан компилироваться в полностью статический ELF64 (`amd64` и `arm64`).
+2. **Контракт схемы БД (`SCHEMA_CONTRACT_VERSION = 1`):** Список из 24 прикладных таблиц зафиксирован в `release/release_contract.py` (`EXPECTED_APP_TABLES`) и автоматически сверяется с `allModels()` в `panel-src/internal/database/db.go`. При добавлении таблицы в Go необходимо синхронно обновлять контракт и манифест.
+3. **Запрет TLS внутри сервиса подписок `x-ui`:** Публичный TLS на `443/tcp` всегда терминируется на `Nginx`, который проксирует подписки по HTTP на `127.0.0.1:2096`. Заполнение путей сертификатов подписок в БД панели приведёт к двойному TLS или конфликту портов.
+4. **Строгое разделение `WireGuard` и `AmneziaWG 3.1`:** Запрещено смешивать поля обфускации AWG с RFC WireGuard; серверный `MTU` обоих протоколов на сервере фиксирован на значении `1420` (клиентская адаптация под узкий PMTU выполняется на стороне клиента).
+5. **Уникальность `email` и `subId` для IPv6-клиентов:** Стартовые клиенты выделенных IPv6-инбаундов обязаны иметь суффикс `-v6` и собственные `subId` (либо привязываться к существующему клиенту через `/attach`), чтобы не нарушать `UNIQUE` ограничения таблицы `client_traffics` / `clients`.
+6. **Побайтовая неизменность веб-заглушек:** Файлы `web/placeholders/*/index.html` не должны подгружать внешние ресурсы (шрифты, CDN, аналитику) и обязаны побайтово совпадать с `sha256` и `entryBytes` в `web/placeholders/registry.json`.
+7. **`warp-masque` строго opt-in:** Исходящий туннель `warp-masque` и его пресеты (`ai`, `google`, `streaming`, `antibot`) никогда не включаются автоматически при чистой установке или `--upgrade`.
