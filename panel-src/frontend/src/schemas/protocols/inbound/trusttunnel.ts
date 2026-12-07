@@ -45,17 +45,14 @@ export const TrustTunnelListenModeSchema = z.enum(TRUSTTUNNEL_LISTEN_MODES);
 export type TrustTunnelListenMode = z.infer<typeof TrustTunnelListenModeSchema>;
 
 function randomHexBytes(byteLen: number): string {
-  const bytes = new Uint8Array(byteLen);
   if (
-    typeof globalThis.crypto !== 'undefined' &&
-    typeof globalThis.crypto.getRandomValues === 'function'
+    typeof globalThis.crypto === 'undefined' ||
+    typeof globalThis.crypto.getRandomValues !== 'function'
   ) {
-    globalThis.crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < byteLen; i += 1) {
-      bytes[i] = Math.floor(Math.random() * 256);
-    }
+    throw new Error('Cryptographically secure random generator (Web Crypto API) is unavailable');
   }
+  const bytes = new Uint8Array(byteLen);
+  globalThis.crypto.getRandomValues(bytes);
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
