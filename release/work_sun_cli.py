@@ -213,6 +213,25 @@ def build_parser() -> argparse.ArgumentParser:
     p_tt.add_argument('--no-verify-systemd', action='store_true', help='Skip waiting for x-ui-trusttunnel@<id>.service active state')
     p_tt.add_argument('--json', action='store_true')
 
+    p_tt_suite = ib_sub.add_parser(
+        'create-trusttunnel-suite',
+        help='Idempotently provision 4 specialized TSPU-bypass TrustTunnel inbounds (H2-STEALTH, QUIC-MOBILE, DECOY-SNI, MUX443-H2)',
+    )
+    p_tt_suite.add_argument('--port', type=int, default=tt_mod.TRUSTTUNNEL_DEFAULT_PORT, help='Preferred TCP port for TT-H2-STEALTH (default: 28443)')
+    p_tt_suite.add_argument('--quic-port', type=int, default=tt_mod.TRUSTTUNNEL_QUIC_DEFAULT_PORT, help='Preferred UDP/TCP port for TT-QUIC-MOBILE (default: 28445)')
+    p_tt_suite.add_argument('--decoy-port', type=int, default=tt_mod.TRUSTTUNNEL_DECOY_DEFAULT_PORT, help='Preferred TCP port for TT-DECOY-SNI (default: 28446)')
+    p_tt_suite.add_argument('--mux443-port', type=int, default=tt_mod.TRUSTTUNNEL_MUX443_PORT, help='Loopback TCP port for TT-MUX443-H2 behind Nginx :443 (default: 19445)')
+    p_tt_suite.add_argument('--server-host', help='Override public domain/IP for TrustTunnel hostname/address')
+    p_tt_suite.add_argument('--decoy-sni', help='Custom SNI for TT-DECOY-SNI (default: cdn.<domain>)')
+    p_tt_suite.add_argument('--mux443-sni', help='Custom SNI routed on TCP :443 via Nginx ssl_preread to TT-MUX443-H2 (default: tt.<domain>)')
+    p_tt_suite.add_argument('--sub-id', help='Optional shared subId across all 4 TrustTunnel suite profiles')
+    p_tt_suite.add_argument('--out-toml', type=Path, help='Optional output file path for primary client .toml profile (0600)')
+    p_tt_suite.add_argument('--panel-state-file', type=Path, default=tt_mod.DEFAULT_PANEL_STATE_FILE)
+    p_tt_suite.add_argument('--nginx-stream-conf', type=Path, default=tt_mod.DEFAULT_NGINX_STREAM_CONF)
+    p_tt_suite.add_argument('--no-nginx-mux', action='store_true', help='Skip updating Nginx stream ssl_preread map for TT-MUX443-H2')
+    p_tt_suite.add_argument('--no-verify-systemd', action='store_true', help='Skip waiting for x-ui-trusttunnel@<id>.service active state')
+    p_tt_suite.add_argument('--json', action='store_true')
+
     p_v6 = ib_sub.add_parser(
         'create-ipv6',
         help='Idempotently provision dedicated IPv6 VLESS-REALITY & OpenVPN (UDP/TCP) inbounds and firewall rules',
@@ -640,6 +659,22 @@ def main(argv: list[str] | None = None) -> int:
                     client_email=args.email,
                     out_toml_path=args.out_toml,
                     verify_systemd=not args.no_verify_systemd,
+                )
+            elif args.action == 'create-trusttunnel-suite':
+                res = tt_mod.provision_trusttunnel_suite(
+                    panel_state_file=args.panel_state_file,
+                    h2_port=args.port,
+                    quic_port=args.quic_port,
+                    decoy_port=args.decoy_port,
+                    mux443_port=args.mux443_port,
+                    share_host=args.server_host,
+                    decoy_sni=args.decoy_sni,
+                    mux443_sni=args.mux443_sni,
+                    sub_id=args.sub_id,
+                    out_toml_path=args.out_toml,
+                    verify_systemd=not args.no_verify_systemd,
+                    configure_nginx_mux=not args.no_nginx_mux,
+                    nginx_stream_conf=args.nginx_stream_conf,
                 )
             elif args.action == 'create-ipv6':
                 res = ipv6_mod.provision_ipv6_inbounds_from_state(

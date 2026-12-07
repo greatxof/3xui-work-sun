@@ -14,9 +14,21 @@ const (
 )
 
 type NetworkConfig struct {
-	InboundID int
-	Port      int
-	Listen    string
+	InboundID           int
+	Port                int
+	Listen              string
+	ListenProtocolsMode string
+}
+
+func firewallProtocols(mode string) []string {
+	switch NormalizeListenProtocolsMode(mode) {
+	case ListenProtocolsHTTP2Only:
+		return []string{"tcp"}
+	case ListenProtocolsQUICOnly:
+		return []string{"udp"}
+	default:
+		return []string{"tcp", "udp"}
+	}
 }
 
 func firewallComment(inboundID int) string {
@@ -26,6 +38,11 @@ func firewallComment(inboundID int) string {
 func setupInboundNetworkWith(cfg NetworkConfig, run cmdRunner, lookPath lookPathFn) error {
 	if cfg.Port <= 0 || cfg.Port > 65535 {
 		return fmt.Errorf("trusttunnel: invalid port %d", cfg.Port)
+	}
+	// Loopback listeners (e.g. 127.0.0.1:19445 behind Nginx stream :443) must NOT open external firewall ports.
+	if IsLoopbackListen(cfg.Listen) {
+		cleanupInboundNetworkWith(cfg, run, lookPath)
+		return nil
 	}
 	if _, err := lookPath("nft"); err == nil {
 		return setupNftFirewall(cfg, run)
@@ -64,7 +81,7 @@ func setupNftFirewall(cfg NetworkConfig, run cmdRunner) error {
 
 	portStr := strconv.Itoa(cfg.Port)
 	comment := firewallComment(cfg.InboundID)
-	for _, proto := range []string{"tcp", "udp"} {
+	for _, proto := range firewallProtocols(cfg.ListenProtocolsMode) {
 		if _, err := run("nft", "add", "rule", "inet", nftTableName, "input", proto, "dport", portStr, "accept", "comment", comment); err != nil {
 			return fmt.Errorf("trusttunnel: nft add %s rule: %w", proto, err)
 		}
@@ -97,7 +114,7 @@ func cleanupNftByComment(inboundID int, run cmdRunner) {
 func setupUfwFirewall(cfg NetworkConfig, run cmdRunner) error {
 	portStr := strconv.Itoa(cfg.Port)
 	comment := firewallComment(cfg.InboundID)
-	for _, proto := range []string{"tcp", "udp"} {
+	for _, proto := range firewallProtocols(cfg.ListenProtocolsMode) {
 		if _, err := run("ufw", "allow", portStr+"/"+proto, "comment", comment); err != nil {
 			return fmt.Errorf("trusttunnel: ufw allow %s/%s: %w", portStr, proto, err)
 		}
@@ -116,7 +133,7 @@ func setupIptablesFirewall(cfg NetworkConfig, run cmdRunner, lookPath lookPathFn
 		if _, err := lookPath(bin); err != nil {
 			continue
 		}
-		for _, proto := range []string{"tcp", "udp"} {
+		for _, proto := range firewallProtocols(cfg.ListenProtocolsMode) {
 			if _, checkErr := run(bin, "-C", "INPUT", "-p", proto, "--dport", portStr, "-m", "comment", "--comment", comment, "-j", "ACCEPT"); checkErr != nil {
 				_, _ = run(bin, "-I", "INPUT", "-p", proto, "--dport", portStr, "-m", "comment", "--comment", comment, "-j", "ACCEPT")
 			}

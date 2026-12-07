@@ -22,8 +22,10 @@ FILES = {'stream': (STREAM, 0o644), 'unit': (UNIT, 0o644),
 HTTPS_PORT = 18443
 PORTS = {'P0': 19440, 'P1': 19441, 'P3': 19443}
 COVER_PORT = 19444
+TRUSTTUNNEL_MUX443_PORT = 19445
 ORIGIN_PORT = 18099
 XHTTP_PATH = '/xhttp/'
+_SNI_HOST_RE = re.compile(r'^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$')
 
 SERVICE = b'''[Unit]
 Description=3xui preview sandbox Xray transports
@@ -53,7 +55,14 @@ def names(domain, subscription_domain=None):
     return (domain, 'panel.' + domain, 'p0.' + domain, 'p3.' + domain)
 
 
-def stream_config(domain, address=None, layout=None, address6=None, expose_legacy_ports=True):
+def stream_config(
+    domain,
+    address=None,
+    layout=None,
+    address6=None,
+    expose_legacy_ports=True,
+    trusttunnel_mux443_sni=None,
+):
     if layout:
         # Dual-stack: a dedicated [<public ipv6>]:443 listener bound to the
         # exact address (never [::]) so it cannot clash with the IPv4 socket.
@@ -64,11 +73,23 @@ def stream_config(domain, address=None, layout=None, address6=None, expose_legac
         # Xray REALITY Vision on loopback, which forwards non-REALITY TLS (HTML5 decoy,
         # P1 XHTTP, private panel) to Nginx 127.0.0.1:19444 with PROXY protocol v1.
         domain_backend = f"127.0.0.1:{HTTPS_PORT}" if expose_legacy_ports else f"127.0.0.1:{layout['p3_port']}"
+        mux_sni = str(
+            trusttunnel_mux443_sni
+            or (layout.get('trusttunnel_mux443_sni') if isinstance(layout, dict) else '')
+            or ''
+        ).strip().lower()
+        tt_mux_line = ''
+        if mux_sni:
+            if not _SNI_HOST_RE.fullmatch(mux_sni):
+                raise RuntimeError(f'invalid TrustTunnel mux443 SNI: {mux_sni!r}')
+            if mux_sni in {str(domain).strip().lower(), str(layout['subscription_domain']).strip().lower()}:
+                raise RuntimeError(f'TrustTunnel mux443 SNI {mux_sni!r} collides with main or subscription domain')
+            tt_mux_line = f"\n        {mux_sni} 127.0.0.1:{TRUSTTUNNEL_MUX443_PORT};"
         return f"""# Managed by 3xui-pro-fork preview; strict two-domain ingress.
 stream {{
     map $ssl_preread_server_name $preview_backend {{
         {domain} {domain_backend};
-        {layout['subscription_domain']} 127.0.0.1:{HTTPS_PORT};
+        {layout['subscription_domain']} 127.0.0.1:{HTTPS_PORT};{tt_mux_line}
         default 127.0.0.1:{HTTPS_PORT};
     }}
     server {{ listen {address}:443; ssl_preread on; proxy_pass $preview_backend; }}{listen6}

@@ -554,8 +554,11 @@ def build_ipv6_inbound_specs(
         'settings': {
             'hostname': tt_hostname,
             'upstreamProtocol': 'http2',
+            'listenProtocolsMode': 'both',
             'tlsProfile': 'chrome',
-            'antiDpi': False,
+            'antiDpi': True,
+            'tlsAuthType': 'client_random_auth_key',
+            'clientRandomAuthKey': secrets.token_hex(16),
             'dns': list(DEFAULT_OVPN_DNS4),
             'hasIpv6': True,
             'tlsMode': 'auto',

@@ -126,3 +126,48 @@ func TestNftFirewallSetupAndCleanup(t *testing.T) {
 		t.Fatalf("missing nft cleanup by handle:\n%s", joined)
 	}
 }
+
+func TestNftFirewallSelectiveProtocolsAndLoopbackSkip(t *testing.T) {
+	lookPath := func(file string) (string, error) {
+		if file == "nft" {
+			return "/usr/sbin/nft", nil
+		}
+		return "", fmt.Errorf("not found")
+	}
+
+	// http2_only must open TCP only.
+	var tcpCmds []string
+	runTCP := func(name string, args ...string) (string, error) {
+		tcpCmds = append(tcpCmds, name+" "+strings.Join(args, " "))
+		return "", nil
+	}
+	if err := setupInboundNetworkWith(NetworkConfig{
+		InboundID:           7,
+		Port:                28443,
+		ListenProtocolsMode: ListenProtocolsHTTP2Only,
+	}, runTCP, lookPath); err != nil {
+		t.Fatalf("setupInboundNetworkWith http2_only: %v", err)
+	}
+	joinedTCP := strings.Join(tcpCmds, "\n")
+	if !strings.Contains(joinedTCP, "tcp dport 28443") || strings.Contains(joinedTCP, "udp dport 28443") {
+		t.Fatalf("http2_only must add only TCP rule:\n%s", joinedTCP)
+	}
+
+	// Loopback listener (127.0.0.1:19445 behind Nginx :443) must NOT add any external firewall rule.
+	var lbCmds []string
+	runLB := func(name string, args ...string) (string, error) {
+		lbCmds = append(lbCmds, name+" "+strings.Join(args, " "))
+		return "", nil
+	}
+	if err := setupInboundNetworkWith(NetworkConfig{
+		InboundID:           8,
+		Port:                19445,
+		Listen:              LoopbackIP(),
+		ListenProtocolsMode: ListenProtocolsHTTP2Only,
+	}, runLB, lookPath); err != nil {
+		t.Fatalf("setupInboundNetworkWith loopback: %v", err)
+	}
+	if strings.Contains(strings.Join(lbCmds, "\n"), "add rule") {
+		t.Fatalf("loopback listener must not add external firewall rules:\n%s", strings.Join(lbCmds, "\n"))
+	}
+}

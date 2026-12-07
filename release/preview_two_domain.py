@@ -70,7 +70,7 @@ def layout(args, regular):
     if not dns_name(args.domain) or not dns_name(args.subscription_domain) or args.domain == args.subscription_domain:
         raise RuntimeError('two distinct lower-case DNS domains required')
     ports = (args.p0_port, args.p3_port, args.subscription_port)
-    reserved = {22, 53, 80, 443, 2053, 18080, 18443, 19440, 19441, 19443, 19444, 29177}
+    reserved = {22, 53, 80, 443, 2053, 18080, 18443, 19440, 19441, 19443, 19444, 19445, 29177}
     if len(set(ports)) != 3 or any(not 1024 <= x <= 65535 or x in reserved for x in ports):
         raise RuntimeError('conflicting or invalid two-domain port')
     saved = None

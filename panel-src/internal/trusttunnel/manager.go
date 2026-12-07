@@ -125,11 +125,20 @@ func (m *Manager) ensureLocked(inst Instance) error {
 		hostname = fmt.Sprintf("tt-%d.local", inst.Id)
 	}
 
-	certPath, keyPath, isSelfSigned, err := ResolveServerTLS(&inst.Settings, hostname, m.ACMEDir)
+	hostnames := CollectInstanceHostnames(inst, hostname)
+	extraSANs := make([]string, 0, len(hostnames)+1)
+	if len(hostnames) > 1 {
+		extraSANs = append(extraSANs, hostnames[1:]...)
+	}
+	if sa := strings.Trim(strings.TrimSpace(inst.ShareAddr), "[]"); sa != "" {
+		extraSANs = append(extraSANs, sa)
+	}
+
+	certPath, keyPath, useInlineFiles, err := ResolveServerTLS(&inst.Settings, hostname, m.ACMEDir, extraSANs...)
 	if err != nil {
 		return err
 	}
-	if isSelfSigned {
+	if useInlineFiles {
 		certPath = filepath.Join(instDir, "server.crt")
 		keyPath = filepath.Join(instDir, "server.key")
 	}
@@ -138,7 +147,7 @@ func (m *Manager) ensureLocked(inst Instance) error {
 	if err != nil {
 		return err
 	}
-	hostsTOML, err := RenderHostsTOML(hostname, certPath, keyPath)
+	hostsTOML, err := RenderHostsTOML(hostname, certPath, keyPath, hostnames[1:]...)
 	if err != nil {
 		return err
 	}
@@ -151,9 +160,9 @@ func (m *Manager) ensureLocked(inst Instance) error {
 	rulesPath := filepath.Join(instDir, "rules.toml")
 
 	cfgDigest := digestStrings(vpnTOML, hostsTOML, credsTOML, rulesTOML, inst.Settings.ServerCert, inst.Settings.ServerKey)
-	onDiskDigest := readOnDiskConfigDigest(vpnPath, hostsPath, credsPath, rulesPath, certPath, keyPath, isSelfSigned)
+	onDiskDigest := readOnDiskConfigDigest(vpnPath, hostsPath, credsPath, rulesPath, certPath, keyPath, useInlineFiles)
 
-	if isSelfSigned {
+	if useInlineFiles {
 		if err := atomicWriteFile(certPath, []byte(inst.Settings.ServerCert), 0o600); err != nil {
 			return err
 		}
@@ -175,9 +184,10 @@ func (m *Manager) ensureLocked(inst Instance) error {
 	}
 
 	netCfg := NetworkConfig{
-		InboundID: inst.Id,
-		Port:      inst.Port,
-		Listen:    inst.Listen,
+		InboundID:           inst.Id,
+		Port:                inst.Port,
+		Listen:              inst.Listen,
+		ListenProtocolsMode: inst.Settings.EffectiveListenProtocolsMode(),
 	}
 	if err := m.setupNetFn(netCfg, m.runner.Run); err != nil {
 		logger.Warningf("trusttunnel: inbound %d network setup failed: %v", inst.Id, err)

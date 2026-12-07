@@ -14,9 +14,9 @@
 
 ---
 
-## ⚡ Запуск одной командой (`v1.5.5`)
+## ⚡ Запуск одной командой (`v1.6.0` / TrustTunnel TSPU Suite)
 
-При чистом запуске `quick-install.sh` автоматически разворачивает панель, `Nginx` + ACME SAN TLS, веб-заглушку, ядро `Jolymmiles/Xray-core`, **8 базовых стартовых инбаундов** (+ **4 выделенных IPv6-инбаунда** при `--ipv6 enable`: VLESS REALITY Vision/XHTTP + OpenVPN UDP/TCP с NAT66) и проверяет Ed25519-подпись + SHA-256 всех бинарников:
+При чистом запуске `quick-install.sh` автоматически разворачивает панель, `Nginx` + ACME SAN TLS + `stream ssl_preread`, веб-заглушку, ядро `Jolymmiles/Xray-core`, базовые стартовые инбаунды + **4 специализированных ТСПУ-профиля TrustTunnel** (`--trusttunnel-profile suite|single`, по умолчанию `suite`: `TT-H2-STEALTH` `:28443`, `TT-QUIC-MOBILE` `:28445`, `TT-DECOY-SNI` `:28446`, `TT-MUX443-H2` за `Nginx :443 -> 127.0.0.1:19445`) и **5 выделенных IPv6-инбаундов** при `--ipv6 enable` (VLESS REALITY Vision/XHTTP + OpenVPN UDP/TCP с NAT66 + `TRUSTTUNNEL-IPV6` `:28444`), проверяя Ed25519-подпись + SHA-256 всех бинарников:
 
 ```bash
 # 1) Чистая установка (IPv4-only, интерактивный запрос доменов или с --domain / --sub-domain):

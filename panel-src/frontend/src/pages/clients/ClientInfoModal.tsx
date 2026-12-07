@@ -880,14 +880,37 @@ export default function ClientInfoModal({
             {ttInbounds.length > 0 && client && (
               <>
                 <Divider>TrustTunnel (tt:// / .toml)</Divider>
-                {ttInbounds.map((inbound) => (
-                  <div key={`tt-${inbound.id}`} style={{ marginBottom: 8 }}>
-                    <div style={{ marginBottom: 6 }}>
-                      <Tag color="cyan">{formatInboundLabel(inbound.tag, inbound.remark)}</Tag>
+                {ttInbounds.map((inbound) => {
+                  const ttSettings =
+                    typeof inbound.settings === 'string'
+                      ? (() => {
+                          try {
+                            return JSON.parse(inbound.settings) as Record<string, unknown>;
+                          } catch {
+                            return {};
+                          }
+                        })()
+                      : ((inbound.settings || {}) as Record<string, unknown>);
+                  const upstream = String(ttSettings.upstreamProtocol || 'http2').toUpperCase();
+                  const tlsAuth = String(
+                    ttSettings.tlsAuthType ||
+                      (ttSettings.clientRandomAuthKey
+                        ? 'client_random_auth_key'
+                        : ttSettings.clientRandomPrefix
+                          ? 'client_random'
+                          : 'none'),
+                  );
+                  return (
+                    <div key={`tt-${inbound.id}`} style={{ marginBottom: 8 }}>
+                      <div style={{ marginBottom: 6 }}>
+                        <Tag color="cyan">{formatInboundLabel(inbound.tag, inbound.remark)}</Tag>
+                        <Tag color="blue">{upstream}</Tag>
+                        {tlsAuth !== 'none' && <Tag color="green">{tlsAuth}</Tag>}
+                      </div>
+                      <TrustTunnelExportButtons inboundId={inbound.id} email={client.email} />
                     </div>
-                    <TrustTunnelExportButtons inboundId={inbound.id} email={client.email} />
-                  </div>
-                ))}
+                  );
+                })}
               </>
             )}
           </>

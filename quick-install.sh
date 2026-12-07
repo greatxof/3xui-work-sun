@@ -42,6 +42,9 @@ OPENVPN_PORT="${DEFAULT_OPENVPN_PORT}"
 OPENVPN_PORT_EXPLICIT=0
 TRUSTTUNNEL_PORT="${DEFAULT_TRUSTTUNNEL_PORT}"
 TRUSTTUNNEL_PORT_EXPLICIT=0
+TRUSTTUNNEL_PROFILE="suite"
+TRUSTTUNNEL_DECOY_SNI=""
+TRUSTTUNNEL_MUX443_SNI=""
 BRANCH="main"
 TARGET_VERSION="${XUI_VERSION:-latest}"
 RESOLVED_RELEASE_TAG=""
@@ -98,10 +101,14 @@ Core modes:
   --openvpn-out-file <path>        Output path for starter client .ovpn profile (default: /root/starter-openvpn.ovpn)
   --no-openvpn                     Skip starter OpenVPN (Error-Free) inbound provisioning
   --ensure-openvpn                 On --upgrade, idempotently create OpenVPN (Error-Free) inbound only if missing
-  --trusttunnel-port <port>        TCP+UDP port for starter TrustTunnel inbound (default: 28443)
+  --trusttunnel-profile <suite|single>
+                                   TrustTunnel provisioning mode: 4-profile TSPU suite (default) or single inbound
+  --trusttunnel-port <port>        Base TCP/UDP port for TrustTunnel inbound (default: 28443)
+  --trusttunnel-decoy-sni <fqdn>   Custom cover SNI for TT-DECOY-SNI profile (default: cdn.<domain>)
+  --trusttunnel-mux443-sni <fqdn>  Custom SNI routed via Nginx :443 ssl_preread to TT-MUX443-H2 (default: tt.<domain>)
   --trusttunnel-out-file <path>    Output path for starter client .toml profile (default: /root/starter-trusttunnel.toml)
   --no-trusttunnel                 Skip starter TrustTunnel inbound provisioning
-  --ensure-trusttunnel             On --upgrade, idempotently create TrustTunnel inbound only if missing
+  --ensure-trusttunnel             On --upgrade, idempotently create TrustTunnel inbound(s) only if missing
   --no-starter-inbounds            Skip both starter h2Flow and OpenVPN inbounds on clean install (6 base inbounds only)
   --branch <ref>                   Git branch or tag to fetch (default: main)
 
@@ -268,6 +275,24 @@ parse_args() {
       --ensure-trusttunnel)
         ENSURE_TRUSTTUNNEL=1
         shift
+        ;;
+      --trusttunnel-profile)
+        (( $# >= 2 )) || die "--trusttunnel-profile requires suite or single"
+        case "$2" in
+          suite|single) TRUSTTUNNEL_PROFILE="$2" ;;
+          *) die "Invalid --trusttunnel-profile value '$2' (expected suite or single)" ;;
+        esac
+        shift 2
+        ;;
+      --trusttunnel-decoy-sni)
+        (( $# >= 2 )) || die "--trusttunnel-decoy-sni requires a hostname"
+        TRUSTTUNNEL_DECOY_SNI="$2"
+        shift 2
+        ;;
+      --trusttunnel-mux443-sni)
+        (( $# >= 2 )) || die "--trusttunnel-mux443-sni requires a hostname"
+        TRUSTTUNNEL_MUX443_SNI="$2"
+        shift 2
         ;;
       --trusttunnel-port)
         (( $# >= 2 )) || die "--trusttunnel-port requires a port"
@@ -933,18 +958,36 @@ provision_trusttunnel_inbound() {
     die "Unable to determine --server-host for TrustTunnel inbound; pass --domain <fqdn>."
   fi
 
-  local cmd=(
-    "${WRAPPER_BIN}" inbound create-trusttunnel
-    --port "${TRUSTTUNNEL_PORT}"
-    --server-host "${server_host}"
-    --out-toml "${TRUSTTUNNEL_OUT_FILE}"
-    --json
-  )
-  if (( TRUSTTUNNEL_PORT_EXPLICIT == 1 )); then
-    cmd+=(--explicit-port)
+  local cmd=()
+  if [[ "${TRUSTTUNNEL_PROFILE}" == "suite" ]]; then
+    cmd=(
+      "${WRAPPER_BIN}" inbound create-trusttunnel-suite
+      --port "${TRUSTTUNNEL_PORT}"
+      --server-host "${server_host}"
+      --out-toml "${TRUSTTUNNEL_OUT_FILE}"
+      --json
+    )
+    if [[ -n "${TRUSTTUNNEL_DECOY_SNI}" ]]; then
+      cmd+=(--decoy-sni "${TRUSTTUNNEL_DECOY_SNI}")
+    fi
+    if [[ -n "${TRUSTTUNNEL_MUX443_SNI}" ]]; then
+      cmd+=(--mux443-sni "${TRUSTTUNNEL_MUX443_SNI}")
+    fi
+    log_info "Provisioning TrustTunnel 4-profile TSPU suite (base port ${TRUSTTUNNEL_PORT}, mux443 127.0.0.1:19445)..."
+  else
+    cmd=(
+      "${WRAPPER_BIN}" inbound create-trusttunnel
+      --port "${TRUSTTUNNEL_PORT}"
+      --server-host "${server_host}"
+      --out-toml "${TRUSTTUNNEL_OUT_FILE}"
+      --json
+    )
+    if (( TRUSTTUNNEL_PORT_EXPLICIT == 1 )); then
+      cmd+=(--explicit-port)
+    fi
+    log_info "Provisioning TrustTunnel inbound (preferred TCP+UDP ${TRUSTTUNNEL_PORT})..."
   fi
 
-  log_info "Provisioning TrustTunnel inbound (preferred TCP+UDP ${TRUSTTUNNEL_PORT})..."
   "${cmd[@]}" >/dev/null
   chmod 0600 "${TRUSTTUNNEL_OUT_FILE}" 2>/dev/null || true
 }
@@ -1289,7 +1332,11 @@ print_dry_run_plan() {
       actions+=("preserve any existing OpenVPN (Error-Free) inbound and PKI untouched")
     fi
     if (( WITH_TRUSTTUNNEL == 1 )); then
-      actions+=("run 3xui-work-sun inbound create-trusttunnel --port ${TRUSTTUNNEL_PORT} --out-toml ${TRUSTTUNNEL_OUT_FILE}")
+      if [[ "${TRUSTTUNNEL_PROFILE}" == "suite" ]]; then
+        actions+=("run 3xui-work-sun inbound create-trusttunnel-suite --port ${TRUSTTUNNEL_PORT} --out-toml ${TRUSTTUNNEL_OUT_FILE}")
+      else
+        actions+=("run 3xui-work-sun inbound create-trusttunnel --port ${TRUSTTUNNEL_PORT} --out-toml ${TRUSTTUNNEL_OUT_FILE}")
+      fi
     elif [[ "${MODE}" == "upgrade" ]]; then
       actions+=("preserve any existing TrustTunnel inbound and certs untouched")
     fi

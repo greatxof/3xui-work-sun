@@ -18,15 +18,21 @@ import (
 )
 
 type TrustTunnelPublicOptions struct {
-	Hostname           string   `json:"hostname,omitempty"`
-	CustomSNI          string   `json:"customSni,omitempty"`
-	UpstreamProtocol   string   `json:"upstreamProtocol"`
-	TLSProfile         string   `json:"tlsProfile"`
-	AntiDPI            bool     `json:"antiDpi"`
-	ClientRandomPrefix string   `json:"clientRandomPrefix,omitempty"`
-	DNS                []string `json:"dns"`
-	HasIPv6            bool     `json:"hasIpv6"`
-	TLSMode            string   `json:"tlsMode"`
+	Hostname                 string   `json:"hostname,omitempty"`
+	CustomSNI                string   `json:"customSni,omitempty"`
+	UpstreamProtocol         string   `json:"upstreamProtocol"`
+	ListenProtocolsMode      string   `json:"listenProtocolsMode"`
+	TLSProfile               string   `json:"tlsProfile"`
+	AntiDPI                  bool     `json:"antiDpi"`
+	TLSAuthType              string   `json:"tlsAuthType"`
+	ClientRandomPrefix       string   `json:"clientRandomPrefix,omitempty"`
+	QUICUDPPayloadSize       int      `json:"quicUdpPayloadSize"`
+	QUICEnableEarlyData      bool     `json:"quicEnableEarlyData"`
+	QUICAllowActiveMigration bool     `json:"quicAllowActiveMigration"`
+	ExternalPort             int      `json:"externalPort,omitempty"`
+	DNS                      []string `json:"dns"`
+	HasIPv6                  bool     `json:"hasIpv6"`
+	TLSMode                  string   `json:"tlsMode"`
 }
 
 func inboundTrustTunnelOptions(protocol, settings string) *TrustTunnelPublicOptions {
@@ -38,15 +44,21 @@ func inboundTrustTunnelOptions(protocol, settings string) *TrustTunnelPublicOpti
 		return nil
 	}
 	return &TrustTunnelPublicOptions{
-		Hostname:           parsed.Hostname,
-		CustomSNI:          parsed.CustomSNI,
-		UpstreamProtocol:   parsed.UpstreamProtocol,
-		TLSProfile:         parsed.TLSProfile,
-		AntiDPI:            parsed.AntiDPI,
-		ClientRandomPrefix: parsed.ClientRandomPrefix,
-		DNS:                parsed.DNS,
-		HasIPv6:            parsed.IPv6Enabled(),
-		TLSMode:            parsed.TLSMode,
+		Hostname:                 parsed.Hostname,
+		CustomSNI:                parsed.CustomSNI,
+		UpstreamProtocol:         parsed.UpstreamProtocol,
+		ListenProtocolsMode:      parsed.EffectiveListenProtocolsMode(),
+		TLSProfile:               parsed.TLSProfile,
+		AntiDPI:                  parsed.AntiDPI,
+		TLSAuthType:              parsed.EffectiveTLSAuthType(),
+		ClientRandomPrefix:       parsed.ClientRandomPrefix,
+		QUICUDPPayloadSize:       parsed.EffectiveQUICUDPPayloadSize(),
+		QUICEnableEarlyData:      parsed.EffectiveQUICEnableEarlyData(),
+		QUICAllowActiveMigration: parsed.EffectiveQUICAllowActiveMigration(),
+		ExternalPort:             parsed.ExternalPort,
+		DNS:                      parsed.DNS,
+		HasIPv6:                  parsed.IPv6Enabled(),
+		TLSMode:                  parsed.TLSMode,
 	}
 }
 
@@ -117,6 +129,10 @@ func (s *InboundService) normalizeTrustTunnelSettings(inbound, oldInbound *model
 		return fmt.Errorf("trusttunnel: invalid settings JSON: %w", err)
 	}
 
+	if err := trusttunnel.ValidateInboundSettings(parsed); err != nil {
+		return err
+	}
+
 	var oldParsed trusttunnel.InboundSettings
 	hasOld := false
 	if oldInbound != nil && oldInbound.Protocol == model.TrustTunnel && strings.TrimSpace(oldInbound.Settings) != "" {
@@ -157,17 +173,16 @@ func (s *InboundService) normalizeTrustTunnelSettings(inbound, oldInbound *model
 			hostname = fmt.Sprintf("tt-%d.local", inbound.Port)
 		}
 	}
-	if _, _, isSelfSigned, rErr := trusttunnel.ResolveServerTLS(&parsed, hostname, trusttunnel.DefaultACMEDir); rErr != nil {
+	extraSANs := collectTrustTunnelExtraSANs(parsed, inbound.ShareAddr)
+	if _, _, _, rErr := trusttunnel.ResolveServerTLS(&parsed, hostname, trusttunnel.DefaultACMEDir, extraSANs...); rErr != nil {
 		// In non-ACME / offline / unit-test environments, fall back to self-signed if mode is auto/self-signed.
 		if parsed.TLSMode == trusttunnel.TLSModeAuto || parsed.TLSMode == trusttunnel.TLSModeSelfSigned {
-			if _, sErr := trusttunnel.EnsureSelfSignedCert(&parsed, hostname); sErr != nil {
+			if _, sErr := trusttunnel.EnsureSelfSignedCert(&parsed, hostname, extraSANs...); sErr != nil {
 				return sErr
 			}
 		} else {
 			return rErr
 		}
-	} else if isSelfSigned {
-		// ServerCert/ServerKey populated in parsed.
 	}
 
 	encoded, err := json.MarshalIndent(parsed, "", "  ")
@@ -176,6 +191,22 @@ func (s *InboundService) normalizeTrustTunnelSettings(inbound, oldInbound *model
 	}
 	inbound.Settings = string(encoded)
 	return nil
+}
+
+func collectTrustTunnelExtraSANs(s trusttunnel.InboundSettings, shareAddr string) []string {
+	out := make([]string, 0, 2+len(s.Clients))
+	if strings.TrimSpace(s.CustomSNI) != "" {
+		out = append(out, strings.TrimSpace(s.CustomSNI))
+	}
+	if strings.TrimSpace(shareAddr) != "" {
+		out = append(out, strings.TrimSpace(shareAddr))
+	}
+	for _, c := range s.Clients {
+		if strings.TrimSpace(c.CustomSNI) != "" {
+			out = append(out, strings.TrimSpace(c.CustomSNI))
+		}
+	}
+	return out
 }
 
 func preserveTrustTunnelServerCert(dst *trusttunnel.InboundSettings, src trusttunnel.InboundSettings) {
@@ -327,14 +358,12 @@ func (s *InboundService) ExportTrustTunnelClient(inboundID int, email, requestHo
 			return nil, http.StatusForbidden, fmt.Errorf("client is disabled or expired")
 		}
 		host := resolveOpenVPNRemoteHost(inbound, requestHost)
-		certPEM := ""
 		hostname := inst.Settings.Hostname
 		if hostname == "" {
 			hostname = host
 		}
-		if _, _, isSelfSigned, _ := trusttunnel.ResolveServerTLS(&inst.Settings, hostname, trusttunnel.DefaultACMEDir); isSelfSigned {
-			certPEM = inst.Settings.ServerCert
-		}
+		extraSANs := collectTrustTunnelExtraSANs(inst.Settings, inbound.ShareAddr)
+		certPEM := trusttunnel.ResolveClientEmbedCertPEM(&inst.Settings, hostname, trusttunnel.DefaultACMEDir, extraSANs...)
 		deepLink, err := trusttunnel.BuildClientDeepLink(inst, client, host, certPEM)
 		if err != nil {
 			return nil, http.StatusBadRequest, err

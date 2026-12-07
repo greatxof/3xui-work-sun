@@ -2,6 +2,17 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [Unreleased — feat/trusttunnel-advanced-tspu] — 2026-12-07
+
+### Added
+- **TrustTunnel (`v1.3.1`) Advanced-параметры в Go Backend + React Frontend:**
+  - Полная модель `tlsAuthType` (`none`, `client_random`, `client_random_auth_key`), строгий валидатор `ValidateClientRandomSequences` (`abcdef, 0a0b0c/0f0f0f`, чётная длина `2..64` hex, совпадение длины маски), взаимное исключение `client_random_auth_key` и `client_random_prefix` в `RenderClientTOML` и `BuildClientDeepLink` (`TagClientRandomAuthKey = 0x0F`), наследование и детерминированный `action = "deny"` в `RenderRulesTOML`.
+  - Селективный серверный слушатель `listenProtocolsMode` (`both` / `http2_only` / `quic_only`) с селективным открытием `tcp`/`udp` в `nftables`/`ufw`/`iptables` (и пропуском внешних правил для loopback `127.0.0.1`), QUIC-тюнинг (`quicUdpPayloadSize`, `quicEnableEarlyData`, `quicAllowActiveMigration`), мультивходовый `hosts.toml` для `customSni`, автоматический SAN-пининг и перевыпуск self-signed ECDSA P-256, inline-импорт `tlsMode = "custom-pem"` (`tls.X509KeyPair`, `0600`) и `externalPort`.
+  - Обновлённый UI (`trusttunnel.tsx` с генератором ключей/масок и построчным DNS, клиентские оверрайды в `ClientFormModal.tsx`, телеметрия в `InboundInfoModal.tsx` и `ClientInfoModal.tsx`, пересобранный `public/openapi.json`).
+- **Матрица из 4 специализированных ТСПУ-профилей TrustTunnel + Nginx `:443` `ssl_preread`:**
+  - Идемпотентный провижининг (`--trusttunnel-profile suite|single` в `quick-install.sh`, по умолчанию `suite`; CLI `3xui-work-sun inbound create-trusttunnel-suite`) с общим `subId`: `TT-H2-STEALTH` (`:28443`), `TT-QUIC-MOBILE` (`:28445`, PMTU `1250`, active migration), `TT-DECOY-SNI` (`:28446`, self-signed + `customSni` + битовая маска) и `TT-MUX443-H2` (`127.0.0.1:19445`, `externalPort: 443`, сырой L4-маршрут `Nginx stream ssl_preread`).
+  - Для `TRUSTTUNNEL-IPV6` (`:28444`, `SubSortIndex: 17`) включены `antiDpi = true` и автогенерация `client_random_auth_key`.
+
 ## [v1.6.0] — 2026-12-07
 
 ### Added
