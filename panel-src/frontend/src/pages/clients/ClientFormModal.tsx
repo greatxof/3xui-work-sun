@@ -73,6 +73,7 @@ const MULTI_CLIENT_PROTOCOLS = new Set([
   'tuic',
   'masque',
   'openvpn',
+  'trusttunnel',
 ]);
 
 const CLIENT_FORM_MODAL_Z_INDEX = 1000;

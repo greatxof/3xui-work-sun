@@ -316,6 +316,22 @@ export const sections: readonly Section[] = [
       },
       {
         method: 'GET',
+        path: '/panel/api/inbounds/:id/trusttunnel/:email',
+        summary:
+          'Fetch a client TrustTunnel deep link (tt://?) and TOML config (JSON by default, or raw .toml when ?format=toml).',
+        params: [
+          { name: 'id', in: 'path', type: 'number', desc: 'Inbound ID.' },
+          { name: 'email', in: 'path', type: 'string', desc: 'Client email or username.' },
+          {
+            name: 'format',
+            in: 'query',
+            type: 'string',
+            desc: 'Optional "toml" for raw file download.',
+          },
+        ],
+      },
+      {
+        method: 'GET',
         path: '/panel/api/inbounds/:id/mikrotik/:email',
         summary: 'Generate a MikroTik RouterOS 7 configuration script for a client on an inbound.',
         params: [
@@ -581,7 +597,8 @@ export const sections: readonly Section[] = [
       {
         method: 'GET',
         path: '/panel/api/server/getXrayUpdateInfo',
-        summary: 'Check whether a newer Xray-core release is available compared to the installed binary.',
+        summary:
+          'Check whether a newer Xray-core release is available compared to the installed binary.',
       },
       {
         method: 'GET',
@@ -2653,7 +2670,8 @@ export const sections: readonly Section[] = [
       {
         method: 'POST',
         path: '/panel/api/xray/warp-presets/remove',
-        summary: 'Remove one or more curated WARP MASQUE routing presets from the Xray routing rules.',
+        summary:
+          'Remove one or more curated WARP MASQUE routing presets from the Xray routing rules.',
       },
       {
         method: 'GET',

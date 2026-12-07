@@ -14,6 +14,8 @@ import { formatTunnelConfigMeta } from '@/lib/inbounds/label';
 import {
   MikroTikExportButtons,
   OpenVPNExportButtons,
+  TrustTunnelExportButtons,
+  fetchTrustTunnelExport,
 } from '@/components/clients/ClientExportButtons';
 import {
   buildWireguardClientConfig,
@@ -27,6 +29,7 @@ import {
 } from './amneziawgConfig';
 import { buildTuicClientConfig, findTuicInbound, isTuicClient } from './tuicConfig';
 import { buildOpenVPNDownloadUrl, findOpenVPNInbounds } from './openvpnConfig';
+import { findTrustTunnelInbounds } from './trusttunnelConfig';
 import { tunnelConfigEndpoints, tunnelEndpointLabel } from './tunnelEndpoints';
 import type { HostRecord } from '@/schemas/api/host';
 
@@ -232,6 +235,44 @@ function OpenvpnQrSection({
   );
 }
 
+function TrustTunnelQrSection({
+  inbound,
+  client,
+}: {
+  inbound: InboundOption;
+  client: ClientRecord;
+}) {
+  const [deepLink, setDeepLink] = useState<string>('');
+
+  useEffect(() => {
+    let active = true;
+    fetchTrustTunnelExport(inbound.id, client.email)
+      .then((res) => {
+        if (active && res?.deepLink) {
+          setDeepLink(res.deepLink);
+        }
+      })
+      .catch(() => {
+        if (active) setDeepLink('');
+      });
+    return () => {
+      active = false;
+    };
+  }, [inbound.id, client.email]);
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <TrustTunnelExportButtons inboundId={inbound.id} email={client.email} deepLink={deepLink} />
+      {deepLink ? (
+        <QrPanel
+          value={deepLink}
+          remark={`${inbound.remark || inbound.tag || 'TrustTunnel'} - ${client.email}`}
+        />
+      ) : null}
+    </div>
+  );
+}
+
 const DEFAULT_SUB: SubSettings = {
   enable: false,
   happLinkEnable: false,
@@ -417,6 +458,11 @@ function ClientQrModalContent({
     }));
   }, [client, ovpnInbounds, subSettings.subURI]);
 
+  const ttInbounds = useMemo(
+    () => findTrustTunnelInbounds(client, inboundsById),
+    [client, inboundsById],
+  );
+
   const hasAnything =
     !!subLink ||
     !!subJsonLink ||
@@ -424,6 +470,7 @@ function ClientQrModalContent({
     awgConfigs.length > 0 ||
     tuicConfigs.length > 0 ||
     ovpnConfigs.length > 0 ||
+    ttInbounds.length > 0 ||
     links.length > 0;
 
   // The reset runs during render so the effect only carries the request.
@@ -589,6 +636,21 @@ function ClientQrModalContent({
         ) : null,
       });
     });
+    ttInbounds.forEach((inbound) => {
+      const labelText = inbound.remark || inbound.tag || '';
+      out.push({
+        key: `tt-config-${inbound.id}`,
+        label: (
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Tag color="cyan" style={{ margin: 0 }}>
+              TrustTunnel (tt://)
+            </Tag>
+            {labelText && <span style={{ opacity: 0.85, fontSize: 12 }}>{labelText}</span>}
+          </span>
+        ),
+        children: client ? <TrustTunnelQrSection inbound={inbound} client={client} /> : null,
+      });
+    });
     return out;
   }, [
     subLink,
@@ -607,6 +669,7 @@ function ClientQrModalContent({
     openHappSettings,
     tuicConfigs,
     ovpnConfigs,
+    ttInbounds,
     t,
   ]);
 

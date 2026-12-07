@@ -13,12 +13,16 @@ DATA_DIR="/var/lib/3xui-pro-fork"
 WRAPPER_BIN="/usr/local/bin/3xui-work-sun"
 OVPN_BIN="/usr/local/sbin/openvpn-errorfree"
 OVPN_DIR="/etc/x-ui/openvpn"
+TT_BIN="/usr/local/sbin/trusttunnel-endpoint"
+TT_DIR="/etc/x-ui/trusttunnel"
 SYSTEMD_DIR="/etc/systemd/system"
 DEFAULT_H2FLOW_PORT="10443"
 DEFAULT_OPENVPN_PORT="41194"
+DEFAULT_TRUSTTUNNEL_PORT="28443"
 DEFAULT_WEB_SITE="xonix"
 DEFAULT_BUNDLE_OUT="/root/h2flow-client-bundle.json"
 DEFAULT_OVPN_OUT="/root/starter-openvpn.ovpn"
+DEFAULT_TT_OUT="/root/starter-trusttunnel.toml"
 
 MODE="install"
 CORE_PROFILE="jolymmiles-h2flow"
@@ -28,11 +32,16 @@ H2FLOW_EXPLICIT=0
 WITH_OPENVPN=1
 OPENVPN_EXPLICIT=0
 ENSURE_OPENVPN=0
+WITH_TRUSTTUNNEL=1
+TRUSTTUNNEL_EXPLICIT=0
+ENSURE_TRUSTTUNNEL=0
 NO_STARTER_INBOUNDS=0
 REALITY_MODE="auto"
 H2FLOW_PORT="${DEFAULT_H2FLOW_PORT}"
 OPENVPN_PORT="${DEFAULT_OPENVPN_PORT}"
 OPENVPN_PORT_EXPLICIT=0
+TRUSTTUNNEL_PORT="${DEFAULT_TRUSTTUNNEL_PORT}"
+TRUSTTUNNEL_PORT_EXPLICIT=0
 BRANCH="main"
 TARGET_VERSION="${XUI_VERSION:-latest}"
 RESOLVED_RELEASE_TAG=""
@@ -52,6 +61,7 @@ EXTERNAL_TARGET=""
 EXTERNAL_SNI=""
 OUT_FILE="${DEFAULT_BUNDLE_OUT}"
 OPENVPN_OUT_FILE="${DEFAULT_OVPN_OUT}"
+TRUSTTUNNEL_OUT_FILE="${DEFAULT_TT_OUT}"
 PUBLIC_BIND_IPV6=""
 IPV6_MODE="auto"
 FINALMASK_PRESET="none"
@@ -88,6 +98,10 @@ Core modes:
   --openvpn-out-file <path>        Output path for starter client .ovpn profile (default: /root/starter-openvpn.ovpn)
   --no-openvpn                     Skip starter OpenVPN (Error-Free) inbound provisioning
   --ensure-openvpn                 On --upgrade, idempotently create OpenVPN (Error-Free) inbound only if missing
+  --trusttunnel-port <port>        TCP+UDP port for starter TrustTunnel inbound (default: 28443)
+  --trusttunnel-out-file <path>    Output path for starter client .toml profile (default: /root/starter-trusttunnel.toml)
+  --no-trusttunnel                 Skip starter TrustTunnel inbound provisioning
+  --ensure-trusttunnel             On --upgrade, idempotently create TrustTunnel inbound only if missing
   --no-starter-inbounds            Skip both starter h2Flow and OpenVPN inbounds on clean install (6 base inbounds only)
   --branch <ref>                   Git branch or tag to fetch (default: main)
 
@@ -246,12 +260,35 @@ parse_args() {
         OPENVPN_OUT_FILE="$2"
         shift 2
         ;;
+      --no-trusttunnel)
+        WITH_TRUSTTUNNEL=0
+        TRUSTTUNNEL_EXPLICIT=1
+        shift
+        ;;
+      --ensure-trusttunnel)
+        ENSURE_TRUSTTUNNEL=1
+        shift
+        ;;
+      --trusttunnel-port)
+        (( $# >= 2 )) || die "--trusttunnel-port requires a port"
+        validate_udp_port "$2"
+        TRUSTTUNNEL_PORT="$2"
+        TRUSTTUNNEL_PORT_EXPLICIT=1
+        shift 2
+        ;;
+      --trusttunnel-out-file)
+        (( $# >= 2 )) || die "--trusttunnel-out-file requires a path"
+        TRUSTTUNNEL_OUT_FILE="$2"
+        shift 2
+        ;;
       --no-starter-inbounds)
         NO_STARTER_INBOUNDS=1
         WITH_H2FLOW=0
         WITH_OPENVPN=0
+        WITH_TRUSTTUNNEL=0
         H2FLOW_EXPLICIT=1
         OPENVPN_EXPLICIT=1
+        TRUSTTUNNEL_EXPLICIT=1
         shift
         ;;
       --reality-mode)
@@ -400,9 +437,15 @@ parse_args() {
     else
       WITH_OPENVPN=0
     fi
+    if (( ENSURE_TRUSTTUNNEL == 1 && TRUSTTUNNEL_EXPLICIT == 0 && NO_STARTER_INBOUNDS == 0 )); then
+      WITH_TRUSTTUNNEL=1
+    else
+      WITH_TRUSTTUNNEL=0
+    fi
   elif (( NO_STARTER_INBOUNDS == 1 )); then
     WITH_H2FLOW=0
     WITH_OPENVPN=0
+    WITH_TRUSTTUNNEL=0
   fi
 }
 
@@ -506,6 +549,10 @@ sync_runtime_modules() {
   if [[ -f "${src_repo}/configs/systemd/x-ui-openvpn@.service" ]]; then
     cp -f "${src_repo}/configs/systemd/x-ui-openvpn@.service" "${OPT_WORK_SUN}/configs/systemd/x-ui-openvpn@.service"
     chmod 0644 "${OPT_WORK_SUN}/configs/systemd/x-ui-openvpn@.service"
+  fi
+  if [[ -f "${src_repo}/configs/systemd/x-ui-trusttunnel@.service" ]]; then
+    cp -f "${src_repo}/configs/systemd/x-ui-trusttunnel@.service" "${OPT_WORK_SUN}/configs/systemd/x-ui-trusttunnel@.service"
+    chmod 0644 "${OPT_WORK_SUN}/configs/systemd/x-ui-trusttunnel@.service"
   fi
   local mf
   for mf in release-manifest.json release-manifest.json.sig; do
@@ -652,6 +699,66 @@ PY
   install -d -m 0755 "${OVPN_DIR}"
   if [[ -f "${src_repo}/configs/systemd/x-ui-openvpn@.service" ]]; then
     install -m 0644 "${src_repo}/configs/systemd/x-ui-openvpn@.service" "${SYSTEMD_DIR}/x-ui-openvpn@.service"
+  fi
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl daemon-reload
+  fi
+}
+
+install_trusttunnel_endpoint() {
+  local src_repo="$1"
+  local meta_dir="${WORKDIR}/release-meta"
+  local mf="${meta_dir}/release-manifest.json"
+  local sig="${meta_dir}/release-manifest.json.sig"
+  local arch="amd64"
+  if [[ "$(uname -m)" == "aarch64" ]]; then
+    arch="arm64"
+  fi
+  verify_manifest_files "${src_repo}" "${mf}" "${sig}"
+  local meta
+  meta="$(python3 - "${mf}" "${arch}" "${RESOLVED_RELEASE_TAG}" <<'PY'
+import json, pathlib, sys
+m = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))
+arch = sys.argv[2]
+tag = sys.argv[3] or (m.get('git') or {}).get('releaseTag') or 'v1.6.0'
+asset_name = f'trusttunnel-endpoint-linux-{arch}'
+comp = m.get('components', {}).get('trusttunnel-endpoint')
+if not isinstance(comp, dict):
+    print('')
+    sys.exit(0)
+sha = comp.get('assets', {}).get(asset_name) or (comp.get('sha256') if arch == 'amd64' else '')
+print(f'{tag}|{asset_name}|{sha}')
+PY
+)"
+  if [[ -n "${meta}" ]]; then
+    local release_tag asset_name expected_sha
+    IFS='|' read -r release_tag asset_name expected_sha <<< "${meta}"
+    [[ -n "${expected_sha}" ]] || die "No SHA-256 digest in signed manifest for ${asset_name}"
+    local need_dl=1
+    if [[ -x "${TT_BIN}" ]] && [[ "$(sha256sum "${TT_BIN}" | awk '{print $1}')" == "${expected_sha}" ]]; then
+      log_info "${TT_BIN} already matches signed ${release_tag} SHA-256."
+      need_dl=0
+    fi
+    if (( need_dl == 1 )); then
+      local dl_url="https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/${release_tag}/${asset_name}"
+      local tmp_bin="${WORKDIR}/${asset_name}"
+      log_info "Downloading ${asset_name} (${release_tag})..."
+      curl --proto '=https' --tlsv1.2 -fsSL "${dl_url}" -o "${tmp_bin}" || die "Failed to download ${dl_url}"
+      local actual_sha
+      actual_sha="$(sha256sum "${tmp_bin}" | awk '{print $1}')"
+      [[ "${actual_sha}" == "${expected_sha}" ]] || die "SHA-256 mismatch for ${asset_name}: expected ${expected_sha}, got ${actual_sha}"
+      install -d -m 0755 /usr/local/sbin
+      install -m 0755 "${tmp_bin}" "${TT_BIN}.tmp.$$"
+      mv -f "${TT_BIN}.tmp.$$" "${TT_BIN}"
+      log_info "Installed verified trusttunnel-endpoint to ${TT_BIN}."
+    fi
+  else
+    log_info "Manifest for ${RESOLVED_RELEASE_TAG} has no trusttunnel-endpoint entry; skipping binary download."
+  fi
+
+  install -d -m 0700 "${TT_DIR}"
+  if [[ -f "${src_repo}/configs/systemd/x-ui-trusttunnel@.service" ]]; then
+    install -m 0644 "${src_repo}/configs/systemd/x-ui-trusttunnel@.service" "${SYSTEMD_DIR}/x-ui-trusttunnel@.service"
   fi
   if command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload
@@ -817,6 +924,29 @@ provision_openvpn_inbound() {
   log_info "Provisioning OpenVPN (Error-Free) inbound (preferred UDP ${OPENVPN_PORT})..."
   "${cmd[@]}" >/dev/null
   chmod 0600 "${OPENVPN_OUT_FILE}" 2>/dev/null || true
+}
+
+provision_trusttunnel_inbound() {
+  local server_host
+  server_host="$(detect_server_host)"
+  if [[ -z "${server_host}" ]]; then
+    die "Unable to determine --server-host for TrustTunnel inbound; pass --domain <fqdn>."
+  fi
+
+  local cmd=(
+    "${WRAPPER_BIN}" inbound create-trusttunnel
+    --port "${TRUSTTUNNEL_PORT}"
+    --server-host "${server_host}"
+    --out-toml "${TRUSTTUNNEL_OUT_FILE}"
+    --json
+  )
+  if (( TRUSTTUNNEL_PORT_EXPLICIT == 1 )); then
+    cmd+=(--explicit-port)
+  fi
+
+  log_info "Provisioning TrustTunnel inbound (preferred TCP+UDP ${TRUSTTUNNEL_PORT})..."
+  "${cmd[@]}" >/dev/null
+  chmod 0600 "${TRUSTTUNNEL_OUT_FILE}" 2>/dev/null || true
 }
 
 provision_ipv6_inbounds() {
@@ -993,6 +1123,7 @@ run_clean_install() {
   cp -f "${WORKDIR}/release-meta/release-manifest.json.sig" "${OPT_WORK_SUN}/release-manifest.json.sig"
   chmod 0644 "${OPT_WORK_SUN}/release-manifest.json" "${OPT_WORK_SUN}/release-manifest.json.sig"
   install_openvpn_errorfree "${repo_dir}"
+  install_trusttunnel_endpoint "${repo_dir}"
 
   if [[ "${CORE_PROFILE}" == "jolymmiles-h2flow" ]]; then
     log_info "Switching Xray core to jolymmiles-h2flow..."
@@ -1005,6 +1136,10 @@ run_clean_install() {
 
   if (( WITH_OPENVPN == 1 )); then
     provision_openvpn_inbound
+  fi
+
+  if (( WITH_TRUSTTUNNEL == 1 )); then
+    provision_trusttunnel_inbound
   fi
 
   if [[ "${IPV6_MODE}" == "enable" ]]; then
@@ -1032,6 +1167,7 @@ run_upgrade() {
   cp -f "${WORKDIR}/release-meta/release-manifest.json.sig" "${OPT_WORK_SUN}/release-manifest.json.sig"
   chmod 0644 "${OPT_WORK_SUN}/release-manifest.json" "${OPT_WORK_SUN}/release-manifest.json.sig"
   install_openvpn_errorfree "${repo_dir}"
+  install_trusttunnel_endpoint "${repo_dir}"
   upgrade_panel_binary_if_needed "${repo_dir}"
   PYTHONPATH="${OPT_WORK_SUN}/release" python3 - "${OPT_WORK_SUN}/release-manifest.json" <<'PY'
 import json, pathlib, sys
@@ -1074,6 +1210,10 @@ PY
 
   if (( WITH_OPENVPN == 1 )); then
     provision_openvpn_inbound
+  fi
+
+  if (( WITH_TRUSTTUNNEL == 1 )); then
+    provision_trusttunnel_inbound
   fi
 
   if [[ "${IPV6_MODE}" == "enable" ]]; then
@@ -1147,6 +1287,11 @@ print_dry_run_plan() {
       actions+=("run 3xui-work-sun inbound create-openvpn --port ${OPENVPN_PORT} --out-ovpn ${OPENVPN_OUT_FILE}")
     elif [[ "${MODE}" == "upgrade" ]]; then
       actions+=("preserve any existing OpenVPN (Error-Free) inbound and PKI untouched")
+    fi
+    if (( WITH_TRUSTTUNNEL == 1 )); then
+      actions+=("run 3xui-work-sun inbound create-trusttunnel --port ${TRUSTTUNNEL_PORT} --out-toml ${TRUSTTUNNEL_OUT_FILE}")
+    elif [[ "${MODE}" == "upgrade" ]]; then
+      actions+=("preserve any existing TrustTunnel inbound and certs untouched")
     fi
     if [[ "${IPV6_MODE}" == "enable" ]]; then
       actions+=("run 3xui-work-sun inbound create-ipv6 (idempotent: VLESS-REALITY-VISION-IPV6 :20443, VLESS-REALITY-XHTTP-H2-IPV6 :20444, OPENVPN-UDP-IPV6 :21194, OPENVPN-TCP-IPV6 :21195)")

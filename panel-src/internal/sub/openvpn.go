@@ -185,21 +185,25 @@ func splitOpenVPNToken(token string) (subId string, inboundID int) {
 }
 
 func isOpenVPNSubClientBlocked(db *gorm.DB, client openvpn.ClientSettings, nowMs int64) bool {
-	if client.ExpiryTime > 0 && client.ExpiryTime <= nowMs {
+	return isExternalSubClientBlocked(db, client.Email, client.TotalGB, client.ExpiryTime, nowMs)
+}
+
+func isExternalSubClientBlocked(db *gorm.DB, email string, totalGB, expiryTime, nowMs int64) bool {
+	if expiryTime > 0 && expiryTime <= nowMs {
 		return true
 	}
-	if client.Email == "" {
+	if email == "" {
 		return false
 	}
 	var tr xray.ClientTraffic
-	if err := db.Model(&xray.ClientTraffic{}).Where("email = ?", client.Email).Take(&tr).Error; err == nil {
+	if err := db.Model(&xray.ClientTraffic{}).Where("email = ?", email).Take(&tr).Error; err == nil {
 		if !tr.Enable {
 			return true
 		}
 		if tr.ExpiryTime > 0 && tr.ExpiryTime <= nowMs {
 			return true
 		}
-		total := client.TotalGB
+		total := totalGB
 		if tr.Total > 0 {
 			total = tr.Total
 		}

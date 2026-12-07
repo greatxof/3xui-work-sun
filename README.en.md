@@ -6,7 +6,7 @@
 ![Go Pure-Go SQLite](https://img.shields.io/badge/Go-CGO__ENABLED%3D0%20Pure--Go%20SQLite-00ADD8)
 ![Arch](https://img.shields.io/badge/arch-linux%2Famd64%20%7C%20linux%2Farm64-brightgreen)
 
-Standalone, production-hardened Debian 13 (`systemd`) stack combining a Pure-Go SQLite `3x-ui` panel (`CGO_ENABLED=0`, static `linux/amd64` & `linux/arm64` binaries without `glibc`), `Jolymmiles/Xray-core` / `upstream`, strict two-domain `Nginx` + ACME TLS, five offline HTML5 web decoys, VPS country-flag inbound remarks, and **all 8 starter inbounds out of the box** — including `VLESS XHTTP h2Flow` and `OpenVPN (Error-Free)`.
+Standalone, production-hardened Debian 13 (`systemd`) stack combining a Pure-Go SQLite `3x-ui` panel (`CGO_ENABLED=0`, static `linux/amd64` & `linux/arm64` binaries without `glibc`), `Jolymmiles/Xray-core` / `upstream`, strict two-domain `Nginx` + ACME TLS, five offline HTML5 web decoys, VPS country-flag inbound remarks, and **all 9 starter inbounds out of the box** — including `VLESS XHTTP h2Flow`, `OpenVPN (Error-Free)`, and `TrustTunnel`.
 
 Repository: `https://github.com/greatxof/3xui-work-sun` (public standalone repository, no `GH_TOKEN` or SSH keys required).
 
@@ -54,6 +54,7 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
 6. `HYSTERIA2` (UDP `24443`, QUIC/TLS ALPN `h3`, Xray)
 7. `XHTTP-REALITY-ENC-H2FLOW` (TCP `10443`, XHTTP + REALITY Self-Steal + `VLESS Encryption` + `h2Flow`/`h2mux`)
 8. `OpenVPN (Error-Free)` (UDP `41194`, patched `openvpn-errorfree` managed via `x-ui-openvpn@<id>.service`, ECDSA P-256 PKI, `tls-crypt`, `.ovpn` endpoint `panel/api/inbounds/<id>/ovpn/<email>`)
+9. `TrustTunnel` (TCP+UDP `28443`, verified `trusttunnel-endpoint` `v1.3.1` managed via `x-ui-trusttunnel@<id>.service`, HTTP/1.1+2+3 QUIC, `tt://?` Deep Link QR and `.toml` export via `panel/api/inbounds/<id>/trusttunnel/<email>`)
 
 ### Dedicated IPv6 Inbounds (`--ipv6 enable`, `v1.5.2`)
 

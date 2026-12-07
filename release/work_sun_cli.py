@@ -12,6 +12,7 @@ try:
     import path_safety
     import preview_ipv6_inbounds as ipv6_mod
     import preview_openvpn as ovpn_mod
+    import preview_trusttunnel as tt_mod
     import roscomvpn_sync as rosvpn_mod
     import router_export as router_mod
     import security_hardening as sec_mod
@@ -26,6 +27,7 @@ except ImportError:  # pragma: no cover
     from release import path_safety
     from release import preview_ipv6_inbounds as ipv6_mod
     from release import preview_openvpn as ovpn_mod
+    from release import preview_trusttunnel as tt_mod
     from release import roscomvpn_sync as rosvpn_mod
     from release import router_export as router_mod
     from release import security_hardening as sec_mod
@@ -195,6 +197,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_ovpn.add_argument('--no-verify-systemd', action='store_true', help='Skip waiting for x-ui-openvpn@<id>.service active state')
     p_ovpn.add_argument('--json', action='store_true')
 
+    p_tt = ib_sub.add_parser(
+        'create-trusttunnel',
+        help='Idempotently provision starter TrustTunnel inbound and export .toml / tt://?',
+    )
+    p_tt.add_argument('--port', type=int, default=tt_mod.TRUSTTUNNEL_DEFAULT_PORT, help='Preferred TCP+UDP port (default: 28443)')
+    p_tt.add_argument('--explicit-port', action='store_true', help='Fail instead of auto-selecting if port is busy')
+    p_tt.add_argument('--server-host', help='Override public domain/IP for TrustTunnel hostname/address')
+    p_tt.add_argument('--upstream-protocol', default=tt_mod.TRUSTTUNNEL_DEFAULT_UPSTREAM, choices=('http2', 'http3'))
+    p_tt.add_argument('--tls-profile', default=tt_mod.TRUSTTUNNEL_DEFAULT_TLS_PROFILE, choices=sorted(tt_mod.TRUSTTUNNEL_VALID_TLS_PROFILES))
+    p_tt.add_argument('--anti-dpi', action='store_true', help='Enable Anti-DPI in client config')
+    p_tt.add_argument('--email', default=tt_mod.TRUSTTUNNEL_DEFAULT_CLIENT_EMAIL, help='Starter TrustTunnel client email')
+    p_tt.add_argument('--out-toml', type=Path, help='Optional output file path for client .toml profile (0600)')
+    p_tt.add_argument('--panel-state-file', type=Path, default=tt_mod.DEFAULT_PANEL_STATE_FILE)
+    p_tt.add_argument('--no-verify-systemd', action='store_true', help='Skip waiting for x-ui-trusttunnel@<id>.service active state')
+    p_tt.add_argument('--json', action='store_true')
+
     p_v6 = ib_sub.add_parser(
         'create-ipv6',
         help='Idempotently provision dedicated IPv6 VLESS-REALITY & OpenVPN (UDP/TCP) inbounds and firewall rules',
@@ -206,6 +224,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_v6.add_argument('--xhttp-port', type=int, default=ipv6_mod.DEFAULT_XHTTP_V6_PORT, help='TCP port for VLESS-REALITY-XHTTP-H2-IPV6 (default: 20444)')
     p_v6.add_argument('--ovpn-udp-port', type=int, default=ipv6_mod.DEFAULT_OVPN_UDP_V6_PORT, help='UDP port for OPENVPN-UDP-IPV6 (default: 21194)')
     p_v6.add_argument('--ovpn-tcp-port', type=int, default=ipv6_mod.DEFAULT_OVPN_TCP_V6_PORT, help='TCP port for OPENVPN-TCP-IPV6 (default: 21195)')
+    p_v6.add_argument('--trusttunnel-port', type=int, default=ipv6_mod.DEFAULT_TRUSTTUNNEL_V6_PORT, help='TCP+UDP port for TRUSTTUNNEL-IPV6 (default: 28444)')
     p_v6.add_argument('--panel-state-file', type=Path, default=ipv6_mod.DEFAULT_PANEL_STATE_FILE)
     p_v6.add_argument('--bin-path', type=Path, default=ipv6_mod.DEFAULT_XRAY_BIN)
     p_v6.add_argument('--no-firewall', action='store_true', help='Skip nftables/ufw/ip6tables firewall update')
@@ -609,6 +628,19 @@ def main(argv: list[str] | None = None) -> int:
                     out_ovpn_path=args.out_ovpn,
                     verify_systemd=not args.no_verify_systemd,
                 )
+            elif args.action == 'create-trusttunnel':
+                res = tt_mod.provision_trusttunnel_inbound(
+                    panel_state_file=args.panel_state_file,
+                    port=args.port,
+                    explicit_port=args.explicit_port,
+                    share_host=args.server_host,
+                    upstream_protocol=args.upstream_protocol,
+                    tls_profile=args.tls_profile,
+                    anti_dpi=args.anti_dpi,
+                    client_email=args.email,
+                    out_toml_path=args.out_toml,
+                    verify_systemd=not args.no_verify_systemd,
+                )
             elif args.action == 'create-ipv6':
                 res = ipv6_mod.provision_ipv6_inbounds_from_state(
                     panel_state_file=args.panel_state_file,
@@ -619,6 +651,7 @@ def main(argv: list[str] | None = None) -> int:
                     xhttp_port=args.xhttp_port,
                     ovpn_udp_port=args.ovpn_udp_port,
                     ovpn_tcp_port=args.ovpn_tcp_port,
+                    trusttunnel_port=args.trusttunnel_port,
                     xray_bin=args.bin_path,
                     apply_firewall=not args.no_firewall,
                     expose_legacy_ports=args.expose_legacy_ports,

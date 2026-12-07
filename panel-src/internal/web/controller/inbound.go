@@ -82,6 +82,7 @@ func (a *InboundController) initRouter(g *gin.RouterGroup) {
 	g.GET("/get/:id", a.getInbound)
 	g.GET("/:id/fallbacks", a.getFallbacks)
 	g.GET("/:id/ovpn/:email", a.exportOpenVPNProfile)
+	g.GET("/:id/trusttunnel/:email", a.exportTrustTunnelProfile)
 	g.GET("/:id/mikrotik/:email", a.exportMikroTikProfile)
 	g.GET("/amneziawgKernelReadiness", a.getAmneziaWGKernelReadiness)
 
@@ -169,6 +170,29 @@ func (a *InboundController) exportOpenVPNProfile(c *gin.Context) {
 	safeName := asciiSafeOpenVPNFilename(resolvedEmail)
 	c.Header("Content-Disposition", `attachment; filename="`+safeName+`.ovpn"`)
 	c.Data(status, "application/x-openvpn-profile", []byte(profile))
+}
+
+func (a *InboundController) exportTrustTunnelProfile(c *gin.Context) {
+	id, err := strconv.Atoi(c.Param("id"))
+	if err != nil {
+		c.AbortWithStatus(400)
+		return
+	}
+	rawEmail := c.Param("email")
+	wantToml := strings.EqualFold(c.Query("format"), "toml") || strings.HasSuffix(rawEmail, ".toml")
+	email := strings.TrimSuffix(rawEmail, ".toml")
+	exported, status, err := a.inboundService.ExportTrustTunnelClient(id, email, resolveHost(c))
+	if err != nil {
+		c.String(status, err.Error())
+		return
+	}
+	if wantToml {
+		safeName := asciiSafeOpenVPNFilename(exported.Email)
+		c.Header("Content-Disposition", `attachment; filename="`+safeName+`-trusttunnel.toml"`)
+		c.Data(status, "application/toml; charset=utf-8", []byte(exported.Toml))
+		return
+	}
+	jsonObj(c, exported, nil)
 }
 
 func (a *InboundController) exportMikroTikProfile(c *gin.Context) {

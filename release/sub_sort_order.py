@@ -17,8 +17,10 @@ DEFAULT_TAG_ORDER = {
     'VLESS-REALITY-XHTTP-H2-IPV6': 10,
     'OPENVPN-UDP-IPV6': 11,
     'OPENVPN-TCP-IPV6': 12,
+    'TRUSTTUNNEL-IPV6': 14,
 }
 OPENVPN_INDEX = 8
+TRUSTTUNNEL_INDEX = 13
 SUB_SORT_ROUTE = 'inbounds/{id}/subSortIndex'
 
 
@@ -29,6 +31,8 @@ def rank_for(inbound: dict) -> int | None:
         return DEFAULT_TAG_ORDER[tag]
     if str(inbound.get('protocol') or '').lower() == 'openvpn' or tag.startswith('ovpn-'):
         return OPENVPN_INDEX
+    if str(inbound.get('protocol') or '').lower() == 'trusttunnel' or tag.startswith('tt-'):
+        return TRUSTTUNNEL_INDEX
     return None
 
 

@@ -63,6 +63,7 @@ import {
   MixedFields,
   MtprotoFields,
   OpenvpnFields,
+  TrustTunnelFields,
   ShadowsocksFields,
   TuicFields,
   TunFields,
@@ -90,7 +91,12 @@ import type { NodeRecord } from '@/api/queries/useNodesQuery';
 
 const PROTOCOL_OPTIONS = Object.values(Protocols).map((p) => ({
   value: p,
-  label: p === Protocols.OPENVPN ? 'OpenVPN (Error-Free)' : p,
+  label:
+    p === Protocols.OPENVPN
+      ? 'OpenVPN (Error-Free)'
+      : p === Protocols.TRUSTTUNNEL
+        ? 'TrustTunnel'
+        : p,
 }));
 const SHARE_ADDR_STRATEGIES = ['node', 'listen', 'custom'] as const;
 const SHARE_ADDR_HOSTNAME_RE =
@@ -550,7 +556,12 @@ export default function InboundFormModal({
           masqueSettings: { path: MASQUE_DEFAULT_PATH },
           tlsSettings: createMasqueTlsSettingsWithDefaultCert(),
         });
-      } else if (next === Protocols.WIREGUARD || next === Protocols.TUNNEL || next === Protocols.OPENVPN) {
+      } else if (
+        next === Protocols.WIREGUARD ||
+        next === Protocols.TUNNEL ||
+        next === Protocols.OPENVPN ||
+        next === Protocols.TRUSTTUNNEL
+      ) {
         setV('streamSettings', { security: 'none' });
       } else {
         const current = getV('streamSettings') as { network?: string } | undefined;
@@ -815,6 +826,7 @@ export default function InboundFormModal({
       {protocol === Protocols.TUIC && <TuicFields />}
 
       {protocol === Protocols.OPENVPN && <OpenvpnFields />}
+      {protocol === Protocols.TRUSTTUNNEL && <TrustTunnelFields />}
 
       {protocol === Protocols.MASQUE && <MasqueSettingsFields />}
 

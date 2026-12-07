@@ -8,7 +8,7 @@
 ![Arch](https://img.shields.io/badge/arch-linux%2Famd64%20%7C%20linux%2Farm64-brightgreen)
 [![License](https://img.shields.io/github/license/greatxof/3xui-work-sun)](LICENSE)
 
-Автономный, защищённый (production-hardened) серверный стек на базе Debian 13 (`systemd`), объединяющий модифицированную панель `3x-ui` (Pure-Go SQLite `modernc.org/sqlite`, `CGO_ENABLED=0`, статические ELF64-бинарники без `glibc`), ядро `Jolymmiles/Xray-core` / `upstream`, строгий двухдоменный `Nginx` + ACME TLS, систему пяти автономных HTML5 веб-заглушек, автоопределение флага страны VPS в названиях инбаундов и **все 8 стартовых инбаундов «из коробки»** — включая `VLESS XHTTP h2Flow` и системный `OpenVPN (Error-Free)`.
+Автономный, защищённый (production-hardened) серверный стек на базе Debian 13 (`systemd`), объединяющий модифицированную панель `3x-ui` (Pure-Go SQLite `modernc.org/sqlite`, `CGO_ENABLED=0`, статические ELF64-бинарники без `glibc`), ядро `Jolymmiles/Xray-core` / `upstream`, строгий двухдоменный `Nginx` + ACME TLS, систему пяти автономных HTML5 веб-заглушек, автоопределение флага страны VPS в названиях инбаундов и **все 9 стартовых инбаундов «из коробки»** — включая `VLESS XHTTP h2Flow`, системный `OpenVPN (Error-Free)` и `TrustTunnel`.
 
 Репозиторий: `https://github.com/greatxof/3xui-work-sun` (публичный независимый репозиторий, `GH_TOKEN` и SSH-ключи не требуются).
 
@@ -41,6 +41,7 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
 2. **Подключить клиентов:**
    - **Подписка Xray / VLESS / Hysteria2 / AWG / WG:** скопируйте ссылку подписки `https://sub.example.com/<subPath>/<subId>` из карточки клиента в панели и импортируйте в клиент (`Happ`, `Incy`, `v2rayN`, `v2rayNG`, `Mihomo`, `sing-box`). При `--ipv6 enable` в подписке автоматически доступны `VLESS-REALITY-VISION-IPV6` (`[2001:db8::10]:20443`) и `VLESS-REALITY-XHTTP-H2-IPV6` (`[2001:db8::10]:20444`).
    - **OpenVPN `.ovpn`-профили (IPv4, IPv6 UDP и IPv6 TCP):** стартовый IPv4-профиль сохраняется в `/root/starter-openvpn.ovpn`; профили всех OpenVPN-инбаундов (`OpenVPN (Error-Free)` IPv4 `:41194`, `OPENVPN-UDP-IPV6` `:21194`, `OPENVPN-TCP-IPV6` `:21195`) скачиваются прямо из карточки клиента в панели или по URL `https://sub.example.com/<subPath>/ovpn/<subId>.ovpn`.
+   - **TrustTunnel (`tt://?` Deep Link и `.toml` профили, IPv4 `:28443` и IPv6 `:28444`):** стартовый IPv4-профиль сохраняется в `/root/starter-trusttunnel.toml`; `tt://?` QR-код и `.toml`-файлы доступны в карточке клиента панели и на странице подписки `https://sub.example.com/<subPath>/trusttunnel/<subId>.toml`.
 3. **Базовая проверка работы на VPS и основные команды CLI `3xui-work-sun`:**
    ```bash
    # Статус панели, Nginx и OpenVPN-инстансов:

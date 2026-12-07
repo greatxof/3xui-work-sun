@@ -10,7 +10,7 @@
 |---|---|---|
 | **Local Dev** | Linux / macOS / Windows (WSL2 / PowerShell) | Разработка кода `panel-src/`, `release/`, `web/`, запуск оффлайн unit-тестов, статического анализа и локальная сборка артефактов. Без мутации хостового `systemd`/`nftables`. |
 | **Lab / Staging VM** | Одноразовая VM **Debian 13 (`trixie`)** `amd64` / `arm64` (QEMU/KVM или облачный стенд) | Предрелизная проверка `quick-install.sh`, `--upgrade`, `--ipv6 enable`, `SafeUpdater` (`H04`), матрицы MTU и аварийного восстановления до выкатки на боевые узлы. |
-| **Production VPS (`server`)** | **Debian 13 (`trixie`, `systemd`)**, `amd64` или `arm64`, `>= 512 MiB` свободно на диске, `>= 128 MiB` RAM | Боевой VPN-сервер с публичным IPv4 (и опционально глобальным IPv6 `/64`), двумя DNS-записями (`MAIN_DOMAIN` и `SUB_DOMAIN`), ACME TLS, панелью `x-ui` и 8 (или 12 при Dual-Stack) инбаундами. |
+| **Production VPS (`server`)** | **Debian 13 (`trixie`, `systemd`)**, `amd64` или `arm64`, `>= 512 MiB` свободно на диске, `>= 128 MiB` RAM | Боевой VPN-сервер с публичным IPv4 (и опционально глобальным IPv6 `/64`), двумя DNS-записями (`MAIN_DOMAIN` и `SUB_DOMAIN`), ACME TLS, панелью `x-ui` и 9 (или 14 при Dual-Stack) инбаундами. |
 | **RU-Relay Node (`ru-relay`)** | **Debian 13 (`trixie`, `systemd`)** | Минимальный транзитный ретранслятор TCP/UDP `:443` (`Nginx stream`) перед зарубежным `Production VPS` без локальной панели, БД и сертификатов. |
 
 ---
@@ -174,6 +174,7 @@ sudo 3xui-work-sun web rollback --reload-nginx
    - валидация открытого ключа `configs/release/release-signing-pub.pem` через `openssl pkey`, `secret_scan.py` и строгая проверка отсоединённой подписи релиза `verify_release_consistency.py --local --require-signature`.
 4. **[build-release.yml](.github/workflows/build-release.yml)** *(при пуше тега `v*` или ручном `workflow_dispatch`)*:
    - параллельная сборка патченного `openvpn-errorfree-linux-{amd64,arm64}` в контейнере `debian:trixie-slim` (с патчем AntiZapret `Error-Free` UDP и проверкой линковки `libsystemd` без `libnl`);
+   - загрузка и криптографическая верификация официального `trusttunnel-endpoint-linux-{amd64,arm64}` (`v1.3.1`, проверка закреплённого `SHA-256`, GPG-подписи AdGuard и заголовков `ELF64`);
    - сборка фронтенда и статических Pure-Go бинарников `x-ui-linux-{amd64,arm64}` (`CGO_ENABLED=0`, проверка `statically linked`, отсутствия upstream-строк и точного вывода `x-ui -v == <tag>`);
    - генерация заметок релиза (`scripts/generate_release_notes.py`) и публикация всех бинарников, `.sha256` и манифеста в **GitHub Releases**.
 

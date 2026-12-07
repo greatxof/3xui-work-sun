@@ -21,6 +21,10 @@ import {
   DEFAULT_OVPN_SUBNET,
   type OpenvpnInboundSettings,
 } from '@/schemas/protocols/inbound/openvpn';
+import {
+  DEFAULT_TRUSTTUNNEL_DNS,
+  type TrustTunnelInboundSettings,
+} from '@/schemas/protocols/inbound/trusttunnel';
 import type { TunInboundSettings } from '@/schemas/protocols/inbound/tun';
 import type { TunnelInboundSettings } from '@/schemas/protocols/inbound/tunnel';
 import type { VlessClient, VlessInboundSettings } from '@/schemas/protocols/inbound/vless';
@@ -386,6 +390,18 @@ export function createDefaultOpenvpnInboundSettings(): OpenvpnInboundSettings {
   };
 }
 
+export function createDefaultTrustTunnelInboundSettings(): TrustTunnelInboundSettings {
+  return {
+    upstreamProtocol: 'http2',
+    tlsProfile: 'chrome',
+    antiDpi: false,
+    dns: [...DEFAULT_TRUSTTUNNEL_DNS],
+    hasIpv6: true,
+    tlsMode: 'auto',
+    clients: [],
+  };
+}
+
 export type AnyInboundSettings =
   | VlessInboundSettings
   | VmessInboundSettings
@@ -401,7 +417,8 @@ export type AnyInboundSettings =
   | AmneziawgInboundSettings
   | TuicInboundSettings
   | MasqueInboundSettings
-  | OpenvpnInboundSettings;
+  | OpenvpnInboundSettings
+  | TrustTunnelInboundSettings;
 
 export function createDefaultInboundSettings(protocol: string): AnyInboundSettings | null {
   switch (protocol) {
@@ -435,6 +452,8 @@ export function createDefaultInboundSettings(protocol: string): AnyInboundSettin
       return createDefaultMasqueInboundSettings();
     case 'openvpn':
       return createDefaultOpenvpnInboundSettings();
+    case 'trusttunnel':
+      return createDefaultTrustTunnelInboundSettings();
     default:
       return null;
   }

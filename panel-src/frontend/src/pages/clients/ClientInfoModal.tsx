@@ -23,6 +23,7 @@ import ConfigBlock from '@/components/clients/ConfigBlock';
 import {
   MikroTikExportButtons,
   OpenVPNExportButtons,
+  TrustTunnelExportButtons,
 } from '@/components/clients/ClientExportButtons';
 import {
   buildWireguardClientConfig,
@@ -35,6 +36,7 @@ import {
   isAmneziaWGClient,
 } from './amneziawgConfig';
 import { findOpenVPNInbounds } from './openvpnConfig';
+import { findTrustTunnelInbounds } from './trusttunnelConfig';
 import { tunnelConfigEndpoints, tunnelEndpointLabel } from './tunnelEndpoints';
 import type { HostRecord } from '@/schemas/api/host';
 import './ClientInfoModal.css';
@@ -218,6 +220,10 @@ export default function ClientInfoModal({
   );
   const ovpnInbounds = useMemo(
     () => findOpenVPNInbounds(client, inboundsById),
+    [client, inboundsById],
+  );
+  const ttInbounds = useMemo(
+    () => findTrustTunnelInbounds(client, inboundsById),
     [client, inboundsById],
   );
   const awgConfigs = useMemo(() => {
@@ -866,6 +872,20 @@ export default function ClientInfoModal({
                       <Tag color="geekblue">{formatInboundLabel(inbound.tag, inbound.remark)}</Tag>
                     </div>
                     <OpenVPNExportButtons inboundId={inbound.id} email={client.email} showCopy />
+                  </div>
+                ))}
+              </>
+            )}
+
+            {ttInbounds.length > 0 && client && (
+              <>
+                <Divider>TrustTunnel (tt:// / .toml)</Divider>
+                {ttInbounds.map((inbound) => (
+                  <div key={`tt-${inbound.id}`} style={{ marginBottom: 8 }}>
+                    <div style={{ marginBottom: 6 }}>
+                      <Tag color="cyan">{formatInboundLabel(inbound.tag, inbound.remark)}</Tag>
+                    </div>
+                    <TrustTunnelExportButtons inboundId={inbound.id} email={client.email} />
                   </div>
                 ))}
               </>

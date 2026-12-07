@@ -9,6 +9,7 @@ import { MtprotoInboundSettingsSchema } from './mtproto';
 import { OpenvpnInboundSettingsSchema } from './openvpn';
 import { ShadowsocksInboundSettingsSchema } from './shadowsocks';
 import { TrojanInboundSettingsSchema } from './trojan';
+import { TrustTunnelInboundSettingsSchema } from './trusttunnel';
 import { TuicInboundSettingsSchema } from './tuic';
 import { TunInboundSettingsSchema } from './tun';
 import { TunnelInboundSettingsSchema } from './tunnel';
@@ -25,6 +26,7 @@ export * from './mtproto';
 export * from './openvpn';
 export * from './shadowsocks';
 export * from './trojan';
+export * from './trusttunnel';
 export * from './tuic';
 export * from './tun';
 export * from './tunnel';
@@ -53,5 +55,6 @@ export const InboundSettingsSchema = z.discriminatedUnion('protocol', [
   z.object({ protocol: z.literal('tuic'), settings: TuicInboundSettingsSchema }),
   z.object({ protocol: z.literal('masque'), settings: MasqueInboundSettingsSchema }),
   z.object({ protocol: z.literal('openvpn'), settings: OpenvpnInboundSettingsSchema }),
+  z.object({ protocol: z.literal('trusttunnel'), settings: TrustTunnelInboundSettingsSchema }),
 ]);
 export type InboundSettings = z.infer<typeof InboundSettingsSchema>;

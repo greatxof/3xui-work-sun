@@ -35,6 +35,9 @@ const updateHours = Number(subData.subUpdates || 0);
 const announce = subData.announce || '';
 const links: string[] = Array.isArray(subData.links) ? subData.links : [];
 const openvpnProfiles = Array.isArray(subData.openvpnProfiles) ? subData.openvpnProfiles : [];
+const trusttunnelProfiles = Array.isArray(subData.trusttunnelProfiles)
+  ? subData.trusttunnelProfiles
+  : [];
 const linkEmails: string[] = Array.isArray(subData.emails) ? subData.emails : [];
 const totalByte = Number(subData.totalByte || 0);
 const usedByte =
@@ -193,6 +196,60 @@ export default function SubPage() {
                           aria-label={t('copy')}
                           title={t('copy')}
                         />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </Card>
+            )}
+            {trusttunnelProfiles.length > 0 && (
+              <Card
+                size="small"
+                style={{ marginTop: 20 }}
+                title={
+                  <Space size={8}>
+                    <Tag color="cyan" style={{ margin: 0 }}>
+                      TrustTunnel
+                    </Tag>
+                    <span>TrustTunnel (tt:// / .toml)</span>
+                  </Space>
+                }
+              >
+                <div className="sub-rows">
+                  {trusttunnelProfiles.map((prof) => (
+                    <div key={`tt-${prof.inboundId}-${prof.token}`} className="sub-row">
+                      <Tag color="cyan" className="sub-row-tag">
+                        TT
+                      </Tag>
+                      <div className="sub-row-main">
+                        <div className="sub-row-title">{prof.remark}</div>
+                        <div
+                          className="sub-row-url"
+                          dir="ltr"
+                          title={prof.deepLink || prof.downloadUrl}
+                        >
+                          {prof.email}
+                        </div>
+                      </div>
+                      <div className="sub-row-actions">
+                        {prof.deepLink && (
+                          <Button
+                            type="primary"
+                            size="small"
+                            icon={<CopyOutlined aria-hidden />}
+                            onClick={() => copy(prof.deepLink)}
+                          >
+                            Copy tt://
+                          </Button>
+                        )}
+                        <Button
+                          size="small"
+                          href={prof.downloadUrl}
+                          download={`${prof.email || 'client'}-trusttunnel.toml`}
+                          icon={<DownloadOutlined aria-hidden />}
+                        >
+                          Download .toml
+                        </Button>
                       </div>
                     </div>
                   ))}

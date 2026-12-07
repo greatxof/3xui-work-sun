@@ -8,6 +8,15 @@ interface OpenVPNProfileItem {
   downloadUrl: string;
 }
 
+interface TrustTunnelProfileItem {
+  inboundId: number;
+  remark: string;
+  email: string;
+  token: string;
+  deepLink: string;
+  downloadUrl: string;
+}
+
 interface SubPageData {
   sId?: string;
   enabled?: boolean;
@@ -28,6 +37,7 @@ interface SubPageData {
   links?: string[];
   emails?: string[];
   openvpnProfiles?: OpenVPNProfileItem[];
+  trusttunnelProfiles?: TrustTunnelProfileItem[];
   datepicker?: 'gregorian' | 'jalalian';
   announce?: string;
   downloadByte?: string | number;

@@ -3372,7 +3372,8 @@ type PageData struct {
 	SubAnnounce     string
 	Result          []string
 	Emails          []string
-	OpenVPNProfiles []OpenVPNProfileItem
+	OpenVPNProfiles     []OpenVPNProfileItem
+	TrustTunnelProfiles []TrustTunnelProfileItem
 }
 
 // ResolveRequest extracts scheme, host, and header information from an HTTP request.

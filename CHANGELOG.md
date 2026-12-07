@@ -2,6 +2,15 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [v1.6.0] — 2026-12-07
+
+### Added
+- **Полноценная end-to-end интеграция протокола TrustTunnel (`v1.3.1`, Apache-2.0):**
+  - **Системный юнит и фаервол:** добавлен `configs/systemd/x-ui-trusttunnel@.service` (`ExecReload=/bin/kill -HUP $MAINPID`, `Restart=on-failure`, права `0700`/`0600`), автооткрытие TCP+UDP портов `28443` (IPv4) и `28444` (IPv6) через `nftables` (`inet xui_trusttunnel`, комментарий `"tt-<id>"`) с fallback на `ufw` и `iptables`/`ip6tables`.
+  - **Go Backend (`CGO_ENABLED=0`):** добавлен протокол `model.TrustTunnel` (`"trusttunnel"`), пакет `panel-src/internal/trusttunnel/` (генерация `vpn.toml`/`hosts.toml`/`credentials.toml`/`rules.toml` с экранированием TOML и `allow_private_network_connections = false`, ACME или self-signed ECDSA P-256 TLS, Pure-Go RFC 9000 varint TLV кодировщик/декодер `tt://?`, клиентский `.toml`, опрос метрик `/clients` на loopback `127.0.0.1:<19870+id>`, защита от сброса счётчиков, усыновление активного юнита при рестарте `x-ui`), сервис `inbound_trusttunnel.go`, API `panel/api/inbounds/:id/trusttunnel/:email`, джоба `TrustTunnelJob` (изолированный WebSocket-бакет `trusttunnel`) и подписки `internal/sub/trusttunnel.go` (`trusttunnelProfiles`, `tt://?`, `<subPath>trusttunnel/<token>.toml`, форматирование `[<ipv6>]:port`).
+  - **Frontend (`panel-src/frontend/`):** добавлены `Protocols.TRUSTTUNNEL`, Zod-схема `trusttunnel.ts`, форма инбаунда `TrustTunnelFields`, QR-код `tt://?` и кнопки «Copy `tt://`» / «Download `.toml`» в `ClientQrModal`, `ClientInfoModal`, `InboundInfoModal`, `ClientExportButtons` и `SubPage`, независимый бакет live speed `trusttunnel`, обновлена спецификация `public/openapi.json` и добавлены Vitest-тесты `src/test/trusttunnel.test.tsx`.
+  - **Python, CLI, установщик и CI:** созданы `release/preview_trusttunnel.py` и `tests/release/test_trusttunnel.py`, добавлен выделенный `TRUSTTUNNEL-IPV6` (`:28444`, `starter-trusttunnel-v6`) в `release/preview_ipv6_inbounds.py`, команда `3xui-work-sun inbound create-trusttunnel` в `release/work_sun_cli.py`, флаги `--trusttunnel-port`, `--trusttunnel-out-file`, `--no-trusttunnel`, `--ensure-trusttunnel` в `quick-install.sh`, `.gitignore` (`*trusttunnel*.toml`) и CI-упаковка `trusttunnel-endpoint-linux-{amd64,arm64}` в `.github/workflows/build-release.yml` + `scripts/generate_release_manifest.py` + `release/release_contract.py`.
+
 ## [v1.5.5] — 2026-12-05
 
 ### Security & Code Quality

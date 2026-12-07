@@ -7,9 +7,9 @@
 ## 1. Краткое описание проекта
 
 - **Название и репозиторий:** `3xui-work-sun` (`https://github.com/greatxof/3xui-work-sun`) — независимый публичный репозиторий (не GitHub fork), полностью очищенный от спонсорских вставок, телеметрии апстрима и приватных инфраструктурных данных.
-- **Назначение:** Автономный, защищённый (`production-hardened`) серверный VPN/Proxy-стек для **Debian 13 (`trixie`, `systemd`, `amd64` и `arm64`)**, разворачиваемый одной командой (`quick-install.sh`). Объединяет кастомизированную панель `3x-ui`, ядро `Jolymmiles/Xray-core` (с поддержкой `h2Flow` / `h2mux`) и `upstream`, строгий двухдоменный `Nginx` + ACME SAN TLS + Self-Steal decoy, 5 автономных HTML5 веб-заглушек, **8 базовых стартовых протоколов «из коробки»** и **4 выделенных IPv6-инбаунда** в режиме Dual-Stack (`--ipv6 enable`), а также лёгкий режим транзитного ретранслятора (`--role ru-relay`).
+- **Назначение:** Автономный, защищённый (`production-hardened`) серверный VPN/Proxy-стек для **Debian 13 (`trixie`, `systemd`, `amd64` и `arm64`)**, разворачиваемый одной командой (`quick-install.sh`). Объединяет кастомизированную панель `3x-ui`, ядро `Jolymmiles/Xray-core` (с поддержкой `h2Flow` / `h2mux`) и `upstream`, строгий двухдоменный `Nginx` + ACME SAN TLS + Self-Steal decoy, 5 автономных HTML5 веб-заглушек, **9 базовых стартовых протоколов «из коробки»** (включая `OpenVPN (Error-Free)` и `TrustTunnel`) и **5 выделенных IPv6-инбаундов** в режиме Dual-Stack (`--ipv6 enable`), а также лёгкий режим транзитного ретранслятора (`--role ru-relay`).
 - **Технологический стек:**
-  - **Backend панели (`panel-src/`):** Go `1.27.3`, `CGO_ENABLED=0`, Pure-Go драйвер `modernc.org/sqlite` (статические ELF64-бинарники `linux/amd64` и `linux/arm64` без зависимости от `glibc`), встроенный `amneziawg-go v3.1.20260828`, gRPC управление Xray, системный менеджер `openvpn-errorfree` (`internal/openvpn/`), планировщик `roscomvpn-routing` и генератор подписок (`internal/sub/`).
+  - **Backend панели (`panel-src/`):** Go `1.27.3`, `CGO_ENABLED=0`, Pure-Go драйвер `modernc.org/sqlite` (статические ELF64-бинарники `linux/amd64` и `linux/arm64` без зависимости от `glibc`), встроенный `amneziawg-go v3.1.20260828`, gRPC управление Xray, системные менеджеры `openvpn-errorfree` (`internal/openvpn/`) и `trusttunnel-endpoint v1.3.1` (`internal/trusttunnel/`), планировщик `roscomvpn-routing` и генератор подписок (`internal/sub/`).
   - **Frontend панели (`panel-src/frontend/`):** React 19, TypeScript 7, Ant Design 6, Vite 8, Zod 4, TanStack Query 5, `oxlint` / `oxfmt`, `vitest`.
   - **Оркестратор, установщик и CLI (`release/`, `bin/3xui-work-sun`, `quick-install.sh`):** Python 3.11–3.15 (стандартная библиотека, fail-closed проверка путей и транзакционные журналы `H01–H05`) + POSIX/Bash-скрипты.
   - **Веб-заглушки (`web/`):** Менеджер атомарного symlink-переключения и 5 однофайловых автономных HTML5-приложений (`xonix`, `screenlab-v2`, `ekranlab-offline`, `lode-runner`, `lode-runner-mac1984`) с нулевыми внешними запросами.
@@ -45,13 +45,18 @@
 
 ---
 
-## 3. Текущее состояние проекта (Handoff — смена `2026-12-07`)
+## 3. Текущее состояние проекта (Handoff — смена `2026-12-07` / `feat/trusttunnel`)
 
-- **Актуальная ветка:** `main` (синхронизирована с `origin/main`).
-- **Последний опубликованный и подписанный релиз:** `v1.5.5` (`releaseStatus: "RELEASED"`, подпись `release-manifest.json.sig` валидна).
-- **Статус CI и Quality Gate:** Все 4 workflow GitHub Actions и `SonarQube Cloud` Quality Gate на ветке `main` находятся в статусе **OK / PASSED** (`0` новых багов, `0` новых уязвимостей, `0` новых Security Hotspots).
+- **Актуальная ветка:** `feat/trusttunnel` (ответвлена от подписанного `main` `v1.5.5`; финальное переподписание `release-manifest.json` внешним ключом `Ed25519` выполняется при слиянии в `main` / выпуске `v1.6.0`).
+- **Последний опубликованный и подписанный релиз в `main`:** `v1.5.5` (`releaseStatus: "RELEASED"`, подпись `release-manifest.json.sig` валидна).
+- **Статус CI и Quality Gate:** `SonarQube Cloud` Quality Gate на `main` — **OK / PASSED**; в ветке `feat/trusttunnel` реализована и проверена полная end-to-end интеграция протокола **TrustTunnel** (`v1.3.1`).
 
 ### 3.1. Что сделано в этой смене (конкретно)
+1. **Реализована полноценная end-to-end интеграция протокола TrustTunnel (`v1.3.1`, Apache-2.0):**
+   - **Системный юнит и фаервол:** добавлен `configs/systemd/x-ui-trusttunnel@.service` (`ExecReload=/bin/kill -HUP $MAINPID`, права `0700`/`0600`), автооткрытие TCP+UDP портов `28443` (IPv4) и `28444` (IPv6) через `nftables` (`inet xui_trusttunnel`, комментарий `"tt-<id>"`), `ufw` и `iptables`/`ip6tables`.
+   - **Go Backend (`CGO_ENABLED=0`):** добавлен `model.TrustTunnel` (`"trusttunnel"`), пакет `panel-src/internal/trusttunnel/` (`types.go`, `pki.go` с ACME / self-signed ECDSA P-256, `config.go` с экранированием TOML и `allow_private_network_connections = false`, Pure-Go RFC 9000 TLV `deeplink.go` `tt://?`, `client_toml.go`, `metrics.go`, `network*.go`, `manager.go` с усыновлением активного юнита), `internal/web/service/inbound_trusttunnel.go`, API `panel/api/inbounds/:id/trusttunnel/:email`, джоба `TrustTunnelJob` (опрос `/clients` каждые 10s на loopback `127.0.0.1:<19870+id>`, защита от сброса счётчиков, WebSocket-бакет `trusttunnel`) и подписки `internal/sub/trusttunnel.go` (`trusttunnelProfiles`, `tt://?`, `<subPath>trusttunnel/<token>.toml`, IPv6 `[2001:db8::10]:28444`).
+   - **Frontend (`panel-src/frontend/`):** добавлены `Protocols.TRUSTTUNNEL`, Zod-схема `trusttunnel.ts`, форма инбаунда `TrustTunnelFields`, кнопки «Copy `tt://`» / «Download `.toml`» и QR-код `tt://?` в `ClientQrModal`, `ClientInfoModal`, `InboundInfoModal`, `ClientExportButtons`, `SubPage`, независимый бакет live speed `trusttunnel` и обновлена спецификация `public/openapi.json`.
+   - **Python, CLI, `quick-install.sh` и CI:** созданы `release/preview_trusttunnel.py`, `tests/release/test_trusttunnel.py`, расширены `release/preview_ipv6_inbounds.py` (`TRUSTTUNNEL-IPV6` `:28444`, `starter-trusttunnel-v6`), `release/work_sun_cli.py` (`inbound create-trusttunnel`), `quick-install.sh` (`--trusttunnel-port`, `--trusttunnel-out-file`, `--no-trusttunnel`, `--ensure-trusttunnel`), `.gitignore` (`*trusttunnel*.toml`), `release/release_contract.py`, `scripts/generate_release_manifest.py` и `.github/workflows/build-release.yml` (`package-trusttunnel` с проверкой SHA-256, GPG AdGuard и ELF64).
 1. **Выпущена и стабилизирована серия релизов `v1.5.1` – `v1.5.5`:**
    - **`v1.5.1`:** Изолирован учёт трафика `OpenVPN (Error-Free)` и `AmneziaWG` (`id = ? AND node_id IS NULL`), добавлено усыновление активного `x-ui-openvpn@<id>.service` при рестарте панели и независимые WebSocket-бакеты live speed (`xray`, `openvpn`, `amneziawg`, `tuic`, `node`) на бэкенде и фронтенде.
    - **`v1.5.2` – `v1.5.3`:** Реализован идемпотентный провижининг выделенных IPv6-инбаундов `VLESS-REALITY-VISION-IPV6` (`:20443`) и `VLESS-REALITY-XHTTP-H2-IPV6` (`:20444`) при `--ipv6 enable` и через `3xui-work-sun inbound create-ipv6`, устранена коллизия `subId already in use`, добавлено самовосстановление непривязанных стартовых клиентов и правил фаервола (`nftables` / `ufw` / `ip6tables`).
@@ -63,8 +68,8 @@
    - Выполнены предкоммитные проверки безопасности (`scripts/secret_scan.py`) и консистентности подписанного релиза (`scripts/verify_release_consistency.py --local --require-signature`).
 
 ### 3.2. Что незавершено / в работе
-- Функциональных незавершённых задач («хвостов» в рабочем дереве или незакрытых релизных манифестов) **нет** — релиз `v1.5.5` полностью собран, подписан и опубликован.
-- Открытым направлением планового улучшения остаётся поэтапный разбор исторического (Overall Code) бэклога `SonarQube Cloud` в унаследованном коде `panel-src/` и разметка ложноположительных срабатываний (`S1313` и `json:S6418`).
+- Ветка `feat/trusttunnel` готова к ревью, слиянию в `main` и двухфазному подписанному выпуску `v1.6.0` (перегенерация и подпись `release-manifest.json` внешним ключом `Ed25519` после сборки CI-артефактов `x-ui`, `openvpn-errorfree` и `trusttunnel-endpoint`).
+- Остаётся плановый разбор исторического (Overall Code) бэклога `SonarQube Cloud` в унаследованном коде `panel-src/` и разметка ложноположительных срабатываний (`S1313` и `json:S6418`).
 
 ### 3.3. Известные баги, ограничения и техдолг
 1. **Ложные срабатывания `S1313` (Hardcoded IP) в New Code (`8` замечаний `MINOR` / `LOW`):** В `panel-src/internal/openvpn/types.go` и `release/preview_ipv6_inbounds.py` анализатор отмечает дефолтные RFC 1918 / ULA подсети туннелей (`10.8.11.0`, `10.8.12.0`) и публичные DNS-резолверы (`1.1.1.1`, `8.8.8.8`, `2606:4700:4700::1111`, `2001:4860:4860::8888`). На прохождение Quality Gate не влияют, но требуют либо вынесения в именованные константы/конфиг, либо статуса `Accepted` в UI SonarCloud.

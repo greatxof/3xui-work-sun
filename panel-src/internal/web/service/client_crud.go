@@ -19,6 +19,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/database"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
+	"github.com/mhsanaei/3x-ui/v3/internal/trusttunnel"
 	"github.com/mhsanaei/3x-ui/v3/internal/tuic"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/random"
@@ -486,6 +487,20 @@ func (s *ClientService) fillProtocolDefaultsAgainstExisting(c *model.Client, ib 
 	case model.OpenVPN:
 		if c.ID == "" {
 			c.ID = c.Email
+		}
+	case model.TrustTunnel:
+		if c.ID == "" {
+			c.ID = c.Email
+		}
+		if strings.TrimSpace(c.Username) == "" {
+			c.Username = c.Email
+		}
+		if strings.TrimSpace(c.Password) == "" {
+			pw, err := trusttunnel.GenerateClientPassword()
+			if err != nil {
+				return err
+			}
+			c.Password = pw
 		}
 	}
 	return nil

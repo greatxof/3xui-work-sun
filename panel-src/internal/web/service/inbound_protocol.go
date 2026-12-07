@@ -61,6 +61,7 @@ var nodeEligibleProtocols = map[model.Protocol]bool{
 	model.TUIC:        true,
 	model.MASQUE:      true,
 	model.OpenVPN:     true,
+	model.TrustTunnel: true,
 }
 
 // nodeProtocolFirstRelease is the panel release that introduced each protocol

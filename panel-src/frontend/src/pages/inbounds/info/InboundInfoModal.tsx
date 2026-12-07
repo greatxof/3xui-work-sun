@@ -21,6 +21,7 @@ import { withHostEndpoints } from '@/lib/hosts/host-link';
 import {
   MikroTikExportButtons,
   OpenVPNExportButtons,
+  TrustTunnelExportButtons,
 } from '@/components/clients/ClientExportButtons';
 
 import {
@@ -629,6 +630,13 @@ export default function InboundInfoModal({
         <>
           <Divider>{t('pages.clients.openvpnConfig')}</Divider>
           <OpenVPNExportButtons inboundId={dbInbound.id} email={clientSettings.email} showCopy />
+        </>
+      )}
+
+      {inbound.protocol === Protocols.TRUSTTUNNEL && clientSettings?.email && (
+        <>
+          <Divider>TrustTunnel (tt:// / .toml)</Divider>
+          <TrustTunnelExportButtons inboundId={dbInbound.id} email={clientSettings.email} />
         </>
       )}
     </>
@@ -1260,9 +1268,7 @@ export default function InboundInfoModal({
                 )}
                 {(() => {
                   const peerEmail =
-                    inbound.clients[idx]?.email ||
-                    (peer as { email?: string }).email ||
-                    '';
+                    inbound.clients[idx]?.email || (peer as { email?: string }).email || '';
                   return peerEmail ? (
                     <div style={{ marginBottom: 8 }}>
                       <MikroTikExportButtons inboundId={dbInbound.id} email={peerEmail} />
@@ -1284,6 +1290,22 @@ export default function InboundInfoModal({
                   <Tag color="geekblue">{c.email}</Tag>
                 </div>
                 <OpenVPNExportButtons inboundId={dbInbound.id} email={c.email} showCopy />
+              </div>
+            ) : null,
+          )}
+        </>
+      )}
+
+      {inbound?.protocol === Protocols.TRUSTTUNNEL && inbound.clients.length > 0 && (
+        <>
+          <Divider>TrustTunnel (tt:// / .toml)</Divider>
+          {inbound.clients.map((c, idx) =>
+            c.email ? (
+              <div key={`tt-peer-${idx}`} style={{ marginBottom: 10 }}>
+                <div style={{ marginBottom: 4 }}>
+                  <Tag color="cyan">{c.email}</Tag>
+                </div>
+                <TrustTunnelExportButtons inboundId={dbInbound.id} email={c.email} />
               </div>
             ) : null,
           )}

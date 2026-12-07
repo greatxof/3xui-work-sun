@@ -349,7 +349,8 @@ type InboundOption struct {
 	// per-client .conf without a second round trip.
 	AwgServer  *amneziawg.ServerSettings `json:"awgServer,omitempty"`
 	TuicServer *tuic.TuicServerSettings  `json:"tuicServer,omitempty"`
-	OvpnServer *OpenVPNPublicOptions     `json:"ovpnServer,omitempty"`
+	OvpnServer        *OpenVPNPublicOptions     `json:"ovpnServer,omitempty"`
+	TrustTunnelServer *TrustTunnelPublicOptions `json:"trustTunnelServer,omitempty"`
 	// Hosting node; nil for this panel's own inbounds. Lets the clients
 	// page map a node filter onto inbound IDs (#4997).
 	NodeId *int `json:"nodeId,omitempty"`
@@ -418,6 +419,7 @@ func (s *InboundService) GetInboundOptions(userId int) ([]InboundOption, error) 
 			AwgServer:         inboundAmneziaWGServer(r.Protocol, r.Settings),
 			TuicServer:        inboundTuicServer(r.Protocol, r.Settings),
 			OvpnServer:        inboundOpenVPNOptions(r.Protocol, r.Settings),
+			TrustTunnelServer: inboundTrustTunnelOptions(r.Protocol, r.Settings),
 			NodeId:            r.NodeId,
 			NodeAddress:       r.NodeAddress,
 			Listen:            r.Listen,
@@ -1342,6 +1344,9 @@ func (s *InboundService) AddInbound(inbound *model.Inbound) (*model.Inbound, boo
 	if _, err := s.normalizeOpenVPNSettings(inbound, nil); err != nil {
 		return inbound, false, err
 	}
+	if err := s.normalizeTrustTunnelSettings(inbound, nil); err != nil {
+		return inbound, false, err
+	}
 	if inbound.NodeID != nil {
 		if err := checkNodeCanHostProtocol(database.GetDB(), *inbound.NodeID, inbound.Protocol); err != nil {
 			return inbound, false, err
@@ -1605,7 +1610,7 @@ func (s *InboundService) AddInbound(inbound *model.Inbound) (*model.Inbound, boo
 								logger.Debug("New inbound added on", rt.Name(), ":", inbound.Tag)
 							} else {
 								logger.Debug("Unable to add inbound on", rt.Name(), ":", err1)
-								if inbound.Protocol != model.MTProto && inbound.Protocol != model.TUIC && inbound.Protocol != model.OpenVPN {
+								if inbound.Protocol != model.MTProto && inbound.Protocol != model.TUIC && inbound.Protocol != model.OpenVPN && inbound.Protocol != model.TrustTunnel {
 									needRestart = true
 								}
 							}
@@ -1937,6 +1942,10 @@ func (s *InboundService) SetInboundEnable(id int, enable bool) (bool, error) {
 		s.applyLocalOpenVPN(inbound.Id)
 		return false, nil
 	}
+	if inbound.Protocol == model.TrustTunnel {
+		s.applyLocalTrustTunnel(inbound.Id)
+		return false, nil
+	}
 
 	if err := rt.DelInbound(context.Background(), inbound); err != nil &&
 		!strings.Contains(err.Error(), "not found") {
@@ -2050,6 +2059,9 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) (*model.Inbound, 
 		return inbound, false, oErr
 	} else {
 		openvpnKilledCNs = killed
+	}
+	if err := s.normalizeTrustTunnelSettings(inbound, oldInbound); err != nil {
+		return inbound, false, err
 	}
 	inbound.SubSortIndex = normalizeSubSortIndex(inbound.SubSortIndex)
 
@@ -2260,7 +2272,7 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) (*model.Inbound, 
 				payload := oldInbound
 				pushable := true
 				if inbound.Enable {
-					if oldInbound.Protocol == model.OpenVPN {
+					if oldInbound.Protocol == model.OpenVPN || oldInbound.Protocol == model.TrustTunnel {
 						payload = oldInbound
 					} else if built, err2 := s.buildInboundForLocalRuntime(tx, oldInbound); err2 == nil {
 						payload = built
@@ -2367,6 +2379,9 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) (*model.Inbound, 
 	if len(openvpnKilledCNs) > 0 && oldInbound.NodeID == nil {
 		s.applyLocalOpenVPN(oldInbound.Id, openvpnKilledCNs...)
 	}
+	if oldInbound.Protocol == model.TrustTunnel && oldInbound.NodeID == nil {
+		s.applyLocalTrustTunnel(oldInbound.Id)
+	}
 	// After the rename is committed, point any routing rules / loopback outbounds
 	// in xrayTemplateConfig at the new tag (oldInbound.Tag now holds the resolved
 	// new tag; tag holds the pre-edit one). Done post-commit so a sync failure
@@ -2384,7 +2399,7 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) (*model.Inbound, 
 // servedOutsideXray: these protocols run under their own manager, whose update
 // reconfigures in place where a Del+Add would drop every live session.
 func servedOutsideXray(protocol model.Protocol) bool {
-	return protocol == model.MTProto || protocol == model.TUIC || protocol == model.AmneziaWG || protocol == model.OpenVPN
+	return protocol == model.MTProto || protocol == model.TUIC || protocol == model.AmneziaWG || protocol == model.OpenVPN || protocol == model.TrustTunnel
 }
 
 // applyInboundUserOps reports whether per-user core ops moved running to next, so

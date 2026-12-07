@@ -1,0 +1,23 @@
+[Unit]
+Description=3xui-work-sun TrustTunnel endpoint instance %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+UMask=0077
+ExecStartPre=/bin/sh -c 'test -f /etc/x-ui/trusttunnel/instance-%i/vpn.toml && test -f /etc/x-ui/trusttunnel/instance-%i/hosts.toml'
+ExecStart=/usr/local/sbin/trusttunnel-endpoint /etc/x-ui/trusttunnel/instance-%i/vpn.toml /etc/x-ui/trusttunnel/instance-%i/hosts.toml
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+RestartSec=5s
+KillMode=process
+LimitNOFILE=65536
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=yes
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_NET_RAW
+
+[Install]
+WantedBy=multi-user.target

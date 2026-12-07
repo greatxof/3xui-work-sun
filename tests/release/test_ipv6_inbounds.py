@@ -176,10 +176,10 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
         )
         self.assertEqual(res1['status'], 'created')
         self.assertEqual(res1['address6'], RFC_V6)
-        self.assertEqual(res1['ports'], [20443, 20444, 21194, 21195])
-        self.assertEqual(res1['tcpPorts'], [20443, 20444, 21195])
-        self.assertEqual(res1['udpPorts'], [21194])
-        self.assertEqual(len(res1['created']), 4)
+        self.assertEqual(res1['ports'], [20443, 20444, 21194, 21195, 28444])
+        self.assertEqual(res1['tcpPorts'], [20443, 20444, 21195, 28444])
+        self.assertEqual(res1['udpPorts'], [21194, 28444])
+        self.assertEqual(len(res1['created']), 5)
         self.assertEqual(res1['preserved'], [])
 
         by_tag = {row['tag']: row for row in api.inbounds}
@@ -187,6 +187,7 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
         xhttp = by_tag['VLESS-REALITY-XHTTP-H2-IPV6']
         ovpn_udp = by_tag['OPENVPN-UDP-IPV6']
         ovpn_tcp = by_tag['OPENVPN-TCP-IPV6']
+        tt_v6 = by_tag['TRUSTTUNNEL-IPV6']
 
         # Exact IPv6 listen and shareAddr (forces [2001:db8::10]:port in subscription URIs)
         self.assertEqual(vision['listen'], RFC_V6)
@@ -228,9 +229,17 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
         self.assertEqual(ovpn_tcp['settings']['subnet'], '10.8.12.0/24')
         self.assertEqual(ovpn_tcp['settings']['subnetIpv6'], 'fd00:10:8:12::/64')
 
+        # Dedicated TrustTunnel IPv6 inbound (:28444 TCP+UDP)
+        self.assertEqual(tt_v6['protocol'], 'trusttunnel')
+        self.assertEqual(tt_v6['listen'], RFC_V6)
+        self.assertEqual(tt_v6['port'], 28444)
+        self.assertEqual(tt_v6['shareAddrStrategy'], 'listen')
+        self.assertIn('[IPv6]', tt_v6['remark'])
+        self.assertEqual(tt_v6['subSortIndex'], 14)
+
         # Unique -v6 emails for DB client_traffics UNIQUE(email) isolation
         v6_clients = [c['client'] for c in api.clients if c['client']['email'].endswith('-v6')]
-        self.assertEqual(len(v6_clients), 4)
+        self.assertEqual(len(v6_clients), 5)
         emails = {c['email'] for c in v6_clients}
         self.assertEqual(
             emails,
@@ -239,10 +248,11 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
                 'starter-xhttp-reality-v6',
                 'starter-openvpn-udp-v6',
                 'starter-openvpn-tcp-v6',
+                'starter-trusttunnel-v6',
             },
         )
         # Each distinct ClientRecord must have its own unique subId (panel enforces UNIQUE(sub_id) per email)
-        self.assertEqual(len({c['subId'] for c in v6_clients}), 4)
+        self.assertEqual(len({c['subId'] for c in v6_clients}), 5)
 
         # Idempotent re-run (--upgrade --ipv6 enable) must not duplicate
         calls_before = len(api.calls)
@@ -256,7 +266,7 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
         )
         self.assertEqual(res2['status'], 'unchanged')
         self.assertEqual(res2['created'], [])
-        self.assertEqual(len(res2['preserved']), 4)
+        self.assertEqual(len(res2['preserved']), 5)
         new_routes = [r for r, _ in api.calls[calls_before:]]
         self.assertNotIn('inbounds/add', new_routes)
         self.assertNotIn('clients/add', new_routes)
@@ -278,8 +288,8 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
             allow_documentation=True,
         )
         self.assertEqual(res['status'], 'created')
-        self.assertEqual(len(res['created']), 4)
-        self.assertEqual(len(res['attached']), 4)
+        self.assertEqual(len(res['created']), 5)
+        self.assertEqual(len(res['attached']), 5)
         routes = [r for r, _ in api.calls]
         self.assertIn('clients/starter-main/attach', routes)
         self.assertNotIn('clients/add', routes)
@@ -352,12 +362,25 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
                     'clients': [],
                 },
             },
+            {
+                'id': 13,
+                'tag': 'TRUSTTUNNEL-IPV6',
+                'port': 28444,
+                'listen': RFC_V6,
+                'protocol': 'trusttunnel',
+                'remark': '🌐 🛡️ TrustTunnel [IPv6]',
+                'settings': {
+                    'hostname': 'example.com',
+                    'clients': [{'id': 'starter-trusttunnel-v6', 'email': 'starter-trusttunnel-v6', 'subId': 'sub-v6-5'}],
+                },
+            },
         ]
         api = FakePanelAPI(
             inbounds=existing_inbounds,
             clients=[
                 {'client': {'email': 'starter-reality-vision-v6', 'subId': 'sub-v6-1'}, 'inboundIds': [9]},
                 {'client': {'email': 'starter-openvpn-udp-v6', 'subId': 'sub-v6-3'}, 'inboundIds': [11]},
+                {'client': {'email': 'starter-trusttunnel-v6', 'subId': 'sub-v6-5'}, 'inboundIds': [13]},
             ],
         )
 
@@ -373,7 +396,7 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
         )
         self.assertEqual(res['status'], 'repaired')
         self.assertEqual(res['created'], [])
-        self.assertEqual(len(res['preserved']), 4)
+        self.assertEqual(len(res['preserved']), 5)
         self.assertEqual(len(res['attached']), 2)
         attached_by_tag = {a['tag']: a['email'] for a in res['attached']}
         self.assertEqual(
@@ -384,8 +407,8 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
             },
         )
         self.assertIsNotNone(res['firewall'])
-        self.assertIn('meta nfproto ipv6 tcp dport { 20443, 20444, 21195 } accept', res['firewall']['ruleset'])
-        self.assertIn('meta nfproto ipv6 udp dport { 21194 } accept', res['firewall']['ruleset'])
+        self.assertIn('meta nfproto ipv6 tcp dport { 20443, 20444, 21195, 28444 } accept', res['firewall']['ruleset'])
+        self.assertIn('meta nfproto ipv6 udp dport { 21194, 28444 } accept', res['firewall']['ruleset'])
 
         # Third run: all 4 inbounds have clients -> unchanged, firewall still applied
         res2 = ipv6_mod.provision_ipv6_inbounds(
@@ -401,8 +424,8 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
         self.assertEqual(res2['status'], 'unchanged')
         self.assertEqual(res2['attached'], [])
         self.assertIsNotNone(res2['firewall'])
-        self.assertIn('meta nfproto ipv6 tcp dport { 20443, 20444, 21195 } accept', res2['firewall']['ruleset'])
-        self.assertIn('meta nfproto ipv6 udp dport { 21194 } accept', res2['firewall']['ruleset'])
+        self.assertIn('meta nfproto ipv6 tcp dport { 20443, 20444, 21195, 28444 } accept', res2['firewall']['ruleset'])
+        self.assertIn('meta nfproto ipv6 udp dport { 21194, 28444 } accept', res2['firewall']['ruleset'])
 
     def test_port_subnet_and_email_collision_avoidance(self):
         inbounds = _base_inbounds() + [
@@ -435,7 +458,7 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
         ports = {item['tag']: item['port'] for item in res['created']}
         self.assertNotEqual(ports['VLESS-REALITY-VISION-IPV6'], 20443)
         self.assertNotEqual(ports['OPENVPN-UDP-IPV6'], 21194)
-        self.assertEqual(len(set(ports.values())), 4)
+        self.assertEqual(len(set(ports.values())), 5)
         emails = {item['tag']: item['email'] for item in res['created']}
         self.assertEqual(emails['VLESS-REALITY-VISION-IPV6'], 'starter-reality-vision-v6-2')
         self.assertEqual(emails['OPENVPN-UDP-IPV6'], 'starter-openvpn-udp-v6-2')
