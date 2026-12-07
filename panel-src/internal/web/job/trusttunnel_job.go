@@ -7,7 +7,6 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
 	"github.com/mhsanaei/3x-ui/v3/internal/trusttunnel"
 	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/websocket"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 )
 
@@ -78,68 +77,29 @@ func (j *TrustTunnelJob) processCollectedTraffic(
 		}
 	}
 
-	sampleInterval := trustTunnelSpeedSampleInterval(j.lastSpeedSample, sampledAt)
-	persisted := true
-	if len(inboundTraffics) > 0 || len(clientTraffics) > 0 {
-		_, clientsDisabled, addErr := j.inboundService.AddTraffic(inboundTraffics, clientTraffics)
-		if addErr != nil {
-			logger.Warning("trusttunnel job: add traffic failed:", addErr)
-			if mgr != nil {
-				mgr.RequeueTraffic(inDeltas, clientDeltas)
-			}
-			persisted = false
-		} else if clientsDisabled && mgr != nil {
+	var onAddFailed func()
+	var onClientsDisabled func()
+	if mgr != nil {
+		onAddFailed = func() { mgr.RequeueTraffic(inDeltas, clientDeltas) }
+		onClientsDisabled = func() {
 			if refreshed, refErr := j.inboundService.DesiredTrustTunnelInstances(); refErr == nil {
 				mgr.Reconcile(refreshed)
 			}
 		}
 	}
 
-	if len(onlineEmails) > 0 {
-		if err := j.inboundService.BumpClientsLastOnline(onlineEmails); err != nil {
-			logger.Warning("trusttunnel job: bump last online failed:", err)
-		}
-	}
-
-	j.inboundService.RefreshLocalOnlineClients(onlineEmails, activeTrafficTags)
-
-	if !persisted {
-		return nil, false
-	}
-
-	j.lastSpeedSample = sampledAt
-	payload := trustTunnelSpeedPayload(inboundTraffics, clientTraffics, sampleInterval)
-	websocket.BroadcastTraffic(payload)
-	if (len(inboundTraffics) > 0 || len(clientTraffics) > 0) && websocket.HasClients() {
-		broadcastExternalClientStats(&j.inboundService, movedEmails)
-	}
-	return payload, true
-}
-
-func trustTunnelSpeedSampleInterval(previous, current time.Time) time.Duration {
-	if previous.IsZero() || !current.After(previous) {
-		return defaultTrustTunnelSpeedSampleInterval
-	}
-	return current.Sub(previous)
-}
-
-func trustTunnelSpeedPayload(inboundTraffics []*xray.Traffic, clientTraffics []*xray.ClientTraffic, sampleInterval time.Duration) map[string]any {
-	intervalMs := sampleInterval.Milliseconds()
-	if intervalMs < 1 {
-		intervalMs = 1
-	}
-	if inboundTraffics == nil {
-		inboundTraffics = []*xray.Traffic{}
-	}
-	if clientTraffics == nil {
-		clientTraffics = []*xray.ClientTraffic{}
-	}
-	return map[string]any{
-		"traffics":                inboundTraffics,
-		"trafficSource":           "trusttunnel",
-		"trafficIntervalMs":       intervalMs,
-		"clientTraffics":          clientTraffics,
-		"clientTrafficSource":     "trusttunnel",
-		"clientTrafficIntervalMs": intervalMs,
-	}
+	return persistExternalTrafficBatch(
+		"trusttunnel",
+		&j.inboundService,
+		inboundTraffics,
+		clientTraffics,
+		movedEmails,
+		onlineEmails,
+		activeTrafficTags,
+		&j.lastSpeedSample,
+		sampledAt,
+		defaultTrustTunnelSpeedSampleInterval,
+		onAddFailed,
+		onClientsDisabled,
+	)
 }

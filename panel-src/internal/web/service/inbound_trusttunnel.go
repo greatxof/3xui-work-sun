@@ -105,30 +105,7 @@ func (s *InboundService) desiredTrustTunnelInstances(db *gorm.DB, inbounds []*mo
 }
 
 func isTrustTunnelClientBlocked(c trusttunnel.ClientSettings, disabled map[string]struct{}, tr xray.ClientTraffic, nowMs int64) bool {
-	if !c.Enable {
-		return true
-	}
-	if _, off := disabled[c.Email]; off {
-		return true
-	}
-	if tr.Id > 0 && !tr.Enable {
-		return true
-	}
-	expiry := c.ExpiryTime
-	if tr.ExpiryTime > 0 {
-		expiry = tr.ExpiryTime
-	}
-	if expiry > 0 && expiry <= nowMs {
-		return true
-	}
-	total := c.TotalGB
-	if tr.Total > 0 {
-		total = tr.Total
-	}
-	if total > 0 && (tr.Up+tr.Down) >= total {
-		return true
-	}
-	return false
+	return isExternalClientBlocked(c.Enable, c.Email, c.TotalGB, c.ExpiryTime, disabled, tr, nowMs)
 }
 
 func (s *InboundService) normalizeTrustTunnelSettings(inbound, oldInbound *model.Inbound) error {

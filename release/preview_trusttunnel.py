@@ -276,11 +276,9 @@ def _atomic_write_text(path: Path, text: str, *, mode: int = 0o600) -> None:
         raise TrustTunnelProvisionError(f'refusing to overwrite symlink: {path}')
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     tmp = path.parent / f'.{path.name}.tt-{secrets.token_hex(6)}'
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0)
-    fd = os.open(tmp, flags, mode)
     try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0), mode)
         with os.fdopen(fd, 'wb') as handle:
-            fd = -1
             if os.name == 'posix':
                 os.fchmod(handle.fileno(), mode)
             handle.write(text.encode('utf-8'))
@@ -289,8 +287,6 @@ def _atomic_write_text(path: Path, text: str, *, mode: int = 0o600) -> None:
         os.replace(tmp, path)
         recovery_journal.sync_directory(path.parent)
     finally:
-        if fd >= 0:
-            os.close(fd)
         if tmp.exists():
             tmp.unlink()
 
@@ -305,7 +301,8 @@ def export_client_trusttunnel(
     safe_email = validate_client_email(email)
     encoded_email = urllib.parse.quote(safe_email, safe='')
     port = int(getattr(api, 'port', _DEFAULT_WEB_PORT) or _DEFAULT_WEB_PORT)
-    url = f'http://{_LOOPBACK_IPV4}:{port}{api.path}panel/api/inbounds/{int(inbound_id)}/trusttunnel/{encoded_email}'
+    endpoint_path = f'{api.path}panel/api/inbounds/{int(inbound_id)}/trusttunnel/{encoded_email}'
+    url = urllib.parse.urlunsplit(('http', f'{_LOOPBACK_IPV4}:{port}', endpoint_path, '', ''))
     request = urllib.request.Request(
         url,
         headers={

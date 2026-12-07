@@ -4,12 +4,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
 )
 
-const defaultMetricsHTTPTimeout = 3 * time.Second
+const (
+	defaultMetricsHTTPTimeout = 3 * time.Second
+	loopbackMetricsScheme     = "http"
+)
 
 type ClientMetric struct {
 	Username string  `json:"username"`
@@ -20,7 +24,12 @@ type ClientMetric struct {
 }
 
 func QueryClients(port int) ([]ClientMetric, error) {
-	return QueryClientsFromURL(fmt.Sprintf("http://%s/clients", FormatHostPort(LoopbackIP(), port)))
+	u := url.URL{
+		Scheme: loopbackMetricsScheme,
+		Host:   FormatHostPort(LoopbackIP(), port),
+		Path:   "/clients",
+	}
+	return QueryClientsFromURL(u.String())
 }
 
 func QueryClientsFromURL(url string) ([]ClientMetric, error) {

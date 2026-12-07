@@ -120,30 +120,31 @@ func loadClientTrafficByEmails(db *gorm.DB, emails []string) (map[string]xray.Cl
 }
 
 func isOpenVPNClientRevoked(c openvpn.ClientSettings, disabled map[string]struct{}, tr xray.ClientTraffic, nowMs int64) bool {
-	if !c.Enable {
+	return isExternalClientBlocked(c.Enable, c.Email, c.TotalGB, c.ExpiryTime, disabled, tr, nowMs)
+}
+
+func isExternalClientBlocked(enable bool, email string, totalGB, expiryTime int64, disabled map[string]struct{}, tr xray.ClientTraffic, nowMs int64) bool {
+	if !enable {
 		return true
 	}
-	if _, off := disabled[c.Email]; off {
+	if _, off := disabled[email]; off {
 		return true
 	}
 	if tr.Id > 0 && !tr.Enable {
 		return true
 	}
-	expiry := c.ExpiryTime
+	expiry := expiryTime
 	if tr.ExpiryTime > 0 {
 		expiry = tr.ExpiryTime
 	}
 	if expiry > 0 && expiry <= nowMs {
 		return true
 	}
-	total := c.TotalGB
+	total := totalGB
 	if tr.Total > 0 {
 		total = tr.Total
 	}
-	if total > 0 && (tr.Up+tr.Down) >= total {
-		return true
-	}
-	return false
+	return total > 0 && (tr.Up+tr.Down) >= total
 }
 
 func (s *InboundService) normalizeOpenVPNSettings(inbound, oldInbound *model.Inbound) ([]string, error) {

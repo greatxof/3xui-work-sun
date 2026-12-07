@@ -126,6 +126,10 @@ func openvpnSpeedSampleInterval(previous, current time.Time) time.Duration {
 }
 
 func openvpnSpeedPayload(inboundTraffics []*xray.Traffic, clientTraffics []*xray.ClientTraffic, sampleInterval time.Duration) map[string]any {
+	return externalSpeedPayload("openvpn", inboundTraffics, clientTraffics, sampleInterval)
+}
+
+func externalSpeedPayload(source string, inboundTraffics []*xray.Traffic, clientTraffics []*xray.ClientTraffic, sampleInterval time.Duration) map[string]any {
 	intervalMs := sampleInterval.Milliseconds()
 	if intervalMs < 1 {
 		intervalMs = 1
@@ -138,12 +142,66 @@ func openvpnSpeedPayload(inboundTraffics []*xray.Traffic, clientTraffics []*xray
 	}
 	return map[string]any{
 		"traffics":                inboundTraffics,
-		"trafficSource":           "openvpn",
+		"trafficSource":           source,
 		"trafficIntervalMs":       intervalMs,
 		"clientTraffics":          clientTraffics,
-		"clientTrafficSource":     "openvpn",
+		"clientTrafficSource":     source,
 		"clientTrafficIntervalMs": intervalMs,
 	}
+}
+
+func persistExternalTrafficBatch(
+	source string,
+	inboundService *service.InboundService,
+	inboundTraffics []*xray.Traffic,
+	clientTraffics []*xray.ClientTraffic,
+	movedEmails []string,
+	onlineEmails []string,
+	activeTrafficTags []string,
+	lastSpeedSample *time.Time,
+	sampledAt time.Time,
+	defaultInterval time.Duration,
+	onAddFailed func(),
+	onClientsDisabled func(),
+) (map[string]any, bool) {
+	sampleInterval := defaultInterval
+	if !lastSpeedSample.IsZero() && sampledAt.After(*lastSpeedSample) {
+		sampleInterval = sampledAt.Sub(*lastSpeedSample)
+	}
+
+	persisted := true
+	if len(inboundTraffics) > 0 || len(clientTraffics) > 0 {
+		_, clientsDisabled, addErr := inboundService.AddTraffic(inboundTraffics, clientTraffics)
+		if addErr != nil {
+			logger.Warning(source+" job: add traffic failed:", addErr)
+			if onAddFailed != nil {
+				onAddFailed()
+			}
+			persisted = false
+		} else if clientsDisabled && onClientsDisabled != nil {
+			onClientsDisabled()
+		}
+	}
+
+	if len(onlineEmails) > 0 {
+		if err := inboundService.BumpClientsLastOnline(onlineEmails); err != nil {
+			logger.Warning(source+" job: bump last online failed:", err)
+		}
+	}
+
+	inboundService.RefreshLocalOnlineClients(onlineEmails, activeTrafficTags)
+
+	if !persisted {
+		return nil, false
+	}
+
+	*lastSpeedSample = sampledAt
+	payload := externalSpeedPayload(source, inboundTraffics, clientTraffics, sampleInterval)
+	websocket.BroadcastTraffic(payload)
+	if (len(inboundTraffics) > 0 || len(clientTraffics) > 0) && websocket.HasClients() {
+		broadcastExternalClientStats(inboundService, movedEmails)
+	}
+	return payload, true
 }
 
 func broadcastExternalClientStats(inboundService *service.InboundService, movedEmails []string) {

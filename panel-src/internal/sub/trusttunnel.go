@@ -10,8 +10,6 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/trusttunnel"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
-
-	"gorm.io/gorm"
 )
 
 type TrustTunnelProfileItem struct {
@@ -141,7 +139,7 @@ func (s *SubService) ResolveTrustTunnelProfile(token, requestHost string) (strin
 			if !ib.Enable || !c.Enable {
 				return "", "", http.StatusForbidden, fmt.Errorf("profile is disabled")
 			}
-			if isTrustTunnelSubClientBlocked(db, c, nowMs) {
+			if isExternalSubClientBlocked(db, c.Email, c.TotalGB, c.ExpiryTime, nowMs) {
 				return "", "", http.StatusForbidden, fmt.Errorf("profile expired or traffic depleted")
 			}
 			remoteHost := s.resolveOpenVPNProfileHost(ib, requestHost)
@@ -161,30 +159,4 @@ func (s *SubService) ResolveTrustTunnelProfile(token, requestHost string) (strin
 		}
 	}
 	return "", "", http.StatusNotFound, fmt.Errorf("profile not found")
-}
-
-func isTrustTunnelSubClientBlocked(db *gorm.DB, client trusttunnel.ClientSettings, nowMs int64) bool {
-	if client.ExpiryTime > 0 && client.ExpiryTime <= nowMs {
-		return true
-	}
-	if client.Email == "" {
-		return false
-	}
-	var tr xray.ClientTraffic
-	if err := db.Model(&xray.ClientTraffic{}).Where("email = ?", client.Email).Take(&tr).Error; err == nil {
-		if !tr.Enable {
-			return true
-		}
-		if tr.ExpiryTime > 0 && tr.ExpiryTime <= nowMs {
-			return true
-		}
-		total := client.TotalGB
-		if tr.Total > 0 {
-			total = tr.Total
-		}
-		if total > 0 && (tr.Up+tr.Down) >= total {
-			return true
-		}
-	}
-	return false
 }
