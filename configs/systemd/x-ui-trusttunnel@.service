@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 UMask=0077
-ExecStartPre=/bin/sh -c 'mkdir -p /etc/x-ui/trusttunnel/instance-%i && chmod 0700 /etc/x-ui/trusttunnel/instance-%i'
+ExecStartPre=/bin/sh -c 'test -f /etc/x-ui/trusttunnel/instance-%i/vpn.toml && test -f /etc/x-ui/trusttunnel/instance-%i/hosts.toml'
 ExecStart=/usr/local/sbin/trusttunnel-endpoint /etc/x-ui/trusttunnel/instance-%i/vpn.toml /etc/x-ui/trusttunnel/instance-%i/hosts.toml
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure

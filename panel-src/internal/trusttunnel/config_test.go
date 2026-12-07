@@ -1,6 +1,8 @@
 package trusttunnel
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -128,5 +130,30 @@ func TestClientTOMLAndDeepLinkSelfSignedVsACME(t *testing.T) {
 	decACME, err := DecodeDeepLink(linkACME)
 	if err != nil || len(decACME.CertificateDER) != 0 {
 		t.Fatalf("expected empty DER cert for ACME deep link, err=%v len=%d", err, len(decACME.CertificateDER))
+	}
+}
+
+func TestFindACMECertificateDiscoversIsolatedCertbotLineage(t *testing.T) {
+	tmp := t.TempDir()
+	liveDir := filepath.Join(tmp, "config", "live", "3xui-preview")
+	if err := os.MkdirAll(liveDir, 0o700); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	certPEM, keyPEM, err := GenerateSelfSignedCert("vpn.example.com")
+	if err != nil {
+		t.Fatalf("GenerateSelfSignedCert: %v", err)
+	}
+	wantCert := filepath.Join(liveDir, "fullchain.pem")
+	wantKey := filepath.Join(liveDir, "privkey.pem")
+	if err := os.WriteFile(wantCert, []byte(certPEM), 0o600); err != nil {
+		t.Fatalf("write cert: %v", err)
+	}
+	if err := os.WriteFile(wantKey, []byte(keyPEM), 0o600); err != nil {
+		t.Fatalf("write key: %v", err)
+	}
+
+	gotCert, gotKey, ok := FindACMECertificate(tmp, "vpn.example.com")
+	if !ok || gotCert != wantCert || gotKey != wantKey {
+		t.Fatalf("FindACMECertificate = (%q, %q, %v), want (%q, %q, true)", gotCert, gotKey, ok, wantCert, wantKey)
 	}
 }

@@ -123,12 +123,14 @@ func FindACMECertificate(acmeDir, hostname string) (certPath, keyPath string, ok
 		dir = DefaultACMEDir
 	}
 	candidates := [][2]string{
+		{filepath.Join(dir, "config", "live", "3xui-preview", "fullchain.pem"), filepath.Join(dir, "config", "live", "3xui-preview", "privkey.pem")},
 		{filepath.Join(dir, "fullchain.pem"), filepath.Join(dir, "privkey.pem")},
 		{filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")},
 	}
 	host := strings.Trim(strings.TrimSpace(hostname), "[]")
 	if host != "" && !strings.ContainsAny(host, `/\`) {
 		candidates = append([][2]string{
+			{filepath.Join(dir, "config", "live", host, "fullchain.pem"), filepath.Join(dir, "config", "live", host, "privkey.pem")},
 			{filepath.Join(dir, host, "fullchain.pem"), filepath.Join(dir, host, "privkey.pem")},
 			{filepath.Join(dir, "live", host, "fullchain.pem"), filepath.Join(dir, "live", host, "privkey.pem")},
 		}, candidates...)

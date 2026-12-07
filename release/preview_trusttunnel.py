@@ -255,7 +255,7 @@ def _load_panel_api(panel_state_file: Path):
     return preview_panel_api.PanelAPI(state), state
 
 
-def _wait_for_trusttunnel_unit(unit_name: str, *, run_cmd_fn=None, timeout: float = 5.0) -> str:
+def _wait_for_trusttunnel_unit(unit_name: str, *, run_cmd_fn=None, timeout: float = 12.0) -> str:
     runner = run_cmd_fn or (
         lambda args: subprocess.run(list(args), capture_output=True, text=True, timeout=5)
     )
