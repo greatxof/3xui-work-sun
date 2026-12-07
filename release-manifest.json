@@ -5,7 +5,7 @@
     "panel/bin/geoip.dat": "a6271d3c96361d96156e6d3f7cf1550ef21b00d2f951deb772f464db91e89ac5",
     "panel/bin/geosite.dat": "e16ee9af893247f9c8b15c5259e5c0a6ae491b85ee351c22f1954e696ebb8997",
     "panel/bin/xray-linux-amd64": "e87bce586acdb9136aa5b1f1d9c8db9f1ea1d145b6d86368c7f6f662f9f6a66d",
-    "panel/x-ui": "fb7b3776334fce69299f90168c8c31377b69f89c7787088e6dbf561d07b3d345"
+    "panel/x-ui": "091bc405bdb8444e3c92cd77ceab1732a77b93458068631f339c2d3386ad8464"
   },
   "compiler": {
     "go": "go1.27.3",
@@ -42,9 +42,35 @@
       },
       "version": "1.26.3-3+deb13u11"
     },
+    "openvpn-errorfree": {
+      "algorithm": "error-free",
+      "assets": {
+        "openvpn-errorfree-linux-amd64": "75a413d2357e8da8d54afb6e3dae69221132a52776f8c859482c6bfbbf37913f",
+        "openvpn-errorfree-linux-arm64": "0a00c849d0faca562c78286a762f40bfa87c3ad16f249d106158de37fc9f7494"
+      },
+      "binaryPath": "/usr/local/sbin/openvpn-errorfree",
+      "patchSource": "GubernievS/AntiZapret-VPN",
+      "sha256": "75a413d2357e8da8d54afb6e3dae69221132a52776f8c859482c6bfbbf37913f",
+      "version": "2.6-errorfree"
+    },
+    "trusttunnel-endpoint": {
+      "assets": {
+        "trusttunnel-endpoint-linux-amd64": "70e0349a55d977f6df8b14e476f8897aa2c1d8d5d441c3cba14f2039b8e35767",
+        "trusttunnel-endpoint-linux-arm64": "f089cbc3a16600a5d04431b0baaae8d603b41ccd13952da9a52366e4bd603ae9"
+      },
+      "binaryPath": "/usr/local/sbin/trusttunnel-endpoint",
+      "gpgFingerprint": "28645AC9776EC4C00BCE2AFC0FE641E7235E2EC6",
+      "sha256": "70e0349a55d977f6df8b14e476f8897aa2c1d8d5d441c3cba14f2039b8e35767",
+      "upstream": "TrustTunnel/TrustTunnel",
+      "version": "1.3.1"
+    },
     "x-ui": {
+      "assets": {
+        "x-ui-linux-amd64": "091bc405bdb8444e3c92cd77ceab1732a77b93458068631f339c2d3386ad8464",
+        "x-ui-linux-arm64": "b51814105a4d5b11dd1488cb79179cd6e85238a2d8843a6d8e4a5b28c9b25da4"
+      },
       "binaryPath": "panel/x-ui",
-      "sha256": "fb7b3776334fce69299f90168c8c31377b69f89c7787088e6dbf561d07b3d345",
+      "sha256": "091bc405bdb8444e3c92cd77ceab1732a77b93458068631f339c2d3386ad8464",
       "version": "3.11.0-work-sun"
     },
     "xray": {
@@ -115,13 +141,13 @@
       "users"
     ]
   },
-  "generatedAtUtc": "2026-12-07T14:32:10Z",
+  "generatedAtUtc": "2026-12-07T14:42:34Z",
   "git": {
-    "branch": "feat/trusttunnel-advanced-tspu",
-    "buildCommit": "9b39b33e7b563905f8ff827571dfbd455c0619c5",
+    "branch": "main",
+    "buildCommit": "9b02716a9b42837afc2179ed281474ba8f82b388",
     "releaseTag": "v1.7.0",
     "repository": "https://github.com/greatxof/3xui-work-sun",
-    "sourceCommit": "9b39b33e7b563905f8ff827571dfbd455c0619c5"
+    "sourceCommit": "9b02716a9b42837afc2179ed281474ba8f82b388"
   },
   "project": "3xui-work-sun",
   "releaseFiles": {
@@ -188,7 +214,7 @@
     "uninstall.sh": "c6898504d56a105aef25834b9181d7c5a23836239d4784cdc81a5c182d30fb75",
     "upgrade.sh": "7d93e66b6345b079c51dd94fca9d933e4f1a0ca629be898c14213be8df84442b"
   },
-  "releaseStatus": "CANDIDATE",
+  "releaseStatus": "RELEASED",
   "schemaVersion": 1,
   "signature": {
     "algorithm": "Ed25519",
