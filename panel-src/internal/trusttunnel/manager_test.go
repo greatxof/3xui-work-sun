@@ -171,3 +171,17 @@ func TestNftFirewallSelectiveProtocolsAndLoopbackSkip(t *testing.T) {
 		t.Fatalf("loopback listener must not add external firewall rules:\n%s", strings.Join(lbCmds, "\n"))
 	}
 }
+
+func TestManagerRemoveCleansFirewallEvenWhenNotManaged(t *testing.T) {
+	runner := &fakeRunner{active: map[string]bool{}}
+	cleanedID := 0
+	mgr := NewManager()
+	mgr.runner = runner
+	mgr.cleanupNetFn = func(cfg NetworkConfig, _ cmdRunner) {
+		cleanedID = cfg.InboundID
+	}
+	mgr.Remove(42)
+	if cleanedID != 42 {
+		t.Fatalf("expected cleanupNetFn called for unmanaged inbound 42, got %d", cleanedID)
+	}
+}

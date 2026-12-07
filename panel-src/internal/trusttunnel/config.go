@@ -75,9 +75,10 @@ func RenderVPNTOML(inst Instance, instanceDir string) (string, error) {
 	disableActiveMigration := !inst.Settings.EffectiveQUICAllowActiveMigration()
 
 	b.WriteString("[listen_protocols]\n\n")
+	// trusttunnel-endpoint v1.3.1 http1_codec unwraps [listen_protocols.http1] even in quic_only mode.
+	b.WriteString("[listen_protocols.http1]\n")
+	b.WriteString("upload_buffer_size = 32768\n\n")
 	if listenMode != ListenProtocolsQUICOnly {
-		b.WriteString("[listen_protocols.http1]\n")
-		b.WriteString("upload_buffer_size = 32768\n\n")
 		b.WriteString("[listen_protocols.http2]\n")
 		b.WriteString("initial_connection_window_size = 8388608\n")
 		b.WriteString("initial_stream_window_size = 131072\n")

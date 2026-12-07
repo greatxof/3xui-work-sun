@@ -260,6 +260,9 @@ func TestRenderVPNTOMLSelectiveProtocolsAndQUICTuning(t *testing.T) {
 	if strings.Contains(outQuic, "[listen_protocols.http2]") {
 		t.Fatalf("quic_only must omit http2:\n%s", outQuic)
 	}
+	if !strings.Contains(outQuic, "[listen_protocols.http1]") {
+		t.Fatalf("quic_only must retain [listen_protocols.http1] for endpoint v1.3.1 compatibility:\n%s", outQuic)
+	}
 	for _, want := range []string{
 		"recv_udp_payload_size = 1250",
 		"send_udp_payload_size = 1250",

@@ -311,14 +311,13 @@ func (m *Manager) removeLocked(inboundID int) {
 	_, _ = m.runner.Run("systemctl", "stop", unit)
 	_, _ = m.runner.Run("systemctl", "disable", unit)
 
+	netCfg := NetworkConfig{InboundID: inboundID}
 	if existing, ok := m.managed[inboundID]; ok {
-		m.cleanupNetFn(NetworkConfig{
-			InboundID: inboundID,
-			Port:      existing.port,
-			Listen:    existing.listen,
-		}, m.runner.Run)
+		netCfg.Port = existing.port
+		netCfg.Listen = existing.listen
 		delete(m.managed, inboundID)
 	}
+	m.cleanupNetFn(netCfg, m.runner.Run)
 	m.tracker.ResetInbound(inboundID)
 	delete(m.lastStartErr, inboundID)
 }
