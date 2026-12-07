@@ -5,12 +5,12 @@
     "panel/bin/geoip.dat": "a6271d3c96361d96156e6d3f7cf1550ef21b00d2f951deb772f464db91e89ac5",
     "panel/bin/geosite.dat": "e16ee9af893247f9c8b15c5259e5c0a6ae491b85ee351c22f1954e696ebb8997",
     "panel/bin/xray-linux-amd64": "e87bce586acdb9136aa5b1f1d9c8db9f1ea1d145b6d86368c7f6f662f9f6a66d",
-    "panel/x-ui": "a44887ab5e6bbffcd3284d9dcdf5b9c412fab1390391d45c610ddcdfb7401764"
+    "panel/x-ui": "fb7b3776334fce69299f90168c8c31377b69f89c7787088e6dbf561d07b3d345"
   },
   "compiler": {
     "go": "go1.27.3",
     "node": "v26.13.1",
-    "python": "Python 3.15.2"
+    "python": "Python 3.13.2"
   },
   "components": {
     "amneziawg-go": {
@@ -42,24 +42,9 @@
       },
       "version": "1.26.3-3+deb13u11"
     },
-    "openvpn-errorfree": {
-      "algorithm": "error-free",
-      "assets": {
-        "openvpn-errorfree-linux-amd64": "75a413d2357e8da8d54afb6e3dae69221132a52776f8c859482c6bfbbf37913f",
-        "openvpn-errorfree-linux-arm64": "0a00c849d0faca562c78286a762f40bfa87c3ad16f249d106158de37fc9f7494"
-      },
-      "binaryPath": "/usr/local/sbin/openvpn-errorfree",
-      "patchSource": "GubernievS/AntiZapret-VPN",
-      "sha256": "75a413d2357e8da8d54afb6e3dae69221132a52776f8c859482c6bfbbf37913f",
-      "version": "2.6-errorfree"
-    },
     "x-ui": {
-      "assets": {
-        "x-ui-linux-amd64": "a44887ab5e6bbffcd3284d9dcdf5b9c412fab1390391d45c610ddcdfb7401764",
-        "x-ui-linux-arm64": "738c802628fd2f62384a710ae99a675d7d927dcf430dd34f2d1e416f2ecb9732"
-      },
       "binaryPath": "panel/x-ui",
-      "sha256": "a44887ab5e6bbffcd3284d9dcdf5b9c412fab1390391d45c610ddcdfb7401764",
+      "sha256": "fb7b3776334fce69299f90168c8c31377b69f89c7787088e6dbf561d07b3d345",
       "version": "3.11.0-work-sun"
     },
     "xray": {
@@ -130,13 +115,13 @@
       "users"
     ]
   },
-  "generatedAtUtc": "2026-12-05T15:17:05Z",
+  "generatedAtUtc": "2026-12-07T05:39:07Z",
   "git": {
     "branch": "main",
-    "buildCommit": "625d771fe74b2df05693d640353e8d81f6cd69f4",
-    "releaseTag": "v1.5.5",
+    "buildCommit": "a838ba3f06a3ad6960ad3c73a2d5dba444c414b2",
+    "releaseTag": "v1.6.0",
     "repository": "https://github.com/greatxof/3xui-work-sun",
-    "sourceCommit": "625d771fe74b2df05693d640353e8d81f6cd69f4"
+    "sourceCommit": "a838ba3f06a3ad6960ad3c73a2d5dba444c414b2"
   },
   "project": "3xui-work-sun",
   "releaseFiles": {
@@ -144,8 +129,9 @@
     "configs/systemd/3xui-work-sun-awg.service": "326e46917054d8351738d6c15937d012952959a691f9d7559fcfc2482ee65c8a",
     "configs/systemd/3xui-work-sun.service": "9c06f65adfbe55a45f65c4bcad002bb0c1a76ad2999c7fef70fa40da1e9cd8ba",
     "configs/systemd/x-ui-openvpn@.service": "2bcd2f281affdb7db64d1c0badc1795411067b46aed55ec9967e5560432049b5",
+    "configs/systemd/x-ui-trusttunnel@.service": "05c141163fa53ee4127d9474deafd208653e050d2b628ab52ce264bda619f3ac",
     "install.sh": "b2c8d38b221fc1e03a0ac45063c91e114aaafc993faee768f61a8acbeb151729",
-    "quick-install.sh": "468e7b8602c11ed34073cc5255e8e52fc5bd567026d8133d7b458e9f53637949",
+    "quick-install.sh": "176212a50a21fe49cb0aafc1e5f34576e12a25d1dcb8ba0f13d2948f9273bee9",
     "release/3xui-pro-fork-awg.service": "42cd710c66589711a7464e251beb57dba3e495ba78b1aca50e8154638a8bdcd4",
     "release/3xui-pro-fork.service": "4dab75591a00295e56b10f2a96a65e585bbe78216c332123e96aad1cd4f5bea1",
     "release/awg_config_candidate.py": "db1c55707a0fcf1b3557a8a91ffab4dc9d4f900c1f6d4d63371320a733a06a7b",
@@ -164,36 +150,37 @@
     "release/preview_amneziawg31.py": "7ebff57d9c2172a3b834290ef58f9accb14cc6bcfc59296e9323226533dda3cc",
     "release/preview_hysteria2.py": "fea37eb3eda094f28dc3ce6377c365dde8346be92426f83ac7cd05ca433045f0",
     "release/preview_install.py": "460576e0249849a6bfa2bb917b9d8fcd4b1d6ec01d33f5a753b0fe2504fda783",
-    "release/preview_ipv6_inbounds.py": "2d1457ac6f0a3b1f2ebe5f47bb705d3373e78c66cbfc80dcffbba7a0a4df6dbc",
+    "release/preview_ipv6_inbounds.py": "aae2c5c5cd8babcc49fdaee51b6a936fd5b2245daf469b69f600a97816235915",
     "release/preview_nginx_packages.py": "6e0f6f2de0930ef827db92ef6a147fa3b517ec2c54b0fa21d0b85fa58f2c8bb7",
     "release/preview_openvpn.py": "a9461cd4e708660855432d9ded0d51b6d7e5ffaa1af98d354d4d0d8c6fbf25e4",
     "release/preview_panel_api.py": "ffcf7fa36ab994b55366d556003d718904d8dba48f051da2ff2eedb1a53fb2de",
     "release/preview_panel_inbounds.py": "b261ce7f22ffcb614fc31bd47c7afee4552b62d0022dea21a5889b989886e699",
     "release/preview_profiles.py": "57fe6e33a3c62c540f51cd9471fe0d38b0fe3e46dec1bfd804413c977f71b881",
     "release/preview_transport.py": "44e7a563313f37412e6152449b4921d56684cf0e11f51183146b339b8b8b1681",
+    "release/preview_trusttunnel.py": "d723eeb1eed0f971f920e3867d02f692f7e13b7e399f3c21f66603445f151974",
     "release/preview_two_domain.py": "d4841d544659b181ca64064e54287809ff0dbf48504b7df9d9eef53b1aa0a39d",
     "release/preview_vpn_inbounds.py": "001e5186add3cc4c6685e6dea29e7719746dfceb92be31a5a6710a7709d3318b",
     "release/preview_wireguard.py": "56fd4f17eb5a8ef5a77b1fceda87716fa5e98197e38d53360fd571c93ef8bbae",
     "release/recovery_journal.py": "2fe1cf665a29b1c960e03ae384004156f3d26104e63924d40b255e30bdc15a46",
-    "release/release_contract.py": "801e149748188e5c227083b4c13563ac3c5e9054b92cef5e8abee5d56aaa441d",
+    "release/release_contract.py": "ac5dfd74c6959d7fc3b24f65066d88b642239257a590e1cc49f795bddfad3702",
     "release/roscomvpn_sync.py": "4d81c970ad7bfdad6ee340705aad1809860ce08ee76dbd762bf3842d46e81b05",
     "release/router_export.py": "8299938786b92060304673a64cc33791d4f7cbc692e1a0b1115bcc548fd2faa2",
     "release/ru_relay.py": "35dfd532eb5095573d7674fe1d59f1e254917c4db6c65fc4c66e28b20deb4b5c",
     "release/safe_updater.py": "6db8fce7181ab73088f5b327ac3c30f0dac146b4c8e6d096f380e2d19f37d7a8",
     "release/security_hardening.py": "5aa7c3e9c897fa2b9929ccb7b8da55e37218276757746273ee0b8dff90e332ee",
     "release/sub_aggregator.py": "deabe1a7385fb3028a862d61204634ae9d9ce4d3479ef1d07787f6ffaac4ca6d",
-    "release/sub_sort_order.py": "2c37315738fdd897ba310399b43c05b330e6d8677a63688a43f7336e6f5bb9ab",
+    "release/sub_sort_order.py": "8ca1d373ce4fc5ccf10bb6e4c10cfc871dca09482e555271727124b14e4adbfe",
     "release/udp_443_redirect.py": "b841cf8ebb2104f9e150da2ae56ac07695a52abfbc5d83aa33a6952cc994c33c",
     "release/universal_installer.py": "ee39b7782d1df8cb75e16916c48d9d1353fafdda6f252d7611558fad81ae8f0d",
     "release/upgrade_candidate.py": "45285bbbc2ce8bbe22c77c8e811a36ea8d2b0a0354bca6dd2a29f5b1e6c6c19e",
     "release/veth_guard.py": "f3307432829b3aa1a35ee4cfeae715a1a35d4fe7fbe22b1ee7db6e14360e8bc3",
-    "release/vps_geo_remark.py": "5fca639b697c0ea3534fb874bee300c15ebbe4731cc1305bfe10cadd6847498d",
+    "release/vps_geo_remark.py": "d5f7c0db20468c89cf882001e8e18a1d6d60f4392bf604eef11454b2a63cca9f",
     "release/warp_presets.py": "af2b6f8d705b8e0a3f9da3f3321f1ae2c4646fe218c32346ddfb6abed542f169",
-    "release/work_sun_cli.py": "cd71fd8b13839ff3410f3f6b58f496c8ac01e4d46cbb97cbf245a453893b6a37",
+    "release/work_sun_cli.py": "8811d79882f7b6e432a6eb8675d774d1ee0e35e7d71d103f08f4e0d0ee06b060",
     "release/xhttp_hardening.py": "ab8ac2b976cd16735ef1a18d8ecc27cbe1ea3d54d5fa0a4354e5a14b27085fba",
     "release/xray_core_manager.py": "91ee00f9f4633611bf3906fc8c300653e270d8b7dd370af402f2039f0f6661a6",
     "release/xray_preflight.py": "ba67a30b3c39e25a873ddb40e90572122b869fa5aa9d2acdb89854334d0d62f7",
-    "scripts/generate_release_manifest.py": "953063d66d7e8485b94bb10e573774988b0afca0527ef12347ee0ce4b289e6c0",
+    "scripts/generate_release_manifest.py": "16ac1c209fcf154cc2514972df16de8bad460bb452968cd6d759f772e423b0b5",
     "scripts/generate_release_notes.py": "e035c47efc1433f39cc63feb44d151fae0f977df528c21055406c5a0535c805d",
     "scripts/mtu_pqtls_matrix.py": "fbcca9cc4df83dc7db2893c7c2cf70f3c0d50491e8e8335fbd516ef79cdc2122",
     "scripts/secret_scan.py": "004c19a5dd706993a1456eed2cd2fd267caea4fbc6751d48ddcff4e42812e94c",
@@ -201,7 +188,7 @@
     "uninstall.sh": "c6898504d56a105aef25834b9181d7c5a23836239d4784cdc81a5c182d30fb75",
     "upgrade.sh": "7d93e66b6345b079c51dd94fca9d933e4f1a0ca629be898c14213be8df84442b"
   },
-  "releaseStatus": "RELEASED",
+  "releaseStatus": "CANDIDATE",
   "schemaVersion": 1,
   "signature": {
     "algorithm": "Ed25519",
