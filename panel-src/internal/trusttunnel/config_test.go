@@ -1,10 +1,18 @@
 package trusttunnel
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"math/big"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRenderVPNTOMLAndSSRFProtection(t *testing.T) {
@@ -372,4 +380,102 @@ func TestClientExportExternalPort443AndMutualExclusionAuthKey(t *testing.T) {
 	if dec.CustomSNI != "tt.example.com" || len(dec.CertificateDER) == 0 {
 		t.Fatalf("expected customSNI and pinned DER cert in deep link: sni=%q derLen=%d", dec.CustomSNI, len(dec.CertificateDER))
 	}
+}
+
+func TestSelfSignedCertIsCAAndReissuesLegacyNonCACert(t *testing.T) {
+	certPEM, keyPEM, err := GenerateSelfSignedCert("vpn.example.com", "cdn.example.com")
+	if err != nil {
+		t.Fatalf("GenerateSelfSignedCert: %v", err)
+	}
+	cert, err := parseLeafCertFromPEM(certPEM)
+	if err != nil {
+		t.Fatalf("parseLeafCertFromPEM: %v", err)
+	}
+	if !cert.BasicConstraintsValid || !cert.IsCA {
+		t.Fatalf("expected BasicConstraintsValid=true and IsCA=true, got %v/%v", cert.BasicConstraintsValid, cert.IsCA)
+	}
+	if cert.KeyUsage&x509.KeyUsageCertSign == 0 {
+		t.Fatalf("expected x509.KeyUsageCertSign in KeyUsage, got %v", cert.KeyUsage)
+	}
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM([]byte(certPEM)) {
+		t.Fatal("failed to append self-signed cert to root pool")
+	}
+	if _, err := cert.Verify(x509.VerifyOptions{
+		DNSName:   "cdn.example.com",
+		Roots:     pool,
+		KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}); err != nil {
+		t.Fatalf("self-signed CA:TRUE cert failed chain verify against itself: %v", err)
+	}
+
+	// Build a legacy self-signed cert with IsCA=false and verify Manager.Ensure automatically reissues it.
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatalf("GenerateKey: %v", err)
+	}
+	now := time.Now().UTC()
+	legacyTmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(9999),
+		Subject:               pkix.Name{CommonName: "vpn.example.com"},
+		NotBefore:             now.Add(-time.Hour),
+		NotAfter:              now.Add(24 * time.Hour),
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+		IsCA:                  false,
+		DNSNames:              []string{"vpn.example.com", "cdn.example.com"},
+	}
+	legacyDER, err := x509.CreateCertificate(rand.Reader, legacyTmpl, legacyTmpl, &priv.PublicKey, priv)
+	if err != nil {
+		t.Fatalf("CreateCertificate legacy: %v", err)
+	}
+	legacyKeyDER, err := x509.MarshalECPrivateKey(priv)
+	if err != nil {
+		t.Fatalf("MarshalECPrivateKey: %v", err)
+	}
+	legacyCertPEM := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: legacyDER}))
+	legacyKeyPEM := string(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: legacyKeyDER}))
+
+	if CertCoversHostnames(legacyCertPEM, []string{"vpn.example.com", "cdn.example.com"}) {
+		t.Fatal("expected legacy self-signed IsCA=false cert to fail CertCoversHostnames")
+	}
+
+	tmp := t.TempDir()
+	runner := &fakeRunner{active: map[string]bool{}}
+	inst := Instance{
+		Id:     23,
+		Tag:    "TT-DECOY-SNI",
+		Port:   28446,
+		Enable: true,
+		Settings: InboundSettings{
+			Hostname:   "vpn.example.com",
+			CustomSNI:  "cdn.example.com",
+			TLSMode:    TLSModeSelfSigned,
+			ServerCert: legacyCertPEM,
+			ServerKey:  legacyKeyPEM,
+		},
+	}
+	mgr := NewManager()
+	mgr.ConfigDir = filepath.Join(tmp, "tt")
+	mgr.ACMEDir = filepath.Join(tmp, "acme")
+	mgr.runner = runner
+	mgr.setupNetFn = func(_ NetworkConfig, _ cmdRunner) error { return nil }
+	mgr.cleanupNetFn = func(_ NetworkConfig, _ cmdRunner) {}
+
+	if err := mgr.Ensure(inst); err != nil {
+		t.Fatalf("mgr.Ensure reissue legacy cert: %v", err)
+	}
+	diskCert, err := os.ReadFile(filepath.Join(mgr.ConfigDir, "instance-23", "server.crt"))
+	if err != nil {
+		t.Fatalf("read reissued server.crt: %v", err)
+	}
+	if string(diskCert) == legacyCertPEM {
+		t.Fatal("expected Manager.Ensure to reissue legacy IsCA=false cert on disk")
+	}
+	reissued, err := parseLeafCertFromPEM(string(diskCert))
+	if err != nil || !reissued.IsCA || reissued.KeyUsage&x509.KeyUsageCertSign == 0 {
+		t.Fatalf("reissued cert must have IsCA=true and KeyUsageCertSign, err=%v isCA=%v", err, reissued != nil && reissued.IsCA)
+	}
+	_ = keyPEM
 }

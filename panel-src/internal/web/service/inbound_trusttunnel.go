@@ -111,6 +111,23 @@ func (s *InboundService) desiredTrustTunnelInstances(db *gorm.DB, inbounds []*mo
 			}
 		}
 		inst.ActiveClients = active
+		if inst.Settings.TLSMode == trusttunnel.TLSModeSelfSigned {
+			hostname := strings.Trim(strings.TrimSpace(inst.Settings.Hostname), "[]")
+			if hostname == "" {
+				hostname = strings.Trim(strings.TrimSpace(ib.ShareAddr), "[]")
+			}
+			if hostname == "" {
+				hostname = fmt.Sprintf("tt-%d.local", ib.Id)
+			}
+			extraSANs := collectTrustTunnelExtraSANs(inst.Settings, ib.ShareAddr)
+			if changed, err := trusttunnel.EnsureSelfSignedCert(&inst.Settings, hostname, extraSANs...); err == nil && changed {
+				if encoded, mErr := json.MarshalIndent(inst.Settings, "", "  "); mErr == nil {
+					if uErr := db.Model(&model.Inbound{}).Where("id = ?", ib.Id).Update("settings", string(encoded)).Error; uErr != nil {
+						logger.Warningf("trusttunnel: failed to persist reissued self-signed cert for inbound %d: %v", ib.Id, uErr)
+					}
+				}
+			}
+		}
 		instances = append(instances, inst)
 	}
 	return instances, nil

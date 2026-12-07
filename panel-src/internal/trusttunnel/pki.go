@@ -108,6 +108,12 @@ func CertCoversHostnames(certPEM string, hostnames []string) bool {
 	if now.Before(cert.NotBefore) || now.After(cert.NotAfter) {
 		return false
 	}
+	// Self-signed certs pinned in TrustTunnel clients (OpenSSL X509_STORE) must be CA:TRUE with KeyUsageCertSign.
+	if bytes.Equal(cert.RawIssuer, cert.RawSubject) {
+		if !cert.BasicConstraintsValid || !cert.IsCA || cert.KeyUsage&x509.KeyUsageCertSign == 0 {
+			return false
+		}
+	}
 	for _, h := range hostnames {
 		clean := strings.Trim(strings.TrimSpace(h), "[]")
 		if clean == "" {
@@ -167,9 +173,10 @@ func GenerateSelfSignedCert(hostname string, extraSANs ...string) (certPEM, keyP
 		},
 		NotBefore:             now.Add(-1 * time.Hour),
 		NotAfter:              now.AddDate(certValidityYears, 0, 0),
-		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
+		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,
+		IsCA:                  true,
 	}
 	for _, s := range sans {
 		if ip := net.ParseIP(s); ip != nil {
