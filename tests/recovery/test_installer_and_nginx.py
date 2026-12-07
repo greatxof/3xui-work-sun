@@ -98,7 +98,15 @@ class InstallerAndNginxContractTests(unittest.TestCase):
             sys_dir = root / 'systemd'
             sys_dir.mkdir(parents=True)
             copied = ui.install_systemd_templates(REPO_ROOT, systemd_dir=sys_dir)
-            self.assertEqual({p.name for p in copied}, {'3xui-work-sun.service', '3xui-work-sun-awg.service', 'x-ui-openvpn@.service'})
+            self.assertEqual(
+            {p.name for p in copied},
+            {
+                '3xui-work-sun.service',
+                '3xui-work-sun-awg.service',
+                'x-ui-openvpn@.service',
+                'x-ui-trusttunnel@.service',
+            },
+        )
             unit_text = (sys_dir / '3xui-work-sun.service').read_text(encoding='utf-8')
             self.assertIn('UMask=0077', unit_text)
             self.assertIn('NoNewPrivileges=true', unit_text)

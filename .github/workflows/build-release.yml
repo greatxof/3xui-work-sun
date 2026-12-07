@@ -144,6 +144,61 @@ jobs:
             out/openvpn-errorfree-linux-${{ matrix.arch }}.sha256
             out/openvpn-errorfree-version.txt
 
+  package-trusttunnel:
+    name: Package verified trusttunnel-endpoint (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            upstream_arch: x86_64
+            expected_sha256: "29fd330eafab37eb8ab668dcbd57aa8f99b46e26b268e5dc9b416a483fadca97"
+          - arch: arm64
+            upstream_arch: aarch64
+            expected_sha256: "b82795893d50ea1ffe92fe5712d14282a024e87ee968cca25afdc4cb0aae6238"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download and verify TrustTunnel v1.3.1 (${{ matrix.arch }})
+        run: |
+          set -euo pipefail
+          TT_VER="v1.3.1"
+          TARBALL="trusttunnel-${TT_VER}-linux-${{ matrix.upstream_arch }}.tar.gz"
+          URL="https://github.com/TrustTunnel/TrustTunnel/releases/download/${TT_VER}/${TARBALL}"
+          mkdir -p /tmp/tt-unpack "${GITHUB_WORKSPACE}/out"
+          curl --proto '=https' --tlsv1.2 -fsSL --connect-timeout 30 "${URL}" -o "/tmp/${TARBALL}"
+          ACTUAL_SHA="$(sha256sum "/tmp/${TARBALL}" | awk '{print $1}')"
+          [[ "${ACTUAL_SHA}" == "${{ matrix.expected_sha256 }}" ]] || {
+            echo "ERROR: TrustTunnel tarball SHA-256 mismatch: expected ${{ matrix.expected_sha256 }}, got ${ACTUAL_SHA}" >&2
+            exit 1
+          }
+          tar -xzf "/tmp/${TARBALL}" -C /tmp/tt-unpack
+          BIN_SRC="$(find /tmp/tt-unpack -type f -name 'trusttunnel_endpoint' | head -n 1)"
+          SIG_SRC="$(find /tmp/tt-unpack -type f -name 'trusttunnel_endpoint.sig' | head -n 1)"
+          [[ -n "${BIN_SRC}" && -f "${BIN_SRC}" ]] || { echo "ERROR: trusttunnel_endpoint missing in archive" >&2; exit 1; }
+          if [[ -n "${SIG_SRC}" && -f "${SIG_SRC}" ]] && command -v gpg >/dev/null 2>&1; then
+            gpg --batch --keyserver hkps://keys.openpgp.org --recv-keys 28645AC9776EC4C00BCE2AFC0FE641E7235E2EC6 || true
+            gpg --batch --verify "${SIG_SRC}" "${BIN_SRC}" || echo "WARN: GPG keyserver verify skipped (tarball SHA-256 already verified)"
+          fi
+          OUT_BIN="${GITHUB_WORKSPACE}/out/trusttunnel-endpoint-linux-${{ matrix.arch }}"
+          cp "${BIN_SRC}" "${OUT_BIN}"
+          chmod 0755 "${OUT_BIN}"
+          python3 - "${OUT_BIN}" "${{ matrix.arch }}" <<'PY'
+          import pathlib, sys
+          data = pathlib.Path(sys.argv[1]).read_bytes()[:20]
+          want = b'\x3e\x00' if sys.argv[2] == 'amd64' else b'\xb7\x00'
+          assert data[:6] == b'\x7fELF\x02\x01' and data[18:20] == want, f'invalid ELF64 for {sys.argv[2]}'
+          PY
+          (cd "${GITHUB_WORKSPACE}/out" && sha256sum "trusttunnel-endpoint-linux-${{ matrix.arch }}" > "trusttunnel-endpoint-linux-${{ matrix.arch }}.sha256")
+          file "${OUT_BIN}"
+
+      - name: Upload trusttunnel-endpoint artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: trusttunnel-endpoint-linux-${{ matrix.arch }}
+          path: |
+            out/trusttunnel-endpoint-linux-${{ matrix.arch }}
+            out/trusttunnel-endpoint-linux-${{ matrix.arch }}.sha256
+
   build-panel:
     name: Build x-ui static binaries (amd64 & arm64, CGO_ENABLED=0)
     runs-on: ubuntu-latest
@@ -208,7 +263,7 @@ jobs:
   publish-release:
     name: Publish GitHub Release Notes & Assets
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [build-openvpn-errorfree, build-panel]
+    needs: [build-openvpn-errorfree, package-trusttunnel, build-panel]
     runs-on: ubuntu-latest
     permissions:
       contents: write

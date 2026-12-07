@@ -193,6 +193,9 @@ def build_manifest(
     openvpn_binary=None,
     openvpn_arm64_binary=None,
     openvpn_version='2.6-errorfree',
+    trusttunnel_binary=None,
+    trusttunnel_arm64_binary=None,
+    trusttunnel_version=contract.PINNED_TRUSTTUNNEL_VERSION,
     generated_at_utc=None,
     go_version=None,
     node_version=None,
@@ -253,6 +256,31 @@ def build_manifest(
             'binaryPath': '/usr/local/sbin/openvpn-errorfree',
             'sha256': amd64_sha,
             'assets': ovpn_assets,
+        }
+
+    trusttunnel_component = None
+    if trusttunnel_binary is not None:
+        tt_amd64_path = path_safety.safe_confined_path(
+            trusttunnel_binary,
+            allowed_roots=(*path_safety.default_allowed_roots(), repo_root),
+        )
+        contract.check_elf64_arch(tt_amd64_path, 'amd64')
+        tt_amd64_sha = contract.sha256_file(tt_amd64_path)
+        tt_assets = {'trusttunnel-endpoint-linux-amd64': tt_amd64_sha}
+        if trusttunnel_arm64_binary is not None:
+            tt_arm64_path = path_safety.safe_confined_path(
+                trusttunnel_arm64_binary,
+                allowed_roots=(*path_safety.default_allowed_roots(), repo_root),
+            )
+            contract.check_elf64_arch(tt_arm64_path, 'arm64')
+            tt_assets['trusttunnel-endpoint-linux-arm64'] = contract.sha256_file(tt_arm64_path)
+        trusttunnel_component = {
+            'version': str(trusttunnel_version),
+            'upstream': 'TrustTunnel/TrustTunnel',
+            'gpgFingerprint': contract.PINNED_TRUSTTUNNEL_GPG_FPR,
+            'binaryPath': '/usr/local/sbin/trusttunnel-endpoint',
+            'sha256': tt_amd64_sha,
+            'assets': tt_assets,
         }
 
     git_branch = branch or _git_output(repo_root, 'rev-parse', '--abbrev-ref', 'HEAD') or 'main'
@@ -332,6 +360,8 @@ def build_manifest(
     }
     if openvpn_component is not None:
         manifest['components']['openvpn-errorfree'] = openvpn_component
+    if trusttunnel_component is not None:
+        manifest['components']['trusttunnel-endpoint'] = trusttunnel_component
     contract.validate_manifest_structure(manifest)
     return manifest
 
@@ -377,6 +407,9 @@ def main():
     parser.add_argument('--openvpn-binary', type=Path, help='path to openvpn-errorfree-linux-amd64 ELF64 binary')
     parser.add_argument('--openvpn-arm64-binary', type=Path, help='optional path to openvpn-errorfree-linux-arm64 ELF64 binary')
     parser.add_argument('--openvpn-version', default='2.6-errorfree', help='OpenVPN (Error-Free) version string')
+    parser.add_argument('--trusttunnel-binary', type=Path, help='path to trusttunnel-endpoint-linux-amd64 ELF64 binary')
+    parser.add_argument('--trusttunnel-arm64-binary', type=Path, help='optional path to trusttunnel-endpoint-linux-arm64 ELF64 binary')
+    parser.add_argument('--trusttunnel-version', default=contract.PINNED_TRUSTTUNNEL_VERSION, help='TrustTunnel endpoint version string')
     parser.add_argument('--sign-key', type=Path, help='external Ed25519 private key PEM outside repository')
     parser.add_argument('--timestamp', help='override generatedAtUtc for reproducible builds')
     args = parser.parse_args()
@@ -395,6 +428,9 @@ def main():
         openvpn_binary=args.openvpn_binary.resolve() if args.openvpn_binary else None,
         openvpn_arm64_binary=args.openvpn_arm64_binary.resolve() if args.openvpn_arm64_binary else None,
         openvpn_version=args.openvpn_version,
+        trusttunnel_binary=args.trusttunnel_binary.resolve() if args.trusttunnel_binary else None,
+        trusttunnel_arm64_binary=args.trusttunnel_arm64_binary.resolve() if args.trusttunnel_arm64_binary else None,
+        trusttunnel_version=args.trusttunnel_version,
         generated_at_utc=args.timestamp,
     )
     out_path, sig_path = write_and_sign_manifest(

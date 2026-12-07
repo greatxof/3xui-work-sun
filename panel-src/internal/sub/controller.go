@@ -439,16 +439,30 @@ func (a *SUBController) buildSubPageData(c *gin.Context) (PageData, bool) {
 	if ovpnErr != nil {
 		logger.Warning("sub: load OpenVPN profiles failed:", ovpnErr)
 	}
-	if err != nil || (subs == nil && len(ovpnProfiles) == 0) {
+	ttProfiles, ttEmails, ttTraffic, ttErr := subReq.GetTrustTunnelProfiles(subId, scheme, hostWithPort, a.subPath)
+	if ttErr != nil {
+		logger.Warning("sub: load TrustTunnel profiles failed:", ttErr)
+	}
+	if err != nil || (subs == nil && len(ovpnProfiles) == 0 && len(ttProfiles) == 0) {
 		writeSubError(c, err)
 		return PageData{}, false
 	}
 	if subs == nil {
 		subs = []string{}
-		emails = ovpnEmails
-		traffic = ovpnTraffic
-	} else if len(ovpnEmails) > 0 {
-		emails = append(emails, ovpnEmails...)
+		if len(ovpnProfiles) > 0 {
+			emails = ovpnEmails
+			traffic = ovpnTraffic
+		} else {
+			emails = ttEmails
+			traffic = ttTraffic
+		}
+	} else {
+		if len(ovpnEmails) > 0 {
+			emails = append(emails, ovpnEmails...)
+		}
+		if len(ttEmails) > 0 {
+			emails = append(emails, ttEmails...)
+		}
 	}
 	subURL, subJsonURL, subClashURL := subReq.BuildURLs(a.subPath, a.subJsonPath, a.subClashPath, subId)
 	if !a.jsonEnabled {
@@ -466,6 +480,7 @@ func (a *SUBController) buildSubPageData(c *gin.Context) (PageData, bool) {
 	page := subReq.BuildPageData(subId, hostHeader, traffic, lastOnline, subs, emails, subURL, subJsonURL, subClashURL, basePathStr, metadata.Title, metadata.SupportURL)
 	page.SubAnnounce = metadata.Announce
 	page.OpenVPNProfiles = ovpnProfiles
+	page.TrustTunnelProfiles = ttProfiles
 	return page, true
 }
 
@@ -752,7 +767,8 @@ func (a *SUBController) subPageContext(page PageData) map[string]any {
 		"subUpdates":    updateHours,
 		"links":           page.Result,
 		"emails":          page.Emails,
-		"openvpnProfiles": page.OpenVPNProfiles,
+		"openvpnProfiles":     page.OpenVPNProfiles,
+		"trusttunnelProfiles": page.TrustTunnelProfiles,
 		"datepicker":      datepicker,
 		"announce":        page.SubAnnounce,
 	}
@@ -796,6 +812,10 @@ func applyHwidHeaders(c *gin.Context, result service.HwidGateResult) {
 func (a *SUBController) subAction(c *gin.Context) {
 	if c.Param("subid") == "ovpn" {
 		a.serveOpenVPNProfile(c)
+		return
+	}
+	if c.Param("subid") == "trusttunnel" {
+		a.serveTrustTunnelProfile(c)
 		return
 	}
 	if c.Param("subid") == "roscomvpn" {
@@ -885,6 +905,30 @@ func (a *SUBController) serveOpenVPNProfile(c *gin.Context) {
 	safeName := asciiSafeFilename(email)
 	c.Header("Content-Disposition", `attachment; filename="`+safeName+`.ovpn"`)
 	c.Header("Content-Type", "application/x-openvpn-profile")
+	if c.Request.Method == http.MethodHead {
+		c.Status(http.StatusOK)
+		return
+	}
+	c.String(http.StatusOK, profile)
+}
+
+func (a *SUBController) serveTrustTunnelProfile(c *gin.Context) {
+	action := c.Param("action")
+	token, ok := strings.CutSuffix(action, ".toml")
+	if !ok || strings.TrimSpace(token) == "" {
+		c.Status(http.StatusNotFound)
+		return
+	}
+	_, host, _, _ := a.subService.ResolveRequest(c)
+	subReq := a.subService.ForRequest(host)
+	email, profile, status, err := subReq.ResolveTrustTunnelProfile(token, host)
+	if err != nil {
+		c.Status(status)
+		return
+	}
+	safeName := asciiSafeFilename(email)
+	c.Header("Content-Disposition", `attachment; filename="`+safeName+`-trusttunnel.toml"`)
+	c.Header("Content-Type", "application/toml; charset=utf-8")
 	if c.Request.Method == http.MethodHead {
 		c.Status(http.StatusOK)
 		return

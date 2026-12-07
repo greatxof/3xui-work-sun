@@ -98,10 +98,11 @@ export interface ClientSpeedEntry {
   down: number;
 }
 
-type ClientSpeedSource = 'xray' | 'tuic' | 'openvpn' | 'amneziawg';
+type ClientSpeedSource = 'xray' | 'tuic' | 'openvpn' | 'amneziawg' | 'trusttunnel';
 
 function normalizeClientSpeedSource(raw: unknown): ClientSpeedSource {
-  if (raw === 'tuic' || raw === 'openvpn' || raw === 'amneziawg') return raw;
+  if (raw === 'tuic' || raw === 'openvpn' || raw === 'amneziawg' || raw === 'trusttunnel')
+    return raw;
   return 'xray';
 }
 
@@ -315,6 +316,7 @@ export function useClients(options: UseClientsOptions = {}) {
     tuic: 0,
     openvpn: 0,
     amneziawg: 0,
+    trusttunnel: 0,
   });
   const clientSpeed = useMemo(() => {
     const combined: Record<string, ClientSpeedEntry> = {};

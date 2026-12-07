@@ -11,6 +11,7 @@ import {
   MasqueClientSchema,
   MtprotoClientSchema,
   OpenvpnClientSchema,
+  TrustTunnelClientSchema,
   ShadowsocksClientSchema,
   TrojanClientSchema,
   TuicClientSchema,
@@ -305,6 +306,8 @@ function clientSchemaForProtocol(protocol: string): z.ZodType | null {
       return MasqueClientSchema;
     case 'openvpn':
       return OpenvpnClientSchema;
+    case 'trusttunnel':
+      return TrustTunnelClientSchema;
     default:
       return null;
   }

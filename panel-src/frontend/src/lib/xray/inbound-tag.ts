@@ -22,6 +22,7 @@ function inboundTransports(
     protocol === 'openvpn'
   )
     return UDP;
+  if (protocol === 'trusttunnel') return TCP | UDP;
   if (protocol === 'masque') return masqueTransports(streamSettings);
 
   let bits: TransportBits = 0;

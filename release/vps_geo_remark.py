@@ -41,6 +41,8 @@ _PROTOCOL_TITLES = {
     'OPENVPN': '🛡️ OpenVPN (Error-Free)',
     'OPENVPN-UDP-IPV6': '🛡️ OpenVPN [IPv6 UDP]',
     'OPENVPN-TCP-IPV6': '🛡️ OpenVPN [IPv6 TCP]',
+    'TRUSTTUNNEL': '🛡️ TrustTunnel',
+    'TRUSTTUNNEL-IPV6': '🛡️ TrustTunnel [IPv6]',
 }
 
 

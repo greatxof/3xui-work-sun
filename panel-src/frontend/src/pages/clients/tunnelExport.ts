@@ -34,6 +34,21 @@ export function buildOpenVPNFileName(email: string | undefined): string {
   return `${sanitizeExportFileStem(email)}.ovpn`;
 }
 
+export function buildTrustTunnelPanelExportUrl(
+  inboundId: number,
+  email: string,
+  format?: 'toml',
+): string {
+  const base = buildPanelApiUrl(
+    `panel/api/inbounds/${inboundId}/trusttunnel/${encodeURIComponent(email)}`,
+  );
+  return format === 'toml' ? `${base}?format=toml` : base;
+}
+
+export function buildTrustTunnelFileName(email: string | undefined): string {
+  return `${sanitizeExportFileStem(email)}-trusttunnel.toml`;
+}
+
 export function buildMikroTikPanelExportUrl(inboundId: number, email: string): string {
   return buildPanelApiUrl(`panel/api/inbounds/${inboundId}/mikrotik/${encodeURIComponent(email)}`);
 }

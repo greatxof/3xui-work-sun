@@ -103,7 +103,8 @@ export function canEnableSniffing(values: { protocol: string }): boolean {
     values.protocol !== 'mtproto' &&
     values.protocol !== 'amneziawg' &&
     values.protocol !== 'tuic' &&
-    values.protocol !== 'openvpn'
+    values.protocol !== 'openvpn' &&
+    values.protocol !== 'trusttunnel'
   );
 }
 

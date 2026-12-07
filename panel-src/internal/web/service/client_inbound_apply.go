@@ -284,7 +284,7 @@ func (s *ClientService) delInboundClients(inboundSvc *InboundService, inboundId 
 			continue
 		}
 		if oldInbound.NodeID == nil {
-			if oldInbound.Protocol == model.OpenVPN {
+			if oldInbound.Protocol == model.OpenVPN || oldInbound.Protocol == model.TrustTunnel {
 				continue
 			}
 			if t.needApiDel && t.notDepleted {
@@ -319,6 +319,9 @@ func (s *ClientService) delInboundClients(inboundSvc *InboundService, inboundId 
 			}
 		}
 		inboundSvc.applyLocalOpenVPN(oldInbound.Id, killed...)
+	}
+	if oldInbound.NodeID == nil && oldInbound.Protocol == model.TrustTunnel {
+		inboundSvc.applyLocalTrustTunnel(oldInbound.Id)
 	}
 
 	return needRestart, nil
@@ -515,6 +518,11 @@ func (s *ClientService) AddInboundClient(inboundSvc *InboundService, data *model
 			return false, oErr
 		}
 	}
+	if oldInbound.Protocol == model.TrustTunnel {
+		if ttErr := prepareTrustTunnelAddedClients(oldInbound, clients, interfaceClients); ttErr != nil {
+			return false, ttErr
+		}
+	}
 
 	var portCtx portConflictContext
 	if oldInbound.Protocol == model.AmneziaWG {
@@ -681,6 +689,8 @@ func (s *ClientService) AddInboundClient(inboundSvc *InboundService, data *model
 			inboundSvc.applyLocalTuic(oldInbound.Id)
 		} else if oldInbound.Protocol == model.OpenVPN {
 			inboundSvc.applyLocalOpenVPN(oldInbound.Id)
+		} else if oldInbound.Protocol == model.TrustTunnel {
+			inboundSvc.applyLocalTrustTunnel(oldInbound.Id)
 		} else {
 			for _, client := range clients {
 				if len(client.Email) == 0 {
@@ -960,6 +970,11 @@ func (s *ClientService) UpdateInboundClient(inboundSvc *InboundService, data *mo
 					return false, oErr
 				}
 			}
+			if oldInbound.Protocol == model.TrustTunnel && clientIndex >= 0 && clientIndex < len(oldClients) {
+				if ttErr := prepareTrustTunnelUpdatedClient(oldInbound, &oldClients[clientIndex], &clients[0], newMap); ttErr != nil {
+					return false, ttErr
+				}
+			}
 			if oldClientMap != nil && sameClientConfigExceptUpdatedAt(oldClientMap, newMap) {
 				if v, ok2 := oldClientMap["updated_at"]; ok2 {
 					newMap["updated_at"] = v
@@ -1146,6 +1161,8 @@ func (s *ClientService) UpdateInboundClient(inboundSvc *InboundService, data *mo
 					killed = []string{oldEmail}
 				}
 				inboundSvc.applyLocalOpenVPN(oldInbound.Id, killed...)
+			} else if oldInbound.Protocol == model.TrustTunnel {
+				inboundSvc.applyLocalTrustTunnel(oldInbound.Id)
 			} else {
 				if oldClients[clientIndex].Enable {
 					err1 := rt.RemoveUser(context.Background(), oldInbound, oldEmail)
@@ -1356,6 +1373,8 @@ func (s *ClientService) DelInboundClientByEmail(inboundSvc *InboundService, inbo
 				inboundSvc.applyLocalTuic(oldInbound.Id)
 			} else if oldInbound.Protocol == model.OpenVPN {
 				inboundSvc.applyLocalOpenVPN(oldInbound.Id, email)
+			} else if oldInbound.Protocol == model.TrustTunnel {
+				inboundSvc.applyLocalTrustTunnel(oldInbound.Id)
 			} else if needApiDel {
 				// Local inbound: a disabled client isn't in the running Xray, so only
 				// a live one (needApiDel) needs an API removal.

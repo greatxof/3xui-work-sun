@@ -17,8 +17,10 @@ flowchart LR
     WAN -->|"UDP 51820"| WG["Xray Child: WireGuard (noKernelTun)"]
     WAN -->|"UDP 29177"| AWG["x-ui MainPID: Embedded AmneziaWG 3.1"]
     WAN -->|"UDP 41194"| OVPN4["x-ui-openvpn@ID: openvpn-errorfree (IPv4)"]
+    WAN -->|"TCP+UDP 28443"| TT4["x-ui-trusttunnel@ID: trusttunnel-endpoint (IPv4)"]
     WAN -->|"IPv6 TCP 20443 / 20444"| XRAY6["Xray Child: Dedicated IPv6 REALITY Vision & XHTTP"]
     WAN -->|"IPv6 UDP 21194 / TCP 21195"| OVPN6["x-ui-openvpn@ID: Dedicated IPv6 UDP6 & TCP6 + NAT66"]
+    WAN -->|"IPv6 TCP+UDP 28444"| TT6["x-ui-trusttunnel@ID: Dedicated IPv6 TrustTunnel"]
 
     NGINX -->|"Self-Steal / Decoy HTTPS"| WEB["/var/www/3xui-work-sun/active (HTML5 Placeholder)"]
     NGINX -->|"XHTTP stream-up"| XRAY_P1["Xray Child: P1 VLESS XHTTP TLS (127.0.0.1:19441)"]
@@ -31,7 +33,7 @@ flowchart LR
 ```
 
 ### Поддерживаемые роли развёртывания
-1. **`--role server` (по умолчанию):** Полноценный VPN-узел с панелью `x-ui`, SQLite БД, двухдоменным `Nginx` + ACME SAN TLS, веб-заглушкой, 8 стартовыми IPv4-инбаундами и (при `--ipv6 enable`) 4 выделенными IPv6-инбаундами (`SubSortIndex` `1..12`).
+1. **`--role server` (по умолчанию):** Полноценный VPN-узел с панелью `x-ui`, SQLite БД, двухдоменным `Nginx` + ACME SAN TLS, веб-заглушкой, 9 стартовыми IPv4-инбаундами (включая `OpenVPN Error-Free` и `TrustTunnel`) и (при `--ipv6 enable`) 5 выделенными IPv6-инбаундами (`SubSortIndex` `1..14`).
 2. **`--role ru-relay`:** Лёгкий транзитный узел (`release/ru_relay.py`) — прозрачный `Nginx stream` TCP/UDP `:443` ретранслятор до зарубежного `--upstream` без установки панели, SQLite и ACME.
 
 ---
@@ -69,7 +71,7 @@ flowchart LR
 
 ### 3.3. Изолированный учёт трафика и Live Speed (`v1.5.1+`)
 - Счётчики трафика инбаундов привязаны строго к `id = ? AND node_id IS NULL`, исключая перетекание байтов между `OpenVPN` и `AmneziaWG` даже при общем `email` клиента на классических инбаундах.
-- Фоновые джобы (`XrayTrafficJob`, `OpenVPNJob`, `AmneziaWGJob`) транслируют по WebSocket события `traffic` с тегом источника (`trafficSource`: `xray`, `openvpn`, `amneziawg`, `tuic`, `node`) и фактическим интервалом `*IntervalMs`; фронтенд хранит скорости в независимых бакетах и суммирует их без взаимного затирания.
+- Фоновые джобы (`XrayTrafficJob`, `OpenVPNJob`, `TrustTunnelJob`, `AmneziaWGJob`) транслируют по WebSocket события `traffic` с тегом источника (`trafficSource`: `xray`, `openvpn`, `trusttunnel`, `amneziawg`, `tuic`, `node`) и фактическим интервалом `*IntervalMs`; фронтенд хранит скорости в независимых бакетах и суммирует их без взаимного затирания.
 
 ### 3.4. Генерация подписок и автосинк `roscomvpn-routing`
 - Внутри процесса `x-ui` каждые 6 часов работает сериализованный планировщик `StartAutoSync`, скачивающий 36 файлов правил и гео-баз `hydraponique/roscomvpn-routing` во временный staging-каталог с атомарной подменой локального кеша (при сбое сети старый кеш сохраняется на 100%).
@@ -88,7 +90,9 @@ flowchart LR
 | `/opt/3xui-pro-fork/` | Исполняемые файлы `panel/x-ui`, `panel/bin/xray-linux-*`, `geoip.dat`, `geosite.dat`, `awg/` | `0700`–`0755`, `root` |
 | `/opt/3xui-work-sun/` | Код оркестратора `release/`, `web/`, `scripts/`, `configs/`, `release-manifest.json{,.sig}` | `0755` / `0644`, `root` |
 | `/usr/local/sbin/openvpn-errorfree` | Системный бинарник OpenVPN с патчем AntiZapret `Error-Free` UDP | `0755`, `root` |
+| `/usr/local/sbin/trusttunnel-endpoint` | Верифицированный бинарник TrustTunnel Endpoint (`v1.3.1`, Apache-2.0) | `0755`, `root` |
 | `/etc/x-ui/openvpn/` | Серверные конфиги, ECDSA P-256 PKI, CRL и ключи `tls-crypt` каждого инстанса | `0755` / `0600`, `root` |
+| `/etc/x-ui/trusttunnel/` | Изолированные каталоги `instance-<id>/` (`vpn.toml`, `hosts.toml`, `credentials.toml`, `rules.toml`, self-signed TLS) | `0700` / `0600`, `root` |
 | `/var/lib/3xui-pro-fork/` | Рабочая БД `x-ui.db` (25 таблиц: 24 прикладные + `sqlite_sequence`), state-файлы панели | `0700` / `0600`, `root` |
 | `/var/lib/3xui-work-sun/` | `installed-release.json`, `web-state.json`, `xray-core-state.json`, `dualstack-state.json` | `0700` / `0600`, `root` |
 | `/root/backups/3xui-work-sun/` | Стандартизированные снапшоты `<UTC_STAMP>-<VERSION>/` для быстрого `rollback` | `0700` / `0600`, `root` |

@@ -35,7 +35,7 @@ type DBInboundInstance = InstanceType<typeof DBInbound>;
 // while recent, so returning to the page shows the last throughput immediately
 // and the next poll refreshes it.
 const SPEED_CACHE_TTL_MS = 15000;
-type InboundSpeedSource = 'xray' | 'node' | 'openvpn' | 'amneziawg';
+type InboundSpeedSource = 'xray' | 'node' | 'openvpn' | 'amneziawg' | 'trusttunnel';
 let inboundSpeedCache: {
   at: number;
   bySource: Partial<Record<InboundSpeedSource, Record<number, InboundSpeedEntry>>>;
@@ -60,8 +60,10 @@ function sameInboundSpeedMap(
   return true;
 }
 
-function normalizeInboundTrafficSource(raw: unknown): 'xray' | 'openvpn' | 'amneziawg' {
-  if (raw === 'openvpn' || raw === 'amneziawg') return raw;
+function normalizeInboundTrafficSource(
+  raw: unknown,
+): 'xray' | 'openvpn' | 'amneziawg' | 'trusttunnel' {
+  if (raw === 'openvpn' || raw === 'amneziawg' || raw === 'trusttunnel') return raw;
   return 'xray';
 }
 
@@ -94,6 +96,7 @@ const TRACKED_PROTOCOLS: readonly string[] = [
   Protocols.TUIC,
   Protocols.MASQUE,
   Protocols.OPENVPN,
+  Protocols.TRUSTTUNNEL,
 ];
 
 async function fetchSlimInbounds(): Promise<unknown[]> {
@@ -263,6 +266,7 @@ export function useInbounds() {
     node: 0,
     openvpn: 0,
     amneziawg: 0,
+    trusttunnel: 0,
   });
   const inboundSpeed = useMemo(() => {
     const combined: Record<number, InboundSpeedEntry> = {};
@@ -495,7 +499,7 @@ export function useInbounds() {
     if (!payload || typeof payload !== 'object') return;
     const p = payload as {
       traffics?: TrafficDelta[];
-      trafficSource?: 'xray' | 'openvpn' | 'amneziawg';
+      trafficSource?: 'xray' | 'openvpn' | 'amneziawg' | 'trusttunnel';
       trafficIntervalMs?: number;
       nodeTraffics?: TrafficDelta[];
       onlineClients?: string[];
@@ -548,7 +552,9 @@ export function useInbounds() {
         };
       }
       setInboundSpeedBySource((prev) =>
-        sameInboundSpeedMap(prev[source] ?? {}, nextBucket) ? prev : { ...prev, [source]: nextBucket },
+        sameInboundSpeedMap(prev[source] ?? {}, nextBucket)
+          ? prev
+          : { ...prev, [source]: nextBucket },
       );
 
       const version = ++inboundSpeedSourceVersions.current[source];

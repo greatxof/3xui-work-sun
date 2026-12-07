@@ -94,6 +94,7 @@ export function isInboundMultiUser(record: { protocol: string }): boolean {
     case 'tuic':
     case 'masque':
     case 'openvpn':
+    case 'trusttunnel':
       return true;
     default:
       return false;

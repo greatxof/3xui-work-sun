@@ -43,4 +43,5 @@ tmp/
 .stage*/
 .scannerwork/
 *.ovpn
+*trusttunnel*.toml
 sonar-project.properties

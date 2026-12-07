@@ -39,6 +39,7 @@ const (
 	TUIC        Protocol = "tuic"
 	MASQUE      Protocol = "masque"
 	OpenVPN     Protocol = "openvpn"
+	TrustTunnel Protocol = "trusttunnel"
 )
 
 // User represents a user account in the 3x-ui panel.
@@ -69,7 +70,7 @@ type Inbound struct {
 	// Xray configuration fields
 	Listen            string   `json:"listen" form:"listen"`
 	Port              int      `json:"port" form:"port" validate:"gte=0,lte=65535" example:"443"`
-	Protocol          Protocol `json:"protocol" form:"protocol" validate:"required,oneof=vmess vless trojan shadowsocks wireguard hysteria http mixed tunnel tun mtproto amneziawg tuic masque openvpn" example:"vless"`
+	Protocol          Protocol `json:"protocol" form:"protocol" validate:"required,oneof=vmess vless trojan shadowsocks wireguard hysteria http mixed tunnel tun mtproto amneziawg tuic masque openvpn trusttunnel" example:"vless"`
 	Settings          string   `json:"settings" form:"settings"`
 	StreamSettings    string   `json:"streamSettings" form:"streamSettings"`
 	Tag               string   `json:"tag" form:"tag" gorm:"unique" example:"in-443-tcp"`
@@ -933,9 +934,14 @@ type ClientReverse struct {
 
 // Client represents a client configuration for Xray inbounds with traffic limits and settings.
 type Client struct {
-	ID         string         `json:"id,omitempty"`       // Unique client identifier
-	Security   string         `json:"security"`           // Security method (e.g., "auto", "aes-128-gcm")
-	Password   string         `json:"password,omitempty"` // Client password
+	ID                 string         `json:"id,omitempty"`                 // Unique client identifier
+	Username           string         `json:"username,omitempty"`           // TrustTunnel username (defaults to email)
+	Security           string         `json:"security"`                     // Security method (e.g., "auto", "aes-128-gcm")
+	Password           string         `json:"password,omitempty"`           // Client password
+	TLSProfile         string         `json:"tlsProfile,omitempty"`         // TrustTunnel client TLS profile override
+	UpstreamProtocol   string         `json:"upstreamProtocol,omitempty"`   // TrustTunnel client upstream protocol override
+	AntiDPI            *bool          `json:"antiDpi,omitempty"`            // TrustTunnel client anti-DPI override
+	ClientRandomPrefix string         `json:"clientRandomPrefix,omitempty"` // TrustTunnel client random prefix override
 	Flow       string         `json:"flow,omitempty"`     // Flow control (XTLS)
 	Reverse    *ClientReverse `json:"reverse,omitempty"`  // VLESS simple reverse proxy settings
 	Auth       string         `json:"auth,omitempty"`     // Auth password (Hysteria)

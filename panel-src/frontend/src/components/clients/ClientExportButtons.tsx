@@ -9,17 +9,13 @@ import {
   buildMikroTikPanelExportUrl,
   buildOpenVPNFileName,
   buildOpenVPNPanelExportUrl,
+  buildTrustTunnelFileName,
+  buildTrustTunnelPanelExportUrl,
   downloadPanelExport,
   fetchPanelExportText,
 } from '@/pages/clients/tunnelExport';
 
-export function MikroTikExportButtons({
-  inboundId,
-  email,
-}: {
-  inboundId: number;
-  email: string;
-}) {
+export function MikroTikExportButtons({ inboundId, email }: { inboundId: number; email: string }) {
   const { t } = useTranslation();
   const [messageApi, messageContextHolder] = message.useMessage();
   const [busy, setBusy] = useState(false);
@@ -121,6 +117,98 @@ export function OpenVPNExportButtons({
             {t('copy')}
           </Button>
         )}
+      </Space>
+    </>
+  );
+}
+
+export interface TrustTunnelExportPayload {
+  email: string;
+  username: string;
+  deepLink: string;
+  toml: string;
+}
+
+export async function fetchTrustTunnelExport(
+  inboundId: number,
+  email: string,
+): Promise<TrustTunnelExportPayload> {
+  const raw = await fetchPanelExportText(buildTrustTunnelPanelExportUrl(inboundId, email));
+  const parsed = JSON.parse(raw) as { obj?: TrustTunnelExportPayload } | TrustTunnelExportPayload;
+  const obj = 'obj' in parsed && parsed.obj ? parsed.obj : (parsed as TrustTunnelExportPayload);
+  return obj;
+}
+
+export function TrustTunnelExportButtons({
+  inboundId,
+  email,
+  deepLink,
+}: {
+  inboundId: number;
+  email: string;
+  deepLink?: string;
+}) {
+  const { t } = useTranslation();
+  const [messageApi, messageContextHolder] = message.useMessage();
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+
+  const handleDownloadToml = async () => {
+    setBusyAction('download');
+    try {
+      await downloadPanelExport(
+        buildTrustTunnelPanelExportUrl(inboundId, email, 'toml'),
+        buildTrustTunnelFileName(email),
+      );
+    } catch {
+      messageApi.error(t('somethingWentWrong'));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleCopyDeepLink = async () => {
+    setBusyAction('copy');
+    try {
+      let uri = deepLink || '';
+      if (!uri) {
+        const data = await fetchTrustTunnelExport(inboundId, email);
+        uri = data.deepLink || '';
+      }
+      if (!uri) {
+        throw new Error('empty deep link');
+      }
+      const ok = await ClipboardManager.copyText(uri);
+      if (ok) messageApi.success(t('copied'));
+    } catch {
+      messageApi.error(t('somethingWentWrong'));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  return (
+    <>
+      {messageContextHolder}
+      <Space wrap size={[8, 8]}>
+        <Button
+          size="small"
+          type="primary"
+          icon={<CopyOutlined aria-hidden />}
+          loading={busyAction === 'copy'}
+          disabled={busyAction !== null}
+          onClick={() => void handleCopyDeepLink()}
+        >
+          Copy tt://
+        </Button>
+        <Button
+          size="small"
+          icon={<DownloadOutlined aria-hidden />}
+          loading={busyAction === 'download'}
+          disabled={busyAction !== null}
+          onClick={() => void handleDownloadToml()}
+        >
+          Download .toml
+        </Button>
       </Space>
     </>
   );

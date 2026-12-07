@@ -31,25 +31,35 @@ DEFAULT_VISION_V6_TAG = 'VLESS-REALITY-VISION-IPV6'
 DEFAULT_XHTTP_V6_TAG = 'VLESS-REALITY-XHTTP-H2-IPV6'
 DEFAULT_OVPN_UDP_V6_TAG = 'OPENVPN-UDP-IPV6'
 DEFAULT_OVPN_TCP_V6_TAG = 'OPENVPN-TCP-IPV6'
+DEFAULT_TRUSTTUNNEL_V6_TAG = 'TRUSTTUNNEL-IPV6'
 IPV6_INBOUND_TAGS = (
     DEFAULT_VISION_V6_TAG,
     DEFAULT_XHTTP_V6_TAG,
     DEFAULT_OVPN_UDP_V6_TAG,
     DEFAULT_OVPN_TCP_V6_TAG,
+    DEFAULT_TRUSTTUNNEL_V6_TAG,
 )
-IPV6_UDP_TAGS = frozenset({DEFAULT_OVPN_UDP_V6_TAG})
+IPV6_UDP_TAGS = frozenset({DEFAULT_OVPN_UDP_V6_TAG, DEFAULT_TRUSTTUNNEL_V6_TAG})
+IPV6_TCP_AND_UDP_TAGS = frozenset({DEFAULT_TRUSTTUNNEL_V6_TAG})
 
 DEFAULT_VISION_V6_PORT = 20443
 DEFAULT_XHTTP_V6_PORT = 20444
 DEFAULT_OVPN_UDP_V6_PORT = 21194
 DEFAULT_OVPN_TCP_V6_PORT = 21195
-DEFAULT_IPV6_TCP_PORTS = (DEFAULT_VISION_V6_PORT, DEFAULT_XHTTP_V6_PORT, DEFAULT_OVPN_TCP_V6_PORT)
-DEFAULT_IPV6_UDP_PORTS = (DEFAULT_OVPN_UDP_V6_PORT,)
+DEFAULT_TRUSTTUNNEL_V6_PORT = 28444
+DEFAULT_IPV6_TCP_PORTS = (
+    DEFAULT_VISION_V6_PORT,
+    DEFAULT_XHTTP_V6_PORT,
+    DEFAULT_OVPN_TCP_V6_PORT,
+    DEFAULT_TRUSTTUNNEL_V6_PORT,
+)
+DEFAULT_IPV6_UDP_PORTS = (DEFAULT_OVPN_UDP_V6_PORT, DEFAULT_TRUSTTUNNEL_V6_PORT)
 
 DEFAULT_VISION_V6_EMAIL = 'starter-reality-vision-v6'
 DEFAULT_XHTTP_V6_EMAIL = 'starter-xhttp-reality-v6'
 DEFAULT_OVPN_UDP_V6_EMAIL = 'starter-openvpn-udp-v6'
 DEFAULT_OVPN_TCP_V6_EMAIL = 'starter-openvpn-tcp-v6'
+DEFAULT_TRUSTTUNNEL_V6_EMAIL = 'starter-trusttunnel-v6'
 
 DEFAULT_OVPN_UDP_V6_SUBNET = '10.8.11.0/24'
 DEFAULT_OVPN_TCP_V6_SUBNET = '10.8.12.0/24'
@@ -362,6 +372,7 @@ def build_ipv6_inbound_specs(
     xhttp_port: int = DEFAULT_XHTTP_V6_PORT,
     ovpn_udp_port: int = DEFAULT_OVPN_UDP_V6_PORT,
     ovpn_tcp_port: int = DEFAULT_OVPN_TCP_V6_PORT,
+    trusttunnel_port: int = DEFAULT_TRUSTTUNNEL_V6_PORT,
     xray_bin: Path | None = DEFAULT_XRAY_BIN,
     run_cmd_fn=None,
     vps_flag: str | None = None,
@@ -399,6 +410,7 @@ def build_ipv6_inbound_specs(
     xhttp_sub_id = _unique_sub_id(used_sub_ids)
     ovpn_udp_sub_id = _unique_sub_id(used_sub_ids)
     ovpn_tcp_sub_id = _unique_sub_id(used_sub_ids)
+    tt_sub_id = _unique_sub_id(used_sub_ids)
 
     def _reality_settings() -> dict:
         return {
@@ -422,11 +434,13 @@ def build_ipv6_inbound_specs(
     p_xhttp = _pick_free_port(xhttp_port, used_ports)
     p_ovpn_udp = _pick_free_port(ovpn_udp_port, used_ports)
     p_ovpn_tcp = _pick_free_port(ovpn_tcp_port, used_ports)
+    p_tt = _pick_free_port(trusttunnel_port, used_ports)
 
     vision_email = _unique_email(DEFAULT_VISION_V6_EMAIL, emails_lower)
     xhttp_email = _unique_email(DEFAULT_XHTTP_V6_EMAIL, emails_lower)
     ovpn_udp_email = _unique_email(DEFAULT_OVPN_UDP_V6_EMAIL, emails_lower)
     ovpn_tcp_email = _unique_email(DEFAULT_OVPN_TCP_V6_EMAIL, emails_lower)
+    tt_email = _unique_email(DEFAULT_TRUSTTUNNEL_V6_EMAIL, emails_lower)
 
     ovpn_udp_subnet = _pick_free_subnet_v4(DEFAULT_OVPN_UDP_V6_SUBNET, used_subnets_v4)
     ovpn_tcp_subnet = _pick_free_subnet_v4(DEFAULT_OVPN_TCP_V6_SUBNET, used_subnets_v4)
@@ -529,12 +543,58 @@ def build_ipv6_inbound_specs(
         resolved_flag=resolved_flag,
     )
 
+    tt_hostname = str(domain or '').strip() or norm_v6
+    tt_inbound = {
+        'tag': DEFAULT_TRUSTTUNNEL_V6_TAG,
+        'remark': vps_geo_remark.format_inbound_remark(DEFAULT_TRUSTTUNNEL_V6_TAG, flag=resolved_flag),
+        'enable': True,
+        'listen': norm_v6,
+        'port': p_tt,
+        'protocol': 'trusttunnel',
+        'settings': {
+            'hostname': tt_hostname,
+            'upstreamProtocol': 'http2',
+            'tlsProfile': 'chrome',
+            'antiDpi': False,
+            'dns': list(DEFAULT_OVPN_DNS4),
+            'hasIpv6': True,
+            'tlsMode': 'auto',
+            'clients': [],
+        },
+        'streamSettings': '',
+        'sniffing': '{}',
+        'shareAddrStrategy': 'listen',
+        'shareAddr': '',
+        'subSortIndex': sub_sort_order.DEFAULT_TAG_ORDER[DEFAULT_TRUSTTUNNEL_V6_TAG],
+        'expiryTime': 0,
+        'up': 0,
+        'down': 0,
+        'total': 0,
+    }
+    tt_client = {
+        'id': tt_email,
+        'email': tt_email,
+        'username': tt_email,
+        'password': secrets.token_urlsafe(24),
+        'enable': True,
+        'expiryTime': 0,
+        'totalGB': 0,
+        'subId': tt_sub_id,
+    }
+
     return [
         {'tag': DEFAULT_VISION_V6_TAG, 'inbound': vision_inbound, 'client': vision_client},
         {'tag': DEFAULT_XHTTP_V6_TAG, 'inbound': xhttp_inbound, 'client': xhttp_client},
         ovpn_udp_spec,
         ovpn_tcp_spec,
+        {'tag': DEFAULT_TRUSTTUNNEL_V6_TAG, 'inbound': tt_inbound, 'client': tt_client},
     ]
+
+
+def _is_tcp_and_udp_ipv6_inbound(tag: str, row: dict | None = None) -> bool:
+    if tag in IPV6_TCP_AND_UDP_TAGS:
+        return True
+    return isinstance(row, dict) and str(row.get('protocol') or '').lower() == 'trusttunnel'
 
 
 def _is_udp_ipv6_inbound(tag: str, row: dict | None = None) -> bool:
@@ -555,6 +615,7 @@ def provision_ipv6_inbounds(
     xhttp_port: int = DEFAULT_XHTTP_V6_PORT,
     ovpn_udp_port: int = DEFAULT_OVPN_UDP_V6_PORT,
     ovpn_tcp_port: int = DEFAULT_OVPN_TCP_V6_PORT,
+    trusttunnel_port: int = DEFAULT_TRUSTTUNNEL_V6_PORT,
     xray_bin: Path | None = DEFAULT_XRAY_BIN,
     run_cmd_fn=None,
     vps_flag: str | None = None,
@@ -592,7 +653,10 @@ def provision_ipv6_inbounds(
             ib_id = int(row['id'])
             port = int(row.get('port') or 0)
             if port:
-                if _is_udp_ipv6_inbound(tag, row):
+                if _is_tcp_and_udp_ipv6_inbound(tag, row):
+                    active_tcp_ports.append(port)
+                    active_udp_ports.append(port)
+                elif _is_udp_ipv6_inbound(tag, row):
                     active_udp_ports.append(port)
                 else:
                     active_tcp_ports.append(port)
@@ -622,6 +686,7 @@ def provision_ipv6_inbounds(
             xhttp_port=xhttp_port,
             ovpn_udp_port=ovpn_udp_port,
             ovpn_tcp_port=ovpn_tcp_port,
+            trusttunnel_port=trusttunnel_port,
             xray_bin=xray_bin,
             run_cmd_fn=run_cmd_fn,
             vps_flag=vps_flag,
@@ -639,7 +704,10 @@ def provision_ipv6_inbounds(
         rank = sub_sort_order.DEFAULT_TAG_ORDER.get(tag)
         if rank is not None:
             api.call(sub_sort_order.SUB_SORT_ROUTE.format(id=inbound_id), {'subSortIndex': rank})
-        if _is_udp_ipv6_inbound(tag, payload):
+        if _is_tcp_and_udp_ipv6_inbound(tag, payload):
+            active_tcp_ports.append(int(payload['port']))
+            active_udp_ports.append(int(payload['port']))
+        elif _is_udp_ipv6_inbound(tag, payload):
             active_udp_ports.append(int(payload['port']))
         else:
             active_tcp_ports.append(int(payload['port']))
@@ -686,6 +754,7 @@ def provision_ipv6_inbounds(
             DEFAULT_XHTTP_V6_TAG: DEFAULT_XHTTP_V6_EMAIL,
             DEFAULT_OVPN_UDP_V6_TAG: DEFAULT_OVPN_UDP_V6_EMAIL,
             DEFAULT_OVPN_TCP_V6_TAG: DEFAULT_OVPN_TCP_V6_EMAIL,
+            DEFAULT_TRUSTTUNNEL_V6_TAG: DEFAULT_TRUSTTUNNEL_V6_EMAIL,
         }
         for tag in IPV6_INBOUND_TAGS:
             ib_id = tag_to_id.get(tag)
@@ -747,6 +816,7 @@ def provision_ipv6_inbounds_from_state(
     xhttp_port: int = DEFAULT_XHTTP_V6_PORT,
     ovpn_udp_port: int = DEFAULT_OVPN_UDP_V6_PORT,
     ovpn_tcp_port: int = DEFAULT_OVPN_TCP_V6_PORT,
+    trusttunnel_port: int = DEFAULT_TRUSTTUNNEL_V6_PORT,
     xray_bin: Path | None = DEFAULT_XRAY_BIN,
     apply_firewall: bool = True,
     write_state: bool = True,
@@ -805,6 +875,7 @@ def provision_ipv6_inbounds_from_state(
         xhttp_port=xhttp_port,
         ovpn_udp_port=ovpn_udp_port,
         ovpn_tcp_port=ovpn_tcp_port,
+        trusttunnel_port=trusttunnel_port,
         xray_bin=xray_bin,
         apply_firewall=apply_firewall,
         firewall_kwargs={

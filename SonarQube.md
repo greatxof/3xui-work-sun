@@ -141,7 +141,7 @@ sonar-scanner -Dsonar.organization=greatxof -Dsonar.projectKey=greatxof_3xui-wor
 
 ## 7. История последних проблем и текущий статус
 
-- **Текущий статус (`2026-12-07`, ветка `main`, `v1.5.5`):** `Quality Gate: OK (PASSED)`.
+- **Текущий статус (`2026-12-07`, ветка `main` `v1.5.5`, фича-ветка `feat/trusttunnel`):** `Quality Gate: OK (PASSED)` на `main`; в `feat/trusttunnel` весь новый код `TrustTunnel` (Go `internal/trusttunnel`, Python `release/preview_trusttunnel.py`, Frontend) написан с соблюдением правил `S1313` (байтовые конструкторы IP), `S8705` (статический `ss -H`), `S8707` (`safe_confined_path`) и экранированием TOML.
 - **Хронология недавних исправлений:**
   1. **`v1.5.5` (`2026-12-05`, коммит `625d771`):**
      - Исправлено `pythonsecurity:S8705` в [preview_transport.py](release/preview_transport.py): функция `check_available()` переведена на статический вызов `['ss', '-H', '-ltnp']` без подстановки пользовательских аргументов и со строгой проверкой диапазона портов `1..65535`.

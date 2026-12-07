@@ -186,6 +186,8 @@ func FormatInboundRemark(flag string, protocol model.Protocol, streamSettings st
 		label = "🌀 Hysteria2"
 	case model.OpenVPN:
 		label = "🛡️ OpenVPN (Error-Free)"
+	case model.TrustTunnel:
+		label = "🛡️ TrustTunnel"
 	case model.TUIC:
 		label = "🚀 TUIC"
 	case model.MASQUE:

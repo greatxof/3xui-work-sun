@@ -1,0 +1,128 @@
+package trusttunnel
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+type fakeRunner struct {
+	cmds   []string
+	active map[string]bool
+}
+
+func (f *fakeRunner) Run(name string, args ...string) (string, error) {
+	line := name + " " + strings.Join(args, " ")
+	f.cmds = append(f.cmds, line)
+	if name == "systemctl" && len(args) >= 2 && args[0] == "is-active" {
+		if f.active[args[1]] {
+			return "active\n", nil
+		}
+		return "inactive\n", fmt.Errorf("inactive")
+	}
+	if name == "systemctl" && len(args) >= 2 && args[0] == "restart" {
+		f.active[args[1]] = true
+		return "", nil
+	}
+	if name == "systemctl" && len(args) >= 2 && args[0] == "stop" {
+		f.active[args[1]] = false
+		return "", nil
+	}
+	return "", nil
+}
+
+func TestManagerEnsureAdoptsRunningUnitAfterPanelRestart(t *testing.T) {
+	tmp := t.TempDir()
+	runner := &fakeRunner{active: map[string]bool{}}
+
+	certPEM, keyPEM, err := GenerateSelfSignedCert("vpn.example.com")
+	if err != nil {
+		t.Fatalf("GenerateSelfSignedCert: %v", err)
+	}
+	inst := Instance{
+		Id:     9,
+		Tag:    "tt-28443",
+		Port:   28443,
+		Enable: true,
+		Settings: InboundSettings{
+			Hostname:   "vpn.example.com",
+			TLSMode:    TLSModeSelfSigned,
+			ServerCert: certPEM,
+			ServerKey:  keyPEM,
+			Clients: []ClientSettings{
+				{Email: "starter-trusttunnel", Username: "starter-trusttunnel", Password: "pw1", Enable: true},
+			},
+		},
+		ActiveClients: []ClientSettings{
+			{Email: "starter-trusttunnel", Username: "starter-trusttunnel", Password: "pw1", Enable: true},
+		},
+	}
+
+	mgr1 := NewManager()
+	mgr1.ConfigDir = filepath.Join(tmp, "tt")
+	mgr1.ACMEDir = filepath.Join(tmp, "acme")
+	mgr1.runner = runner
+	mgr1.setupNetFn = func(_ NetworkConfig, _ cmdRunner) error { return nil }
+	mgr1.cleanupNetFn = func(_ NetworkConfig, _ cmdRunner) {}
+
+	if err := mgr1.Ensure(inst); err != nil {
+		t.Fatalf("mgr1.Ensure: %v", err)
+	}
+
+	// Simulate panel restart with a fresh Manager while systemd unit is still active.
+	runner.cmds = nil
+	mgr2 := NewManager()
+	mgr2.ConfigDir = mgr1.ConfigDir
+	mgr2.ACMEDir = mgr1.ACMEDir
+	mgr2.runner = runner
+	mgr2.setupNetFn = func(_ NetworkConfig, _ cmdRunner) error { return nil }
+	mgr2.cleanupNetFn = func(_ NetworkConfig, _ cmdRunner) {}
+
+	if err := mgr2.Ensure(inst); err != nil {
+		t.Fatalf("mgr2.Ensure adopt: %v", err)
+	}
+	for _, c := range runner.cmds {
+		if strings.Contains(c, "systemctl restart") {
+			t.Fatalf("expected adoption without restart, got command: %s", c)
+		}
+	}
+}
+
+func TestNftFirewallSetupAndCleanup(t *testing.T) {
+	var cmds []string
+	run := func(name string, args ...string) (string, error) {
+		line := name + " " + strings.Join(args, " ")
+		cmds = append(cmds, line)
+		if name == "nft" && len(args) > 0 && args[0] == "-a" {
+			return `table inet xui_trusttunnel {
+	chain input {
+		tcp dport 28443 accept comment "tt-5" # handle 42
+		udp dport 28443 accept comment "tt-5" # handle 43
+	}
+}`, nil
+		}
+		return "", nil
+	}
+	lookPath := func(file string) (string, error) {
+		if file == "nft" {
+			return "/usr/sbin/nft", nil
+		}
+		return "", fmt.Errorf("not found")
+	}
+
+	cfg := NetworkConfig{InboundID: 5, Port: 28443}
+	if err := setupInboundNetworkWith(cfg, run, lookPath); err != nil {
+		t.Fatalf("setupInboundNetworkWith: %v", err)
+	}
+	joined := strings.Join(cmds, "\n")
+	if !strings.Contains(joined, "nft add rule inet xui_trusttunnel input tcp dport 28443 accept comment tt-5") {
+		t.Fatalf("missing tcp nft rule:\n%s", joined)
+	}
+	if !strings.Contains(joined, "nft add rule inet xui_trusttunnel input udp dport 28443 accept comment tt-5") {
+		t.Fatalf("missing udp nft rule:\n%s", joined)
+	}
+	if !strings.Contains(joined, "nft delete rule inet xui_trusttunnel input handle 42") {
+		t.Fatalf("missing nft cleanup by handle:\n%s", joined)
+	}
+}
