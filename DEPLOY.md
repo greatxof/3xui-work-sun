@@ -195,6 +195,7 @@ sudo 3xui-work-sun web rollback --reload-nginx
 
 | Версия | Дата | Ключевые изменения деплоя и решённые эксплуатационные проблемы |
 |---|---|---|
+| **`v1.6.0` + `feat/trusttunnel-advanced-tspu`** | `2026-12-07` | Интеграция `TrustTunnel` (`v1.3.1`, `x-ui-trusttunnel@.service`, `TRUSTTUNNEL-IPV6` `:28444`) и расширение до 4-профильной ТСПУ-матрицы (`--trusttunnel-profile suite\|single`, `TT-H2-STEALTH`, `TT-QUIC-MOBILE`, `TT-DECOY-SNI`, `TT-MUX443-H2` за `Nginx :443 ssl_preread -> 127.0.0.1:19445`). |
 | **`v1.5.5`** | `2026-12-05` | Закрыты замечания SonarCloud `S8705`/`S5332` в `preview_transport.py` и `preview_acme.py`; актуализирована post-install документация и подписан `RELEASED` манифест. |
 | **`v1.5.4`** | `2026-12-05` | Добавлен автоматический деплой выделенных IPv6 OpenVPN-инбаундов (`OPENVPN-UDP-IPV6` `:21194` и `OPENVPN-TCP-IPV6` `:21195`) с ULA `/64` и `nftables` NAT66 при `--ipv6 enable`. |
 | **`v1.5.3`** | `2026-12-05` | Устранена ошибка деплоя `subId already in use` при повторном или частичном провижининге IPv6-инбаундов; добавлено автовосстановление клиентов и правил фаервола в `inbound create-ipv6`. |

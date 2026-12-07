@@ -235,7 +235,10 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
         self.assertEqual(tt_v6['port'], 28444)
         self.assertEqual(tt_v6['shareAddrStrategy'], 'listen')
         self.assertIn('[IPv6]', tt_v6['remark'])
-        self.assertEqual(tt_v6['subSortIndex'], 14)
+        self.assertEqual(tt_v6['subSortIndex'], 17)
+        self.assertTrue(tt_v6['settings']['antiDpi'])
+        self.assertEqual(tt_v6['settings']['tlsAuthType'], 'client_random_auth_key')
+        self.assertEqual(len(tt_v6['settings']['clientRandomAuthKey']), 32)
 
         # Unique -v6 emails for DB client_traffics UNIQUE(email) isolation
         v6_clients = [c['client'] for c in api.clients if c['client']['email'].endswith('-v6')]

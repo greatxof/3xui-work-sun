@@ -33,6 +33,19 @@ const (
 	TLSModeACME       = "acme"
 	TLSModeSelfSigned = "self-signed"
 	TLSModeCustom     = "custom"
+	TLSModeCustomPEM  = "custom-pem"
+
+	TLSAuthNone                = "none"
+	TLSAuthClientRandom        = "client_random"
+	TLSAuthClientRandomAuthKey = "client_random_auth_key"
+
+	ListenProtocolsBoth      = "both"
+	ListenProtocolsHTTP2Only = "http2_only"
+	ListenProtocolsQUICOnly  = "quic_only"
+
+	DefaultQUICUDPPayloadSize = 1350
+	MinQUICUDPPayloadSize     = 1200
+	MaxQUICUDPPayloadSize     = 1452
 )
 
 var (
@@ -40,7 +53,8 @@ var (
 		net.IPv4(1, 1, 1, 1).String(),
 		net.IPv4(8, 8, 8, 8).String(),
 	}
-	ValidTLSProfiles = []string{
+	AdGuardNonFilteringDNS = net.IPv4(46, 243, 231, 30).String()
+	ValidTLSProfiles       = []string{
 		TLSProfileChrome,
 		TLSProfileChromeCanary,
 		TLSProfileSafari,
@@ -60,22 +74,25 @@ func WildcardIPv4() string {
 }
 
 type ClientSettings struct {
-	ID                 string `json:"id,omitempty"`
-	Email              string `json:"email"`
-	Username           string `json:"username,omitempty"`
-	Password           string `json:"password,omitempty"`
-	Enable             bool   `json:"enable"`
-	SubID              string `json:"subId"`
-	TotalGB            int64  `json:"totalGB"`
-	ExpiryTime         int64  `json:"expiryTime"`
-	LimitIP            int    `json:"limitIp,omitempty"`
-	TLSProfile         string `json:"tlsProfile,omitempty"`
-	UpstreamProtocol   string `json:"upstreamProtocol,omitempty"`
-	AntiDPI            *bool  `json:"antiDpi,omitempty"`
-	ClientRandomPrefix string `json:"clientRandomPrefix,omitempty"`
-	Comment            string `json:"comment,omitempty"`
-	CreatedAt          int64  `json:"created_at,omitempty"`
-	UpdatedAt          int64  `json:"updated_at,omitempty"`
+	ID                  string `json:"id,omitempty"`
+	Email               string `json:"email"`
+	Username            string `json:"username,omitempty"`
+	Password            string `json:"password,omitempty"`
+	Enable              bool   `json:"enable"`
+	SubID               string `json:"subId"`
+	TotalGB             int64  `json:"totalGB"`
+	ExpiryTime          int64  `json:"expiryTime"`
+	LimitIP             int    `json:"limitIp,omitempty"`
+	TLSProfile          string `json:"tlsProfile,omitempty"`
+	UpstreamProtocol    string `json:"upstreamProtocol,omitempty"`
+	CustomSNI           string `json:"customSni,omitempty"`
+	AntiDPI             *bool  `json:"antiDpi,omitempty"`
+	TLSAuthType         string `json:"tlsAuthType,omitempty"`
+	ClientRandomPrefix  string `json:"clientRandomPrefix,omitempty"`
+	ClientRandomAuthKey string `json:"clientRandomAuthKey,omitempty"`
+	Comment             string `json:"comment,omitempty"`
+	CreatedAt           int64  `json:"created_at,omitempty"`
+	UpdatedAt           int64  `json:"updated_at,omitempty"`
 }
 
 func (c ClientSettings) EffectiveUsername() string {
@@ -86,20 +103,27 @@ func (c ClientSettings) EffectiveUsername() string {
 }
 
 type InboundSettings struct {
-	Hostname           string           `json:"hostname,omitempty"`
-	CustomSNI          string           `json:"customSni,omitempty"`
-	UpstreamProtocol   string           `json:"upstreamProtocol,omitempty"`
-	TLSProfile         string           `json:"tlsProfile,omitempty"`
-	AntiDPI            bool             `json:"antiDpi,omitempty"`
-	ClientRandomPrefix string           `json:"clientRandomPrefix,omitempty"`
-	DNS                []string         `json:"dns,omitempty"`
-	HasIPv6            *bool            `json:"hasIpv6,omitempty"`
-	TLSMode            string           `json:"tlsMode,omitempty"`
-	CertPath           string           `json:"certPath,omitempty"`
-	KeyPath            string           `json:"keyPath,omitempty"`
-	ServerCert         string           `json:"serverCert,omitempty"`
-	ServerKey          string           `json:"serverKey,omitempty"`
-	Clients            []ClientSettings `json:"clients"`
+	Hostname                 string           `json:"hostname,omitempty"`
+	CustomSNI                string           `json:"customSni,omitempty"`
+	UpstreamProtocol         string           `json:"upstreamProtocol,omitempty"`
+	ListenProtocolsMode      string           `json:"listenProtocolsMode,omitempty"`
+	TLSProfile               string           `json:"tlsProfile,omitempty"`
+	AntiDPI                  bool             `json:"antiDpi,omitempty"`
+	TLSAuthType              string           `json:"tlsAuthType,omitempty"`
+	ClientRandomPrefix       string           `json:"clientRandomPrefix,omitempty"`
+	ClientRandomAuthKey      string           `json:"clientRandomAuthKey,omitempty"`
+	QUICUDPPayloadSize       int              `json:"quicUdpPayloadSize,omitempty"`
+	QUICEnableEarlyData      *bool            `json:"quicEnableEarlyData,omitempty"`
+	QUICAllowActiveMigration *bool            `json:"quicAllowActiveMigration,omitempty"`
+	ExternalPort             int              `json:"externalPort,omitempty"`
+	DNS                      []string         `json:"dns,omitempty"`
+	HasIPv6                  *bool            `json:"hasIpv6,omitempty"`
+	TLSMode                  string           `json:"tlsMode,omitempty"`
+	CertPath                 string           `json:"certPath,omitempty"`
+	KeyPath                  string           `json:"keyPath,omitempty"`
+	ServerCert               string           `json:"serverCert,omitempty"`
+	ServerKey                string           `json:"serverKey,omitempty"`
+	Clients                  []ClientSettings `json:"clients"`
 }
 
 func (s InboundSettings) IPv6Enabled() bool {
@@ -107,6 +131,35 @@ func (s InboundSettings) IPv6Enabled() bool {
 		return true
 	}
 	return *s.HasIPv6
+}
+
+func (s InboundSettings) EffectiveTLSAuthType() string {
+	return ResolveTLSAuthType(s.TLSAuthType, s.ClientRandomPrefix, s.ClientRandomAuthKey)
+}
+
+func (s InboundSettings) EffectiveListenProtocolsMode() string {
+	return NormalizeListenProtocolsMode(s.ListenProtocolsMode)
+}
+
+func (s InboundSettings) EffectiveQUICUDPPayloadSize() int {
+	if s.QUICUDPPayloadSize >= MinQUICUDPPayloadSize && s.QUICUDPPayloadSize <= MaxQUICUDPPayloadSize {
+		return s.QUICUDPPayloadSize
+	}
+	return DefaultQUICUDPPayloadSize
+}
+
+func (s InboundSettings) EffectiveQUICEnableEarlyData() bool {
+	if s.QUICEnableEarlyData == nil {
+		return true
+	}
+	return *s.QUICEnableEarlyData
+}
+
+func (s InboundSettings) EffectiveQUICAllowActiveMigration() bool {
+	if s.QUICAllowActiveMigration == nil {
+		return false
+	}
+	return *s.QUICAllowActiveMigration
 }
 
 type Instance struct {
@@ -197,9 +250,184 @@ func NormalizeTLSMode(raw string) string {
 		return TLSModeSelfSigned
 	case TLSModeCustom:
 		return TLSModeCustom
+	case TLSModeCustomPEM, "custom_pem", "pem":
+		return TLSModeCustomPEM
 	default:
 		return TLSModeAuto
 	}
+}
+
+func NormalizeTLSAuthType(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case TLSAuthClientRandom:
+		return TLSAuthClientRandom
+	case TLSAuthClientRandomAuthKey:
+		return TLSAuthClientRandomAuthKey
+	case TLSAuthNone:
+		return TLSAuthNone
+	default:
+		return ""
+	}
+}
+
+func ResolveTLSAuthType(rawType, prefix, authKey string) string {
+	if norm := NormalizeTLSAuthType(rawType); norm != "" {
+		return norm
+	}
+	if strings.TrimSpace(authKey) != "" {
+		return TLSAuthClientRandomAuthKey
+	}
+	if strings.TrimSpace(prefix) != "" {
+		return TLSAuthClientRandom
+	}
+	return TLSAuthNone
+}
+
+func NormalizeListenProtocolsMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case ListenProtocolsHTTP2Only, "http2", "tcp", "tcp_only":
+		return ListenProtocolsHTTP2Only
+	case ListenProtocolsQUICOnly, "quic", "http3", "udp", "udp_only":
+		return ListenProtocolsQUICOnly
+	default:
+		return ListenProtocolsBoth
+	}
+}
+
+func isHexString(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		isHex := (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+		if !isHex {
+			return false
+		}
+	}
+	return len(s) > 0
+}
+
+// ValidateClientRandomSequences validates comma-separated hex prefix or prefix/mask entries.
+// Each hex part must have an even number of hex chars (2..64 = 1..32 bytes).
+// When /mask is present, mask length must match prefix length.
+func ValidateClientRandomSequences(raw string) ([]string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil, nil
+	}
+	parts := strings.Split(trimmed, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		entry := strings.TrimSpace(p)
+		if entry == "" {
+			continue
+		}
+		segments := strings.Split(entry, "/")
+		if len(segments) > 2 {
+			return nil, fmt.Errorf("trusttunnel: invalid client_random_prefix %q: too many '/' separators", entry)
+		}
+		prefix := strings.TrimSpace(segments[0])
+		if len(prefix) == 0 || len(prefix) > 64 || len(prefix)%2 != 0 || !isHexString(prefix) {
+			return nil, fmt.Errorf("trusttunnel: invalid client_random_prefix %q: prefix must be 2..64 even hex chars", entry)
+		}
+		if len(segments) == 2 {
+			mask := strings.TrimSpace(segments[1])
+			if len(mask) != len(prefix) || !isHexString(mask) {
+				return nil, fmt.Errorf("trusttunnel: invalid client_random_prefix %q: mask must be hex with same length as prefix", entry)
+			}
+			out = append(out, strings.ToLower(prefix)+"/"+strings.ToLower(mask))
+		} else {
+			out = append(out, strings.ToLower(prefix))
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("trusttunnel: client_random_prefix contains no valid hex sequences")
+	}
+	return out, nil
+}
+
+// ValidateClientRandomAuthKey validates an even-length hex key (2..64 hex chars, typically 32 hex = 16 bytes).
+func ValidateClientRandomAuthKey(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	if len(trimmed) > 64 || len(trimmed)%2 != 0 || !isHexString(trimmed) {
+		return "", fmt.Errorf("trusttunnel: client_random_auth_key must be 2..64 even hex chars")
+	}
+	return strings.ToLower(trimmed), nil
+}
+
+func ValidateInboundSettings(s InboundSettings) error {
+	if s.QUICUDPPayloadSize != 0 && (s.QUICUDPPayloadSize < MinQUICUDPPayloadSize || s.QUICUDPPayloadSize > MaxQUICUDPPayloadSize) {
+		return fmt.Errorf("trusttunnel: quicUdpPayloadSize must be between %d and %d", MinQUICUDPPayloadSize, MaxQUICUDPPayloadSize)
+	}
+	if s.ExternalPort < 0 || s.ExternalPort > 65535 {
+		return fmt.Errorf("trusttunnel: externalPort must be between 0 and 65535")
+	}
+	if _, err := ValidateClientRandomSequences(s.ClientRandomPrefix); err != nil {
+		return err
+	}
+	if _, err := ValidateClientRandomAuthKey(s.ClientRandomAuthKey); err != nil {
+		return err
+	}
+	for _, c := range s.Clients {
+		if _, err := ValidateClientRandomSequences(c.ClientRandomPrefix); err != nil {
+			return fmt.Errorf("client %q: %w", c.Email, err)
+		}
+		if _, err := ValidateClientRandomAuthKey(c.ClientRandomAuthKey); err != nil {
+			return fmt.Errorf("client %q: %w", c.Email, err)
+		}
+	}
+	return nil
+}
+
+// EffectiveClientTLSAuth resolves the mutually exclusive TLS auth mode and value for a client,
+// inheriting inbound defaults when the client does not specify a personal override.
+func EffectiveClientTLSAuth(inbound InboundSettings, client ClientSettings) (authType, prefix, authKey string) {
+	cType := NormalizeTLSAuthType(client.TLSAuthType)
+	cPrefix := strings.TrimSpace(client.ClientRandomPrefix)
+	cKey := strings.TrimSpace(client.ClientRandomAuthKey)
+
+	if cType == TLSAuthNone {
+		return TLSAuthNone, "", ""
+	}
+	if cType == TLSAuthClientRandomAuthKey {
+		if cKey != "" {
+			return TLSAuthClientRandomAuthKey, "", strings.ToLower(cKey)
+		}
+		if strings.TrimSpace(inbound.ClientRandomAuthKey) != "" {
+			return TLSAuthClientRandomAuthKey, "", strings.ToLower(strings.TrimSpace(inbound.ClientRandomAuthKey))
+		}
+		return TLSAuthNone, "", ""
+	}
+	if cType == TLSAuthClientRandom {
+		if cPrefix != "" {
+			return TLSAuthClientRandom, cPrefix, ""
+		}
+		if strings.TrimSpace(inbound.ClientRandomPrefix) != "" {
+			return TLSAuthClientRandom, strings.TrimSpace(inbound.ClientRandomPrefix), ""
+		}
+		return TLSAuthNone, "", ""
+	}
+	// No explicit client tlsAuthType: check client-level value overrides first.
+	if cKey != "" {
+		return TLSAuthClientRandomAuthKey, "", strings.ToLower(cKey)
+	}
+	if cPrefix != "" {
+		return TLSAuthClientRandom, cPrefix, ""
+	}
+	// Inherit from inbound.
+	inType := inbound.EffectiveTLSAuthType()
+	switch inType {
+	case TLSAuthClientRandomAuthKey:
+		if k := strings.TrimSpace(inbound.ClientRandomAuthKey); k != "" {
+			return TLSAuthClientRandomAuthKey, "", strings.ToLower(k)
+		}
+	case TLSAuthClientRandom:
+		if p := strings.TrimSpace(inbound.ClientRandomPrefix); p != "" {
+			return TLSAuthClientRandom, p, ""
+		}
+	}
+	return TLSAuthNone, "", ""
 }
 
 func ParseSettings(raw string) (InboundSettings, error) {
@@ -220,8 +448,11 @@ func NormalizeSettings(s *InboundSettings) {
 	s.Hostname = strings.TrimSpace(s.Hostname)
 	s.CustomSNI = strings.TrimSpace(s.CustomSNI)
 	s.UpstreamProtocol = NormalizeUpstreamProtocol(s.UpstreamProtocol)
+	s.ListenProtocolsMode = NormalizeListenProtocolsMode(s.ListenProtocolsMode)
 	s.TLSProfile = NormalizeTLSProfile(s.TLSProfile)
 	s.ClientRandomPrefix = strings.TrimSpace(s.ClientRandomPrefix)
+	s.ClientRandomAuthKey = strings.ToLower(strings.TrimSpace(s.ClientRandomAuthKey))
+	s.TLSAuthType = ResolveTLSAuthType(s.TLSAuthType, s.ClientRandomPrefix, s.ClientRandomAuthKey)
 	s.TLSMode = NormalizeTLSMode(s.TLSMode)
 	s.CertPath = strings.TrimSpace(s.CertPath)
 	s.KeyPath = strings.TrimSpace(s.KeyPath)
@@ -250,14 +481,18 @@ func NormalizeSettings(s *InboundSettings) {
 		if strings.TrimSpace(s.Clients[i].UpstreamProtocol) != "" {
 			s.Clients[i].UpstreamProtocol = NormalizeUpstreamProtocol(s.Clients[i].UpstreamProtocol)
 		}
+		s.Clients[i].CustomSNI = strings.TrimSpace(s.Clients[i].CustomSNI)
+		s.Clients[i].TLSAuthType = NormalizeTLSAuthType(s.Clients[i].TLSAuthType)
 		s.Clients[i].ClientRandomPrefix = strings.TrimSpace(s.Clients[i].ClientRandomPrefix)
+		s.Clients[i].ClientRandomAuthKey = strings.ToLower(strings.TrimSpace(s.Clients[i].ClientRandomAuthKey))
 	}
 }
 
 func cleanStringList(items []string) []string {
 	out := make([]string, 0, len(items))
 	for _, entry := range items {
-		for part := range strings.SplitSeq(entry, ",") {
+		replaced := strings.NewReplacer("\r\n", ",", "\n", ",", "\r", ",").Replace(entry)
+		for part := range strings.SplitSeq(replaced, ",") {
 			trimmed := strings.TrimSpace(part)
 			if trimmed != "" {
 				out = append(out, trimmed)
@@ -301,6 +536,15 @@ func IsIPv6Listen(listen string) bool {
 	}
 	ip := net.ParseIP(trimmed)
 	return ip != nil && ip.To4() == nil
+}
+
+func IsLoopbackListen(listen string) bool {
+	trimmed := strings.Trim(strings.TrimSpace(listen), "[]")
+	if trimmed == "" {
+		return false
+	}
+	ip := net.ParseIP(trimmed)
+	return ip != nil && ip.IsLoopback()
 }
 
 func FormatHostPort(host string, port int) string {

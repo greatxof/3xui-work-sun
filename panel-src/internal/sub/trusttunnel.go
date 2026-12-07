@@ -86,14 +86,18 @@ func (s *SubService) GetTrustTunnelProfiles(subId, scheme, hostWithPort, subPath
 			remark = "TrustTunnel"
 		}
 		remoteHost := s.resolveOpenVPNProfileHost(m.inbound, hostWithPort)
-		certPEM := ""
 		hostname := m.inst.Settings.Hostname
 		if hostname == "" {
 			hostname = remoteHost
 		}
-		if _, _, isSelfSigned, _ := trusttunnel.ResolveServerTLS(&m.inst.Settings, hostname, trusttunnel.DefaultACMEDir); isSelfSigned {
-			certPEM = m.inst.Settings.ServerCert
-		}
+		certPEM := trusttunnel.ResolveClientEmbedCertPEM(
+			&m.inst.Settings,
+			hostname,
+			trusttunnel.DefaultACMEDir,
+			m.inst.Settings.CustomSNI,
+			m.inbound.ShareAddr,
+			m.client.CustomSNI,
+		)
 		deepLink, _ := trusttunnel.BuildClientDeepLink(m.inst, m.client, remoteHost, certPEM)
 		out = append(out, TrustTunnelProfileItem{
 			InboundID:   m.inbound.Id,
@@ -143,14 +147,18 @@ func (s *SubService) ResolveTrustTunnelProfile(token, requestHost string) (strin
 				return "", "", http.StatusForbidden, fmt.Errorf("profile expired or traffic depleted")
 			}
 			remoteHost := s.resolveOpenVPNProfileHost(ib, requestHost)
-			certPEM := ""
 			hostname := inst.Settings.Hostname
 			if hostname == "" {
 				hostname = remoteHost
 			}
-			if _, _, isSelfSigned, _ := trusttunnel.ResolveServerTLS(&inst.Settings, hostname, trusttunnel.DefaultACMEDir); isSelfSigned {
-				certPEM = inst.Settings.ServerCert
-			}
+			certPEM := trusttunnel.ResolveClientEmbedCertPEM(
+				&inst.Settings,
+				hostname,
+				trusttunnel.DefaultACMEDir,
+				inst.Settings.CustomSNI,
+				ib.ShareAddr,
+				c.CustomSNI,
+			)
 			tomlStr, err := trusttunnel.RenderClientTOML(inst, c, remoteHost, certPEM)
 			if err != nil {
 				return "", "", http.StatusBadRequest, err

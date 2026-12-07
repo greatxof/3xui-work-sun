@@ -10,7 +10,9 @@ Standalone, production-hardened Debian 13 (`systemd`) stack combining a Pure-Go 
 
 Repository: `https://github.com/greatxof/3xui-work-sun` (public standalone repository, no `GH_TOKEN` or SSH keys required).
 
-## ⚡ One-Command Quickstart (`v1.5.5`)
+## ⚡ One-Command Quickstart (`v1.6.0` / TrustTunnel TSPU Suite)
+
+Clean installs provision the base stack plus the **4-profile TrustTunnel anti-DPI suite** (`--trusttunnel-profile suite|single`, default `suite`: `TT-H2-STEALTH` `:28443`, `TT-QUIC-MOBILE` `:28445` with PMTU `1250` & active migration, `TT-DECOY-SNI` `:28446` with self-signed SAN pinning & bitmask, and `TT-MUX443-H2` on `127.0.0.1:19445` multiplexed on external `TCP :443` via `Nginx stream ssl_preread` with `externalPort: 443`) and **5 dedicated IPv6 inbounds** when `--ipv6 enable` is passed (`TRUSTTUNNEL-IPV6` `:28444` with `antiDpi` + `client_random_auth_key`).
 
 ```bash
 # 1) Clean install (IPv4-only):

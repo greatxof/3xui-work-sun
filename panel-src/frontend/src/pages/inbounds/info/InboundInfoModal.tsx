@@ -966,6 +966,84 @@ export default function InboundInfoModal({
         </dl>
       )}
 
+      {inbound.protocol === Protocols.TRUSTTUNNEL && inbound.settings && (
+        <dl className="info-list info-list-block">
+          {(() => {
+            const s = inbound.settings as Record<string, unknown>;
+            const upstream = String(s.upstreamProtocol || 'http2');
+            const listenMode = String(s.listenProtocolsMode || 'both');
+            const tlsProfile = String(s.tlsProfile || 'chrome');
+            const tlsMode = String(s.tlsMode || 'auto');
+            const tlsAuthType = String(
+              s.tlsAuthType ||
+                (s.clientRandomAuthKey
+                  ? 'client_random_auth_key'
+                  : s.clientRandomPrefix
+                    ? 'client_random'
+                    : 'none'),
+            );
+            const customSni = String(s.customSni || '');
+            const externalPort = Number(s.externalPort || 0);
+            const quicPayload = Number(s.quicUdpPayloadSize || 1350);
+            const quicMigration = Boolean(s.quicAllowActiveMigration);
+            return (
+              <>
+                <div className="info-row">
+                  <dt>Transport / Listener</dt>
+                  <dd>
+                    <Tag color="blue">{upstream.toUpperCase()}</Tag>
+                    <Tag color="geekblue">{listenMode}</Tag>
+                    {externalPort > 0 && <Tag color="purple">ext :{externalPort}</Tag>}
+                  </dd>
+                </div>
+                <div className="info-row">
+                  <dt>TLS Fingerprint / Mode</dt>
+                  <dd>
+                    <Tag color="cyan">{tlsProfile}</Tag>
+                    <Tag color="default">{tlsMode}</Tag>
+                  </dd>
+                </div>
+                <div className="info-row">
+                  <dt>TLS Authentication</dt>
+                  <dd>
+                    <Tag color={tlsAuthType === 'none' ? 'default' : 'green'}>{tlsAuthType}</Tag>
+                  </dd>
+                </div>
+                {customSni && (
+                  <div className="info-row">
+                    <dt>Custom SNI</dt>
+                    <dd>
+                      <Tag color="blue" className="value-tag">
+                        {customSni}
+                      </Tag>
+                    </dd>
+                  </div>
+                )}
+                <div className="info-row">
+                  <dt>Anti-DPI</dt>
+                  <dd>
+                    <Tag color={s.antiDpi ? 'green' : 'default'}>
+                      {s.antiDpi ? t('enabled') : t('disabled')}
+                    </Tag>
+                  </dd>
+                </div>
+                {listenMode !== 'http2_only' && (
+                  <div className="info-row">
+                    <dt>QUIC PMTU / Migration</dt>
+                    <dd>
+                      <Tag color="blue">{quicPayload} B</Tag>
+                      <Tag color={quicMigration ? 'green' : 'default'}>
+                        {quicMigration ? 'active-migration' : 'no-migration'}
+                      </Tag>
+                    </dd>
+                  </div>
+                )}
+              </>
+            );
+          })()}
+        </dl>
+      )}
+
       {dbInbound.isMixed && inbound.settings && (
         <dl className="info-list info-list-block">
           <div className="info-row">

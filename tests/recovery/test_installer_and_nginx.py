@@ -20,6 +20,7 @@ if str(RELEASE_DIR) not in sys.path:
     sys.path.insert(0, str(RELEASE_DIR))
 
 import preview_install as preview_install
+import preview_transport as preview_transport
 import preview_two_domain as two
 import universal_installer as ui
 
@@ -65,6 +66,27 @@ class InstallerAndNginxContractTests(unittest.TestCase):
         self.assertIn('location = / { root /var/www/3xui-work-sun/active; try_files /index.html =404;', single_cfg)
         self.assertIn('location ^~ /assets/ { root /var/www/3xui-work-sun/active; try_files $uri =404;', single_cfg)
         self.assertIn('location = /favicon.ico { return 204; access_log off; log_not_found off; }', single_cfg)
+
+    def test_nginx_stream_ssl_preread_trusttunnel_mux443_route(self):
+        stream_cfg = preview_transport.stream_config(
+            'example.com',
+            '198.51.100.10',
+            SPEC,
+            expose_legacy_ports=False,
+            trusttunnel_mux443_sni='tt.example.com',
+        ).decode('utf-8')
+        self.assertIn('ssl_preread on;', stream_cfg)
+        self.assertIn('tt.example.com 127.0.0.1:19445;', stream_cfg)
+        self.assertIn('example.com 127.0.0.1:9443;', stream_cfg)
+        self.assertIn('sub.example.com 127.0.0.1:18443;', stream_cfg)
+
+        with self.assertRaises(RuntimeError):
+            preview_transport.stream_config(
+                'example.com',
+                '198.51.100.10',
+                SPEC,
+                trusttunnel_mux443_sni='example.com',
+            )
 
     def test_deploy_work_sun_tree_and_wrapper_cli(self):
         with tempfile.TemporaryDirectory() as tmp:

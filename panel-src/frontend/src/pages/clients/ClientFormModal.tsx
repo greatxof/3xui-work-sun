@@ -4,6 +4,7 @@ import {
   AutoComplete,
   Button,
   Col,
+  Divider,
   Form,
   Input,
   InputNumber,
@@ -42,6 +43,11 @@ import { DateTimePicker, SelectAllClearButtons } from '@/components/form';
 import { FormField, rhfZodValidate } from '@/components/form/rhf';
 import ClientHwidListModal from '@/components/clients/ClientHwidList';
 import { TLS_FLOW_CONTROL, TRAFFIC_RESETS } from '@/schemas/primitives';
+import {
+  TRUSTTUNNEL_TLS_PROFILES,
+  generateTrustTunnelAuthKey,
+  generateTrustTunnelPrefixMask,
+} from '@/schemas/protocols/inbound/trusttunnel';
 import {
   OptionalAmneziaWGKeepAliveInputSchema,
   OptionalNumericKeepAliveInputSchema,
@@ -149,6 +155,13 @@ type Values = ClientFormValues & {
   wgKeepAlive: number | string | undefined;
   secret: string;
   adTag: string;
+  ttUpstreamProtocol: string;
+  ttTlsProfile: string;
+  ttCustomSni: string;
+  ttTlsAuthType: string;
+  ttClientRandomPrefix: string;
+  ttClientRandomAuthKey: string;
+  ttAntiDpi: string;
 };
 
 const EMPTY: Values = {
@@ -188,6 +201,13 @@ const EMPTY: Values = {
   wgKeepAlive: 25,
   secret: '',
   adTag: '',
+  ttUpstreamProtocol: '',
+  ttTlsProfile: '',
+  ttCustomSni: '',
+  ttTlsAuthType: '',
+  ttClientRandomPrefix: '',
+  ttClientRandomAuthKey: '',
+  ttAntiDpi: 'inherit',
 };
 
 function toExternalLinkRows(links: ExternalLink[] | undefined): ExternalLinkRow[] {
@@ -407,6 +427,20 @@ export default function ClientFormModal({
         wgKeepAlive: client.keepAlive,
         secret: client.secret || '',
         adTag: client.adTag || '',
+        ttUpstreamProtocol: ((client as Record<string, unknown>).upstreamProtocol as string) || '',
+        ttTlsProfile: ((client as Record<string, unknown>).tlsProfile as string) || '',
+        ttCustomSni: ((client as Record<string, unknown>).customSni as string) || '',
+        ttTlsAuthType: ((client as Record<string, unknown>).tlsAuthType as string) || '',
+        ttClientRandomPrefix:
+          ((client as Record<string, unknown>).clientRandomPrefix as string) || '',
+        ttClientRandomAuthKey:
+          ((client as Record<string, unknown>).clientRandomAuthKey as string) || '',
+        ttAntiDpi:
+          typeof (client as Record<string, unknown>).antiDpi === 'boolean'
+            ? (client as Record<string, unknown>).antiDpi
+              ? 'true'
+              : 'false'
+            : 'inherit',
       };
       if (et < 0) {
         seed.delayedStart = true;
@@ -520,10 +554,25 @@ export default function ClientFormModal({
     [inboundIds, amneziawgIds],
   );
 
+  const trusttunnelIds = useMemo(() => {
+    const ids = new Set<number>();
+    for (const row of inbounds || []) {
+      if (row && row.protocol === 'trusttunnel') ids.add(row.id);
+    }
+    return ids;
+  }, [inbounds]);
+
   const showMtproto = useMemo(
     () => (inboundIds || []).some((id) => mtprotoIds.has(id)),
     [inboundIds, mtprotoIds],
   );
+
+  const showTrustTunnel = useMemo(
+    () => (inboundIds || []).some((id) => trusttunnelIds.has(id)),
+    [inboundIds, trusttunnelIds],
+  );
+
+  const ttTlsAuthType = methods.watch('ttTlsAuthType');
 
   function regenerateWireguardKeys() {
     const kp = Wireguard.generateKeypair();
@@ -853,6 +902,21 @@ export default function ClientFormModal({
       }
       clientPayload.secret = values.secret;
       clientPayload.adTag = adTag;
+    }
+
+    if (showTrustTunnel) {
+      if (values.ttUpstreamProtocol) clientPayload.upstreamProtocol = values.ttUpstreamProtocol;
+      if (values.ttTlsProfile) clientPayload.tlsProfile = values.ttTlsProfile;
+      if (values.ttCustomSni.trim()) clientPayload.customSni = values.ttCustomSni.trim();
+      if (values.ttTlsAuthType) clientPayload.tlsAuthType = values.ttTlsAuthType;
+      if (values.ttClientRandomPrefix.trim()) {
+        clientPayload.clientRandomPrefix = values.ttClientRandomPrefix.trim();
+      }
+      if (values.ttClientRandomAuthKey.trim()) {
+        clientPayload.clientRandomAuthKey = values.ttClientRandomAuthKey.trim();
+      }
+      if (values.ttAntiDpi === 'true') clientPayload.antiDpi = true;
+      else if (values.ttAntiDpi === 'false') clientPayload.antiDpi = false;
     }
 
     const externalLinks: ExternalLinkInput[] = values.externalLinks
@@ -1534,6 +1598,114 @@ export default function ClientFormModal({
                           >
                             <Input allowClear placeholder="0123456789abcdef0123456789abcdef" />
                           </FormField>
+                        </>
+                      )}
+                      {showTrustTunnel && (
+                        <>
+                          <Divider plain>TrustTunnel Overrides (optional)</Divider>
+                          <FormField name="ttUpstreamProtocol" label="Upstream Protocol Override">
+                            <Select
+                              allowClear
+                              placeholder="Inherit from inbound"
+                              options={[
+                                { value: 'http2', label: 'HTTP/2 (TCP/TLS)' },
+                                { value: 'http3', label: 'HTTP/3 (QUIC/UDP)' },
+                              ]}
+                            />
+                          </FormField>
+                          <FormField name="ttTlsProfile" label="TLS Fingerprint Override">
+                            <Select
+                              allowClear
+                              placeholder="Inherit from inbound"
+                              options={TRUSTTUNNEL_TLS_PROFILES.map((p) => ({
+                                value: p,
+                                label: p,
+                              }))}
+                            />
+                          </FormField>
+                          <FormField name="ttCustomSni" label="Custom SNI Override">
+                            <Input allowClear placeholder="Inherit from inbound" />
+                          </FormField>
+                          <FormField name="ttAntiDpi" label="Anti-DPI Override">
+                            <Select
+                              options={[
+                                { value: 'inherit', label: 'Inherit from inbound' },
+                                { value: 'true', label: 'Enabled' },
+                                { value: 'false', label: 'Disabled' },
+                              ]}
+                            />
+                          </FormField>
+                          <FormField name="ttTlsAuthType" label="TLS Authentication Override">
+                            <Select
+                              allowClear
+                              placeholder="Inherit from inbound"
+                              options={[
+                                { value: 'none', label: 'None' },
+                                {
+                                  value: 'client_random',
+                                  label: 'Client Random (Hex Prefix/Mask)',
+                                },
+                                {
+                                  value: 'client_random_auth_key',
+                                  label: 'Client Random Auth Key (HKDF+AES)',
+                                },
+                              ]}
+                            />
+                          </FormField>
+                          {ttTlsAuthType === 'client_random' && (
+                            <Form.Item
+                              htmlFor={`${uid}-tt-client-prefix`}
+                              label="Client Random Prefix/Mask"
+                            >
+                              <Space.Compact style={{ display: 'flex' }}>
+                                <Input
+                                  id={`${uid}-tt-client-prefix`}
+                                  value={methods.watch('ttClientRandomPrefix')}
+                                  placeholder="a1b2c3d4/0f0f0f0f"
+                                  onChange={(e) =>
+                                    methods.setValue('ttClientRandomPrefix', e.target.value)
+                                  }
+                                />
+                                <Button
+                                  onClick={() =>
+                                    methods.setValue(
+                                      'ttClientRandomPrefix',
+                                      generateTrustTunnelPrefixMask(),
+                                    )
+                                  }
+                                >
+                                  Generate
+                                </Button>
+                              </Space.Compact>
+                            </Form.Item>
+                          )}
+                          {ttTlsAuthType === 'client_random_auth_key' && (
+                            <Form.Item
+                              htmlFor={`${uid}-tt-client-auth-key`}
+                              label="Client Random Auth Key"
+                            >
+                              <Space.Compact style={{ display: 'flex' }}>
+                                <Input
+                                  id={`${uid}-tt-client-auth-key`}
+                                  value={methods.watch('ttClientRandomAuthKey')}
+                                  placeholder="00112233445566778899aabbccddeeff"
+                                  onChange={(e) =>
+                                    methods.setValue('ttClientRandomAuthKey', e.target.value)
+                                  }
+                                />
+                                <Button
+                                  onClick={() =>
+                                    methods.setValue(
+                                      'ttClientRandomAuthKey',
+                                      generateTrustTunnelAuthKey(),
+                                    )
+                                  }
+                                >
+                                  Generate
+                                </Button>
+                              </Space.Compact>
+                            </Form.Item>
+                          )}
                         </>
                       )}
                     </>

@@ -18,16 +18,21 @@ try:
     import path_safety
     import preview_panel_api
     import recovery_journal
+    import sub_sort_order
     import vps_geo_remark
 except ImportError:  # pragma: no cover
     from release import path_safety
     from release import preview_panel_api
     from release import recovery_journal
+    from release import sub_sort_order
     from release import vps_geo_remark
 
 TRUSTTUNNEL_PROTOCOL = 'trusttunnel'
 TRUSTTUNNEL_DEFAULT_PORT = 28443
 TRUSTTUNNEL_IPV6_DEFAULT_PORT = 28444
+TRUSTTUNNEL_QUIC_DEFAULT_PORT = 28445
+TRUSTTUNNEL_DECOY_DEFAULT_PORT = 28446
+TRUSTTUNNEL_MUX443_PORT = 19445
 TRUSTTUNNEL_DEFAULT_UPSTREAM = 'http2'
 TRUSTTUNNEL_DEFAULT_TLS_PROFILE = 'chrome'
 TRUSTTUNNEL_DEFAULT_CLIENT_EMAIL = 'starter-trusttunnel'
@@ -37,10 +42,22 @@ TRUSTTUNNEL_DEFAULT_DNS = [
 ]
 _LOOPBACK_IPV4 = str(ipaddress.IPv4Address(bytes((127, 0, 0, 1))))
 DEFAULT_PANEL_STATE_FILE = Path('/var/lib/3xui-pro-fork/preview-panel.json')
+DEFAULT_NGINX_STREAM_CONF = Path('/etc/nginx/modules-enabled/99-3xui-preview-stream.conf')
+
+TRUSTTUNNEL_SUITE_TAG_H2_STEALTH = 'TT-H2-STEALTH'
+TRUSTTUNNEL_SUITE_TAG_QUIC_MOBILE = 'TT-QUIC-MOBILE'
+TRUSTTUNNEL_SUITE_TAG_DECOY_SNI = 'TT-DECOY-SNI'
+TRUSTTUNNEL_SUITE_TAG_MUX443_H2 = 'TT-MUX443-H2'
+TRUSTTUNNEL_SUITE_TAGS = (
+    TRUSTTUNNEL_SUITE_TAG_H2_STEALTH,
+    TRUSTTUNNEL_SUITE_TAG_QUIC_MOBILE,
+    TRUSTTUNNEL_SUITE_TAG_DECOY_SNI,
+    TRUSTTUNNEL_SUITE_TAG_MUX443_H2,
+)
 
 TRUSTTUNNEL_RESERVED_PORTS = frozenset({
     22, 53, 80, 443, 2053, 2096, 8443, 9443, 10443,
-    18080, 18443, 19440, 19441, 19443, 19444,
+    18080, 18443, 19440, 19441, 19443, 19444, 19445,
     20443, 20444, 21194, 21195, 24443, 29177, 41194, 51820,
 })
 TRUSTTUNNEL_VALID_TLS_PROFILES = frozenset({
@@ -53,11 +70,47 @@ TRUSTTUNNEL_VALID_TLS_PROFILES = frozenset({
     'boringssl',
 })
 TRUSTTUNNEL_VALID_UPSTREAMS = frozenset({'http2', 'http3'})
+TRUSTTUNNEL_VALID_LISTEN_MODES = frozenset({'both', 'http2_only', 'quic_only'})
+TRUSTTUNNEL_VALID_TLS_MODES = frozenset({'auto', 'acme', 'self-signed', 'custom', 'custom-pem'})
+TRUSTTUNNEL_VALID_TLS_AUTH_TYPES = frozenset({'none', 'client_random', 'client_random_auth_key'})
 _CLIENT_EMAIL_RE = re.compile(r'^[A-Za-z0-9._@+-]{1,128}$')
 _SUB_ID_RE = re.compile(r'^[A-Za-z0-9_-]{4,128}$')
 _DOMAIN_OR_HOST_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9.:_-]{0,252}$')
+_DNS_FQDN_RE = re.compile(r'^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$')
 _DEFAULT_WEB_PORT = 2053
 _IPV6_TRUSTTUNNEL_TAGS = frozenset({'TRUSTTUNNEL-IPV6'})
+
+
+def generate_client_random_auth_key() -> str:
+    """Return a 32-char lowercase hex key (16 bytes) for HKDF-SHA256 + AES-128 TLS auth."""
+    return secrets.token_hex(16)
+
+
+def generate_client_random_prefix_mask() -> str:
+    """Return a non-contiguous 8-byte hex prefix/mask pair for TLS client_random auth."""
+    return f'{secrets.token_hex(8)}/0f0f0f0f0f0f0f0f'
+
+
+def _is_dns_fqdn(value: str) -> bool:
+    return bool(_DNS_FQDN_RE.fullmatch(str(value or '').strip().lower()))
+
+
+def default_decoy_sni(main_host: str) -> str:
+    host = str(main_host or '').strip().lower().strip('[]')
+    if _is_dns_fqdn(host):
+        return f'cdn.{host}'
+    return 'cdn.example.com'
+
+
+def default_mux443_sni(main_host: str, *, excluded: set[str] | None = None) -> str:
+    blocked = {str(x).strip().lower() for x in (excluded or set()) if str(x).strip()}
+    host = str(main_host or '').strip().lower().strip('[]')
+    if _is_dns_fqdn(host):
+        for prefix in ('tt', 'edge-tt', 'mux-tt'):
+            cand = f'{prefix}.{host}'
+            if cand not in blocked:
+                return cand
+    return 'tt.example.com'
 
 
 class TrustTunnelProvisionError(RuntimeError):
@@ -166,9 +219,19 @@ def build_trusttunnel_inbound_payload(
     port: int,
     share_host: str,
     hostname: str | None = None,
+    custom_sni: str = '',
     upstream_protocol: str = TRUSTTUNNEL_DEFAULT_UPSTREAM,
+    listen_protocols_mode: str = 'both',
     tls_profile: str = TRUSTTUNNEL_DEFAULT_TLS_PROFILE,
+    tls_mode: str = 'auto',
     anti_dpi: bool = False,
+    tls_auth_type: str = 'none',
+    client_random_prefix: str = '',
+    client_random_auth_key: str = '',
+    quic_udp_payload_size: int = 1350,
+    quic_enable_early_data: bool = True,
+    quic_allow_active_migration: bool = False,
+    external_port: int = 0,
     dns: list[str] | tuple[str, ...] = TRUSTTUNNEL_DEFAULT_DNS,
     remark: str | None = None,
     client_email: str = TRUSTTUNNEL_DEFAULT_CLIENT_EMAIL,
@@ -178,8 +241,14 @@ def build_trusttunnel_inbound_payload(
     listen: str = '',
     tag: str | None = None,
     has_ipv6: bool = True,
+    sub_sort_index: int | None = None,
+    allow_reserved_loopback_port: bool = False,
 ) -> dict:
-    validated_port = validate_port(int(port))
+    int_port = int(port)
+    if allow_reserved_loopback_port and str(listen).strip() == _LOOPBACK_IPV4 and 1024 <= int_port <= 65535:
+        validated_port = int_port
+    else:
+        validated_port = validate_port(int_port)
     validated_host = validate_share_host(share_host)
     validated_email = validate_client_email(client_email)
 
@@ -187,9 +256,26 @@ def build_trusttunnel_inbound_payload(
     if upstream not in TRUSTTUNNEL_VALID_UPSTREAMS:
         raise TrustTunnelProvisionError(f'unsupported TrustTunnel upstreamProtocol: {upstream_protocol!r}')
 
+    l_mode = str(listen_protocols_mode or 'both').strip().lower()
+    if l_mode not in TRUSTTUNNEL_VALID_LISTEN_MODES:
+        raise TrustTunnelProvisionError(f'unsupported TrustTunnel listenProtocolsMode: {listen_protocols_mode!r}')
+
     profile = str(tls_profile or TRUSTTUNNEL_DEFAULT_TLS_PROFILE).strip().lower()
     if profile not in TRUSTTUNNEL_VALID_TLS_PROFILES:
         raise TrustTunnelProvisionError(f'unsupported TrustTunnel tlsProfile: {tls_profile!r}')
+
+    t_mode = str(tls_mode or 'auto').strip().lower()
+    if t_mode not in TRUSTTUNNEL_VALID_TLS_MODES:
+        raise TrustTunnelProvisionError(f'unsupported TrustTunnel tlsMode: {tls_mode!r}')
+
+    a_type = str(tls_auth_type or 'none').strip().lower()
+    if a_type not in TRUSTTUNNEL_VALID_TLS_AUTH_TYPES:
+        raise TrustTunnelProvisionError(f'unsupported TrustTunnel tlsAuthType: {tls_auth_type!r}')
+
+    if not 1200 <= int(quic_udp_payload_size) <= 1452:
+        raise TrustTunnelProvisionError(f'invalid quicUdpPayloadSize: {quic_udp_payload_size!r}')
+    if not 0 <= int(external_port) <= 65535:
+        raise TrustTunnelProvisionError(f'invalid externalPort: {external_port!r}')
 
     if sub_id is None:
         resolved_sub = secrets.token_hex(8)
@@ -199,6 +285,7 @@ def build_trusttunnel_inbound_payload(
             raise TrustTunnelProvisionError('invalid TrustTunnel client subId')
 
     resolved_hostname = validate_share_host(hostname) if hostname else validated_host
+    resolved_custom_sni = validate_share_host(custom_sni) if str(custom_sni or '').strip() else ''
     resolved_remark = remark or vps_geo_remark.format_inbound_remark(
         'TRUSTTUNNEL',
         country_code=country_code,
@@ -212,11 +299,16 @@ def build_trusttunnel_inbound_payload(
     settings_obj = {
         'hostname': resolved_hostname,
         'upstreamProtocol': upstream,
+        'listenProtocolsMode': l_mode,
         'tlsProfile': profile,
         'antiDpi': bool(anti_dpi),
+        'tlsAuthType': a_type,
+        'quicUdpPayloadSize': int(quic_udp_payload_size),
+        'quicEnableEarlyData': bool(quic_enable_early_data),
+        'quicAllowActiveMigration': bool(quic_allow_active_migration),
         'dns': cleaned_dns,
         'hasIpv6': bool(has_ipv6),
-        'tlsMode': 'auto',
+        'tlsMode': t_mode,
         'clients': [
             {
                 'id': validated_email,
@@ -231,8 +323,17 @@ def build_trusttunnel_inbound_payload(
             }
         ],
     }
+    if resolved_custom_sni:
+        settings_obj['customSni'] = resolved_custom_sni
+    if a_type == 'client_random_auth_key' and str(client_random_auth_key or '').strip():
+        settings_obj['clientRandomAuthKey'] = str(client_random_auth_key).strip().lower()
+    elif a_type == 'client_random' and str(client_random_prefix or '').strip():
+        settings_obj['clientRandomPrefix'] = str(client_random_prefix).strip()
+    if int(external_port) > 0:
+        settings_obj['externalPort'] = int(external_port)
 
-    return {
+    use_custom_share = (not listen) or (str(listen).strip() == _LOOPBACK_IPV4) or int(external_port) > 0
+    payload = {
         'tag': tag or f'tt-{validated_port}-tcpudp',
         'remark': resolved_remark,
         'enable': True,
@@ -242,9 +343,12 @@ def build_trusttunnel_inbound_payload(
         'settings': json.dumps(settings_obj, ensure_ascii=False),
         'streamSettings': '',
         'sniffing': '{}',
-        'shareAddrStrategy': 'listen' if listen else 'custom',
-        'shareAddr': '' if listen else validated_host,
+        'shareAddrStrategy': 'custom' if use_custom_share else 'listen',
+        'shareAddr': validated_host if use_custom_share else '',
     }
+    if sub_sort_index is not None:
+        payload['subSortIndex'] = int(sub_sort_index)
+    return payload
 
 
 def _load_panel_api(panel_state_file: Path):
@@ -454,6 +558,344 @@ def provision_trusttunnel_inbound(
         'serviceState': unit_state,
         'clientEmail': client_email,
         'trusttunnelEndpoint': f'panel/api/inbounds/{inbound_id}/trusttunnel/{client_email}',
+        'tomlFile': tt_export['outPath'] if tt_export else None,
+        'deepLink': tt_export['deepLink'] if tt_export else None,
+    }
+
+
+def _extract_first_client_sub_id(row: dict) -> str | None:
+    raw = row.get('settings')
+    settings = json.loads(raw) if isinstance(raw, str) and raw.strip() else (raw or {})
+    clients = settings.get('clients') or []
+    if clients and isinstance(clients[0], dict):
+        sid = str(clients[0].get('subId') or '').strip()
+        return sid or None
+    return None
+
+
+def ensure_nginx_trusttunnel_mux443(
+    mux_sni: str,
+    *,
+    stream_conf_path: Path = DEFAULT_NGINX_STREAM_CONF,
+    mux_port: int = TRUSTTUNNEL_MUX443_PORT,
+    run_cmd_fn=None,
+) -> dict:
+    """Idempotently add `<mux_sni> 127.0.0.1:<mux_port>;` to Nginx stream ssl_preread map."""
+    clean_sni = str(mux_sni or '').strip().lower()
+    if not _is_dns_fqdn(clean_sni):
+        raise TrustTunnelProvisionError(f'invalid TrustTunnel mux443 SNI: {mux_sni!r}')
+    safe_path = path_safety.safe_confined_path(stream_conf_path)
+    if safe_path.is_symlink() or not safe_path.is_file():
+        return {'status': 'SKIPPED_NO_STREAM_CONF', 'path': str(safe_path), 'sni': clean_sni}
+
+    original = safe_path.read_text(encoding='utf-8')
+    route_line = f'        {clean_sni} {_LOOPBACK_IPV4}:{int(mux_port)};'
+    if re.search(rf'^\s*{re.escape(clean_sni)}\s+{re.escape(_LOOPBACK_IPV4)}:{int(mux_port)};\s*$', original, re.M):
+        return {'status': 'UNCHANGED', 'path': str(safe_path), 'sni': clean_sni, 'port': int(mux_port)}
+
+    # Guard against colliding with an existing SNI entry in the map block.
+    if re.search(rf'^\s*{re.escape(clean_sni)}\s+\S+;\s*$', original, re.M):
+        raise TrustTunnelProvisionError(
+            f'TrustTunnel mux443 SNI {clean_sni!r} already mapped in {safe_path}; refusing overwrite'
+        )
+
+    anchor = re.search(r'^(\s*default\s+\S+;\s*)$', original, re.M)
+    if not anchor:
+        raise TrustTunnelProvisionError(f'cannot locate `default` backend in {safe_path}')
+
+    updated = original[:anchor.start()] + route_line + '\n' + original[anchor.start():]
+    _atomic_write_text(safe_path, updated, mode=0o644)
+
+    runner = run_cmd_fn or (
+        lambda args: subprocess.run(list(args), capture_output=True, text=True, timeout=15)
+    )
+    test_res = runner(['nginx', '-t'])
+    if test_res.returncode != 0:
+        _atomic_write_text(safe_path, original, mode=0o644)
+        raise TrustTunnelProvisionError(
+            f'nginx -t failed after adding TrustTunnel mux443 SNI {clean_sni}: {(test_res.stderr or test_res.stdout).strip()}'
+        )
+    reload_res = runner(['systemctl', 'reload', 'nginx'])
+    if reload_res.returncode != 0:
+        _atomic_write_text(safe_path, original, mode=0o644)
+        raise TrustTunnelProvisionError(
+            f'systemctl reload nginx failed for TrustTunnel mux443: {(reload_res.stderr or reload_res.stdout).strip()}'
+        )
+    return {'status': 'UPDATED', 'path': str(safe_path), 'sni': clean_sni, 'port': int(mux_port)}
+
+
+def provision_trusttunnel_suite(
+    *,
+    api=None,
+    panel_state_file: Path = DEFAULT_PANEL_STATE_FILE,
+    h2_port: int = TRUSTTUNNEL_DEFAULT_PORT,
+    quic_port: int = TRUSTTUNNEL_QUIC_DEFAULT_PORT,
+    decoy_port: int = TRUSTTUNNEL_DECOY_DEFAULT_PORT,
+    mux443_port: int = TRUSTTUNNEL_MUX443_PORT,
+    share_host: str | None = None,
+    decoy_sni: str | None = None,
+    mux443_sni: str | None = None,
+    sub_id: str | None = None,
+    out_toml_path: Path | None = None,
+    country_code: str | None = None,
+    flag: str | None = None,
+    probe_fn=None,
+    verify_systemd: bool = True,
+    configure_nginx_mux: bool = True,
+    nginx_stream_conf: Path = DEFAULT_NGINX_STREAM_CONF,
+    run_cmd_fn=None,
+) -> dict:
+    """Idempotently provision the 4-profile TSPU bypass TrustTunnel suite."""
+    state = {}
+    if api is None:
+        api, state = _load_panel_api(panel_state_file)
+    rows = list(api.call('inbounds/list') or [])
+
+    by_tag = {str(r.get('tag') or ''): r for r in rows if isinstance(r, dict)}
+    used_ports = {int(r['port']) for r in rows if isinstance(r, dict) and isinstance(r.get('port'), int)}
+
+    resolved_host = validate_share_host(
+        share_host or state.get('domain') or state.get('public_address') or getattr(api, 'domain', '')
+    )
+    layout = state.get('layout') if isinstance(state.get('layout'), dict) else {}
+    excluded_snis = {
+        resolved_host.lower(),
+        str(state.get('domain') or '').strip().lower(),
+        str(layout.get('subscription_domain') or '').strip().lower(),
+    }
+    resolved_decoy_sni = str(decoy_sni or '').strip().lower() or default_decoy_sni(resolved_host)
+    resolved_mux443_sni = str(mux443_sni or '').strip().lower() or default_mux443_sni(
+        resolved_host,
+        excluded=excluded_snis | {resolved_decoy_sni},
+    )
+    if resolved_mux443_sni in excluded_snis:
+        raise TrustTunnelProvisionError(
+            f'TrustTunnel mux443 SNI {resolved_mux443_sni!r} collides with main or subscription domain'
+        )
+
+    # Reuse shared subId across suite profiles so one subscription link delivers all 4 profiles.
+    shared_sub_id = str(sub_id or '').strip() if sub_id else ''
+    if not shared_sub_id:
+        for tag in TRUSTTUNNEL_SUITE_TAGS:
+            if tag in by_tag:
+                existing_sid = _extract_first_client_sub_id(by_tag[tag])
+                if existing_sid:
+                    shared_sub_id = existing_sid
+                    break
+    if not shared_sub_id:
+        shared_sub_id = secrets.token_hex(8)
+
+    profile_defs = [
+        {
+            'tag': TRUSTTUNNEL_SUITE_TAG_H2_STEALTH,
+            'email': 'starter-tt-h2-stealth',
+            'preferred_port': int(h2_port),
+            'listen': '',
+            'external_port': 0,
+            'allow_reserved_loopback': False,
+            'listen_protocols_mode': 'http2_only',
+            'upstream_protocol': 'http2',
+            'tls_profile': 'chrome',
+            'tls_mode': 'auto',
+            'custom_sni': '',
+            'anti_dpi': True,
+            'tls_auth_type': 'client_random_auth_key',
+            'client_random_prefix': '',
+            'client_random_auth_key': generate_client_random_auth_key(),
+            'quic_udp_payload_size': 1350,
+            'quic_enable_early_data': True,
+            'quic_allow_active_migration': False,
+            'sub_sort_index': sub_sort_order.DEFAULT_TAG_ORDER[TRUSTTUNNEL_SUITE_TAG_H2_STEALTH],
+        },
+        {
+            'tag': TRUSTTUNNEL_SUITE_TAG_QUIC_MOBILE,
+            'email': 'starter-tt-quic-mobile',
+            'preferred_port': int(quic_port),
+            'listen': '',
+            'external_port': 0,
+            'allow_reserved_loopback': False,
+            'listen_protocols_mode': 'both',
+            'upstream_protocol': 'http3',
+            'tls_profile': 'okhttp',
+            'tls_mode': 'auto',
+            'custom_sni': '',
+            'anti_dpi': True,
+            'tls_auth_type': 'client_random_auth_key',
+            'client_random_prefix': '',
+            'client_random_auth_key': generate_client_random_auth_key(),
+            'quic_udp_payload_size': 1250,
+            'quic_enable_early_data': True,
+            'quic_allow_active_migration': True,
+            'sub_sort_index': sub_sort_order.DEFAULT_TAG_ORDER[TRUSTTUNNEL_SUITE_TAG_QUIC_MOBILE],
+        },
+        {
+            'tag': TRUSTTUNNEL_SUITE_TAG_DECOY_SNI,
+            'email': 'starter-tt-decoy-sni',
+            'preferred_port': int(decoy_port),
+            'listen': '',
+            'external_port': 0,
+            'allow_reserved_loopback': False,
+            'listen_protocols_mode': 'http2_only',
+            'upstream_protocol': 'http2',
+            'tls_profile': 'firefox',
+            'tls_mode': 'self-signed',
+            'custom_sni': resolved_decoy_sni,
+            'anti_dpi': True,
+            'tls_auth_type': 'client_random',
+            'client_random_prefix': generate_client_random_prefix_mask(),
+            'client_random_auth_key': '',
+            'quic_udp_payload_size': 1350,
+            'quic_enable_early_data': True,
+            'quic_allow_active_migration': False,
+            'sub_sort_index': sub_sort_order.DEFAULT_TAG_ORDER[TRUSTTUNNEL_SUITE_TAG_DECOY_SNI],
+        },
+        {
+            'tag': TRUSTTUNNEL_SUITE_TAG_MUX443_H2,
+            'email': 'starter-tt-mux443-h2',
+            'preferred_port': int(mux443_port),
+            'listen': _LOOPBACK_IPV4,
+            'external_port': 443,
+            'allow_reserved_loopback': True,
+            'listen_protocols_mode': 'http2_only',
+            'upstream_protocol': 'http2',
+            'tls_profile': 'safari',
+            'tls_mode': 'self-signed',
+            'custom_sni': resolved_mux443_sni,
+            'anti_dpi': True,
+            'tls_auth_type': 'client_random_auth_key',
+            'client_random_prefix': '',
+            'client_random_auth_key': generate_client_random_auth_key(),
+            'quic_udp_payload_size': 1350,
+            'quic_enable_early_data': True,
+            'quic_allow_active_migration': False,
+            'sub_sort_index': sub_sort_order.DEFAULT_TAG_ORDER[TRUSTTUNNEL_SUITE_TAG_MUX443_H2],
+        },
+    ]
+
+    results: list[dict] = []
+    created_count = 0
+    primary_export_target: tuple[int, str] | None = None
+
+    for pdef in profile_defs:
+        tag = pdef['tag']
+        if tag in by_tag:
+            row = by_tag[tag]
+            ib_id = int(row['id'])
+            existing_email = _extract_first_client_email(row) or pdef['email']
+            if primary_export_target is None:
+                primary_export_target = (ib_id, existing_email)
+            results.append({
+                'tag': tag,
+                'status': 'ALREADY_EXISTS',
+                'created': False,
+                'inboundId': ib_id,
+                'port': int(row.get('port') or pdef['preferred_port']),
+                'externalPort': pdef['external_port'],
+                'remark': row.get('remark'),
+                'service': f'x-ui-trusttunnel@{ib_id}.service',
+                'clientEmail': existing_email,
+            })
+            continue
+
+        if pdef['allow_reserved_loopback']:
+            chosen_port = pdef['preferred_port']
+        else:
+            chosen_port = select_free_port(
+                pdef['preferred_port'],
+                explicit_port=False,
+                used_ports=used_ports,
+                probe_fn=probe_fn,
+            )
+            used_ports.add(chosen_port)
+
+        remark = vps_geo_remark.format_inbound_remark(tag, country_code=country_code, flag=flag)
+        payload = build_trusttunnel_inbound_payload(
+            port=chosen_port,
+            share_host=resolved_host,
+            hostname=resolved_host,
+            custom_sni=pdef['custom_sni'],
+            upstream_protocol=pdef['upstream_protocol'],
+            listen_protocols_mode=pdef['listen_protocols_mode'],
+            tls_profile=pdef['tls_profile'],
+            tls_mode=pdef['tls_mode'],
+            anti_dpi=pdef['anti_dpi'],
+            tls_auth_type=pdef['tls_auth_type'],
+            client_random_prefix=pdef['client_random_prefix'],
+            client_random_auth_key=pdef['client_random_auth_key'],
+            quic_udp_payload_size=pdef['quic_udp_payload_size'],
+            quic_enable_early_data=pdef['quic_enable_early_data'],
+            quic_allow_active_migration=pdef['quic_allow_active_migration'],
+            external_port=pdef['external_port'],
+            remark=remark,
+            client_email=pdef['email'],
+            sub_id=shared_sub_id,
+            listen=pdef['listen'],
+            tag=tag,
+            sub_sort_index=pdef['sub_sort_index'],
+            allow_reserved_loopback_port=pdef['allow_reserved_loopback'],
+        )
+        created = api.call('inbounds/add', payload) or {}
+        inbound_id = int(created.get('id') or 0)
+        if inbound_id <= 0:
+            refreshed_rows = api.call('inbounds/list') or []
+            matched = next((r for r in refreshed_rows if isinstance(r, dict) and r.get('tag') == tag), None)
+            if matched is None or not matched.get('id'):
+                raise TrustTunnelProvisionError(f'TrustTunnel inbound {tag} added via API but missing from inbounds/list')
+            inbound_id = int(matched['id'])
+
+        api.call(sub_sort_order.SUB_SORT_ROUTE.format(id=inbound_id), {'subSortIndex': pdef['sub_sort_index']})
+
+        unit_name = f'x-ui-trusttunnel@{inbound_id}.service'
+        unit_state = 'skipped'
+        if verify_systemd:
+            unit_state = _wait_for_trusttunnel_unit(unit_name, run_cmd_fn=run_cmd_fn)
+            if unit_state != 'active':
+                raise TrustTunnelProvisionError(f'{unit_name} did not reach active state (state={unit_state})')
+
+        created_count += 1
+        if primary_export_target is None:
+            primary_export_target = (inbound_id, pdef['email'])
+        results.append({
+            'tag': tag,
+            'status': 'CREATED',
+            'created': True,
+            'inboundId': inbound_id,
+            'port': chosen_port,
+            'externalPort': pdef['external_port'],
+            'customSni': pdef['custom_sni'] or None,
+            'remark': remark,
+            'service': unit_name,
+            'serviceState': unit_state,
+            'clientEmail': pdef['email'],
+            'subSortIndex': pdef['sub_sort_index'],
+        })
+
+    nginx_mux_result = None
+    if configure_nginx_mux:
+        nginx_mux_result = ensure_nginx_trusttunnel_mux443(
+            resolved_mux443_sni,
+            stream_conf_path=nginx_stream_conf,
+            mux_port=int(mux443_port),
+            run_cmd_fn=run_cmd_fn,
+        )
+
+    tt_export = None
+    if out_toml_path is not None and primary_export_target is not None:
+        tt_export = export_client_trusttunnel(
+            api,
+            primary_export_target[0],
+            primary_export_target[1],
+            out_path=out_toml_path,
+        )
+
+    return {
+        'status': 'CREATED' if created_count == len(profile_defs) else ('PARTIAL_CREATED' if created_count > 0 else 'ALREADY_EXISTS'),
+        'createdCount': created_count,
+        'subId': shared_sub_id,
+        'decoySni': resolved_decoy_sni,
+        'mux443Sni': resolved_mux443_sni,
+        'nginxMux443': nginx_mux_result,
+        'profiles': results,
         'tomlFile': tt_export['outPath'] if tt_export else None,
         'deepLink': tt_export['deepLink'] if tt_export else None,
     }

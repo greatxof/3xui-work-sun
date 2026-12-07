@@ -393,8 +393,13 @@ export function createDefaultOpenvpnInboundSettings(): OpenvpnInboundSettings {
 export function createDefaultTrustTunnelInboundSettings(): TrustTunnelInboundSettings {
   return {
     upstreamProtocol: 'http2',
+    listenProtocolsMode: 'both',
     tlsProfile: 'chrome',
     antiDpi: false,
+    tlsAuthType: 'none',
+    quicUdpPayloadSize: 1350,
+    quicEnableEarlyData: true,
+    quicAllowActiveMigration: false,
     dns: [...DEFAULT_TRUSTTUNNEL_DNS],
     hasIpv6: true,
     tlsMode: 'auto',

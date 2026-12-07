@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — Архитектура Проекта `3xui-work-sun`
 
-Этот документ описывает общую архитектуру системы, зоны ответственности ключевых модулей, потоки данных и неизменяемые технические ограничения проекта `3xui-work-sun` (`v1.5.5`). Главный документ проекта — [GEMINI.md](GEMINI.md). Дополнительные детали по подсистемам доступны в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) и [docs/hardening01/](docs/hardening01/).
+Этот документ описывает общую архитектуру системы, зоны ответственности ключевых модулей, потоки данных и неизменяемые технические ограничения проекта `3xui-work-sun` (`v1.6.0` + ветка `feat/trusttunnel-advanced-tspu`). Главный документ проекта — [GEMINI.md](GEMINI.md). Дополнительные детали по подсистемам доступны в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) и [docs/hardening01/](docs/hardening01/).
 
 ---
 
@@ -25,6 +25,7 @@ flowchart LR
     NGINX -->|"Self-Steal / Decoy HTTPS"| WEB["/var/www/3xui-work-sun/active (HTML5 Placeholder)"]
     NGINX -->|"XHTTP stream-up"| XRAY_P1["Xray Child: P1 VLESS XHTTP TLS (127.0.0.1:19441)"]
     NGINX -->|"ssl_preread -> loopback"| XRAY_REALITY["Xray Child: P0/P3/h2Flow REALITY (8443/9443/10443)"]
+    NGINX -->|"ssl_preread mux443 SNI -> L4 TCP"| TT_MUX["x-ui-trusttunnel@ID: TT-MUX443-H2 (127.0.0.1:19445)"]
     NGINX -->|"https://main/<panel_path>/"| PANEL_UI["x-ui Web/API (127.0.0.1:<webPort>)"]
     NGINX -->|"https://sub/{sub,json,clash,mihomo}/"| PANEL_SUB["x-ui Sub Server (127.0.0.1:2096)"]
 
