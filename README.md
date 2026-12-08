@@ -14,9 +14,9 @@
 
 ---
 
-## ⚡ Запуск одной командой (`v1.6.0` / TrustTunnel TSPU Suite)
+## ⚡ Запуск одной командой (`v1.7.0` / TrustTunnel TSPU Suite)
 
-При чистом запуске `quick-install.sh` автоматически разворачивает панель, `Nginx` + ACME SAN TLS + `stream ssl_preread`, веб-заглушку, ядро `Jolymmiles/Xray-core`, базовые стартовые инбаунды + **4 специализированных ТСПУ-профиля TrustTunnel** (`--trusttunnel-profile suite|single`, по умолчанию `suite`: `TT-H2-STEALTH` `:28443`, `TT-QUIC-MOBILE` `:28445`, `TT-DECOY-SNI` `:28446`, `TT-MUX443-H2` за `Nginx :443 -> 127.0.0.1:19445`) и **5 выделенных IPv6-инбаундов** при `--ipv6 enable` (VLESS REALITY Vision/XHTTP + OpenVPN UDP/TCP с NAT66 + `TRUSTTUNNEL-IPV6` `:28444`), проверяя Ed25519-подпись + SHA-256 всех бинарников:
+При чистом запуске `quick-install.sh` автоматически разворачивает панель, `Nginx` + ACME SAN TLS + `stream ssl_preread`, веб-заглушку, ядро `Jolymmiles/Xray-core`, базовые стартовые инбаунды + **4 специализированных ТСПУ-профиля TrustTunnel `v1.3.1`** (`--trusttunnel-profile suite|single`, по умолчанию `suite`: `TT-H2-STEALTH` `:28443`, `TT-QUIC-MOBILE` `:28445`, `TT-DECOY-SNI` `:28446`, `TT-MUX443-H2` за `Nginx :443 -> 127.0.0.1:19445`) и **5 выделенных IPv6-инбаундов** при `--ipv6 enable` (VLESS REALITY Vision/XHTTP + OpenVPN UDP/TCP с NAT66 + `TRUSTTUNNEL-IPV6` `:28444`), проверяя Ed25519-подпись + SHA-256 всех бинарников:
 
 ```bash
 # 1) Чистая установка (IPv4-only, интерактивный запрос доменов или с --domain / --sub-domain):
@@ -41,20 +41,21 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
 2. **Подключить клиентов:**
    - **Подписка Xray / VLESS / Hysteria2 / AWG / WG:** скопируйте ссылку подписки `https://sub.example.com/<subPath>/<subId>` из карточки клиента в панели и импортируйте в клиент (`Happ`, `Incy`, `v2rayN`, `v2rayNG`, `Mihomo`, `sing-box`). При `--ipv6 enable` в подписке автоматически доступны `VLESS-REALITY-VISION-IPV6` (`[2001:db8::10]:20443`) и `VLESS-REALITY-XHTTP-H2-IPV6` (`[2001:db8::10]:20444`).
    - **OpenVPN `.ovpn`-профили (IPv4, IPv6 UDP и IPv6 TCP):** стартовый IPv4-профиль сохраняется в `/root/starter-openvpn.ovpn`; профили всех OpenVPN-инбаундов (`OpenVPN (Error-Free)` IPv4 `:41194`, `OPENVPN-UDP-IPV6` `:21194`, `OPENVPN-TCP-IPV6` `:21195`) скачиваются прямо из карточки клиента в панели или по URL `https://sub.example.com/<subPath>/ovpn/<subId>.ovpn`.
-   - **TrustTunnel (`tt://?` Deep Link и `.toml` профили, IPv4 `:28443` и IPv6 `:28444`):** стартовый IPv4-профиль сохраняется в `/root/starter-trusttunnel.toml`; `tt://?` QR-код и `.toml`-файлы доступны в карточке клиента панели и на странице подписки `https://sub.example.com/<subPath>/trusttunnel/<subId>.toml`.
+   - **TrustTunnel (`tt://?` Deep Link и `.toml` профили, 4-профильная IPv4 ТСПУ-матрица и IPv6 `:28444`):** стартовые `.toml`-профили сохраняются в `/root/starter-trusttunnel*.toml`, а QR-коды `tt://?` и `.toml`-файлы доступны в карточках клиентов панели и на странице подписки `https://sub.example.com/<subPath>/trusttunnel/<subId>.toml`. Для пакетного импорта `.toml` в GUI-клиенты на Android и Windows используйте автономные утилиты из [`tools/trusttunnel-import/`](tools/trusttunnel-import/README.md).
 3. **Базовая проверка работы на VPS и основные команды CLI `3xui-work-sun`:**
    ```bash
-   # Статус панели, Nginx и OpenVPN-инстансов:
-   systemctl status 3xui-pro-fork.service nginx.service 'x-ui-openvpn@*' --no-pager
+   # Статус панели, Nginx, OpenVPN и TrustTunnel-инстансов:
+   systemctl status 3xui-pro-fork.service nginx.service 'x-ui-openvpn@*' 'x-ui-trusttunnel@*' --no-pager
 
-   # Слушающие сокеты (443, 20443, 20444, 21194, 21195, 24443, 29177, 41194, 51820) и правила фаервола:
-   ss -tulnp | grep -E "443|20443|20444|21194|21195|24443|29177|41194|51820"
+   # Слушающие сокеты (443, 19445, 20443, 20444, 21194, 21195, 24443, 28443..28446, 29177, 41194, 51820) и правила фаервола:
+   ss -tulnp | grep -E "443|19445|20443|20444|21194|21195|24443|28443|28444|28445|28446|29177|41194|51820"
    nft list ruleset
 
    # Основные команды CLI 3xui-work-sun:
-   3xui-work-sun inbound create-ipv6      # идемпотентно создать/проверить IPv6-инбаунды и фаервол
-   3xui-work-sun core status              # статус ядра Xray (jolymmiles-h2flow / upstream)
-   3xui-work-sun rollback --list          # список бэкапов для отката
+   3xui-work-sun inbound create-trusttunnel-suite  # идемпотентно создать/восстановить 4 ТСПУ-профиля TrustTunnel
+   3xui-work-sun inbound create-ipv6               # идемпотентно создать/проверить 5 IPv6-инбаундов и фаервол
+   3xui-work-sun core status                       # статус ядра Xray (jolymmiles-h2flow / upstream)
+   3xui-work-sun rollback --list                   # список бэкапов для отката
    ```
 
 ### Варианты установки, обновления и отката
@@ -93,7 +94,9 @@ bash quick-install.sh --domain example.com --sub-domain sub.example.com --dry-ru
 | `--openvpn-port <port>` | `41194` | UDP-порт стартового `OpenVPN (Error-Free)` (автоподбор свободного при конфликте) |
 | `--openvpn-out-file <path>` | `/root/starter-openvpn.ovpn` | Путь сохранения готового стартового `.ovpn`-профиля (`chmod 0600`) |
 | `--no-openvpn` / `--ensure-openvpn` | выкл | Пропустить `OpenVPN` при установке / идемпотентно досоздать при `--upgrade` |
-| `--no-starter-inbounds` | выкл | Пропустить оба стартовых инбаунда (`h2Flow` + `OpenVPN`, только 6 базовых) |
+| `--trusttunnel-profile <suite\|single>` | `suite` | Пакет из 4 ТСПУ-профилей TrustTunnel (`suite`) или одиночный инбаунд `:28443` (`single`) |
+| `--no-trusttunnel` / `--ensure-trusttunnel` | выкл | Пропустить `TrustTunnel` при установке / идемпотентно досоздать при `--upgrade` |
+| `--no-starter-inbounds` | выкл | Пропустить дополнительные стартовые инбаунды (`h2Flow` + `OpenVPN` + `TrustTunnel`) |
 | `--upgrade` | выкл | Идемпотентное обновление без дублирования инбаундов и без сброса ключей/PKI/UUID |
 | `--ipv6 <auto\|enable\|disable>` / `--public-bind-ipv6` | `auto` | Режим Dual-Stack IPv4+IPv6 (автоопределение AAAA+локального IPv6 или строгий fail-closed) |
 | `--expose-legacy-ports` / `--hide-legacy-ports` | скрыты | Скрытие не-443 TCP-портов REALITY (`8443`/`9443`/`10443`) за единым контуром `:443` |
@@ -105,31 +108,72 @@ bash quick-install.sh --domain example.com --sub-domain sub.example.com --dry-ru
 
 ---
 
-## 🧩 Восемь стартовых протоколов и инбаундов
+## 🆕 Что нового в `v1.7.0` (`feat/trusttunnel-advanced-tspu`, PR #2)
+
+Релиз `v1.7.0` раскрывает полный потенциал **TrustTunnel `v1.3.1`** против глубокой фильтрации трафика (ТСПУ) и активного зондирования:
+
+1. **4-профильная IPv4 ТСПУ-матрица + выделенный `TRUSTTUNNEL-IPV6`:**
+   - При чистой установке (`--trusttunnel-profile suite`, по умолчанию) или команде `3xui-work-sun inbound create-trusttunnel-suite` идемпотентно разворачиваются 4 специализированных профиля с единым `subId`:
+     - **`TT-H2-STEALTH`** (`TCP :28443`, `http2_only`, `chrome`, ACME/auto TLS, `antiDpi`, `client_random_auth_key`, `SubSortIndex: 13`);
+     - **`TT-QUIC-MOBILE`** (`TCP+UDP :28445`, `http3`, `okhttp`, `quicUdpPayloadSize: 1250`, `quicAllowActiveMigration: true`, `client_random_auth_key`, `SubSortIndex: 14`);
+     - **`TT-DECOY-SNI`** (`TCP :28446`, `http2_only`, `firefox`, `self-signed` + `customSni`, битовая маска `client_random` `<16hex>/0f0f0f0f0f0f0f0f`, `SubSortIndex: 15`);
+     - **`TT-MUX443-H2`** (`127.0.0.1:19445`, `externalPort: 443`, `safari`, `self-signed` + выделенный SNI, `client_random_auth_key`, `SubSortIndex: 16`);
+   - В режиме Dual-Stack (`--ipv6 enable`) выделенный инбаунд **`TRUSTTUNNEL-IPV6`** (`[2001:db8::10]:28444`, `SubSortIndex: 17`) также получает `antiDpi = true` и автогенерируемый `client_random_auth_key`.
+2. **L4-мультиплексирование `Nginx stream ssl_preread` на едином порту `:443`:**
+   - Внешний `TCP :443` одновременно обслуживает HTTPS-сайт прикрытия (`Self-Steal` decoy + панель + `VLESS XHTTP TLS`), инбаунды Xray REALITY и профиль `TT-MUX443-H2` (`127.0.0.1:19445`).
+   - Nginx маршрутизирует соединения по SNI на уровне сырого TCP (L4) **без терминации клиентского TLS**, благодаря чему до `trusttunnel-endpoint` в неизменном виде доходят отпечаток `TLSProfile` (`safari`) и авторизация в поле `client_random`.
+3. **Криптографическая авторизация в TLS Handshake (`0x0F` и `0x0B`):**
+   - Реализована модель `tlsAuthType`: `client_random_auth_key` (TLV-тег `0x0F`, имеет приоритет при экспорте) и `client_random_prefix` с поддержкой битовых масок `prefix/mask` (TLV-тег `0x0B`), наследование клиентами настроек инбаунда, индивидуальные клиентские оверрайды в UI и детерминированное правило `[[rule]] action = "deny"` в `rules.toml` для отсечения чужих TLS-зондов.
+4. **Self-Signed сертификаты `CA:TRUE` + `KeyUsageCertSign` и автосинхронизация с БД:**
+   - Самоподписанные сертификаты ECDSA P-256 выпускаются с `BasicConstraintsValid: true`, `IsCA: true` (`CA:TRUE`), `KeyUsageCertSign` и полным набором SAN (`hostname` + `customSni` + адрес узла).
+   - Официальные клиенты TrustTunnel (OpenSSL `X509_STORE`) проверяют сервер строго по закреплённому DER-сертификату (`TagCertificate = 0x08`) **при `skip_verification = false`** (без небезопасного отключения проверки TLS). Устаревшие `CA:FALSE` сертификаты автоматически перевыпускаются и синхронизируются с SQLite БД панели; дополнительно поддерживается ручной импорт `tlsMode = "custom-pem"` (`tls.X509KeyPair`, права `0600`).
+5. **Селективные правила фаервола `nftables` (`table inet xui_trusttunnel`):**
+   - В зависимости от `listenProtocolsMode` (`both` / `http2_only` / `quic_only`, при сохранении `[listen_protocols.http1]` для `trusttunnel-endpoint v1.3.1`) в `nftables` (`table inet xui_trusttunnel`, а также fallback `ufw`/`iptables`) открываются только реально задействованные протоколы (`tcp`, `udp` или `tcp+udp`).
+   - Loopback-слушатели (`127.0.0.1:19445`) никогда не открываются во внешнем фаерволе, а при удалении инбаунда правила гарантированно очищаются.
+
+---
+
+## 🧰 Клиентские утилиты импорта профилей TrustTunnel (`Android` & `Windows`)
+
+Официальные графические клиенты TrustTunnel v1.3 принимают профили через бинарные ссылки `tt://?...` (`TLV v2`), а не через прямое открытие `.toml`-файлов. Для удобного офлайн-импорта выгруженных `.toml`-конфигов и проверки целостности ссылок `tt://?` в репозиторий включён набор [`tools/trusttunnel-import/`](tools/trusttunnel-import/README.md):
+
+- 📱 **Автономный веб-импортер для Android и браузеров** — [`tools/trusttunnel-import/import-tt.html`](tools/trusttunnel-import/import-tt.html): одиночный HTML-файл без внешних CDN и сетевых запросов (`100% офлайн`), пакетно конвертирующий `.toml` → `tt://?` и проверяющий ссылки `tt://?` (включая защиту от обрезанных ссылок с остатком 6 бит) с прямой кнопкой **«Открыть в TrustTunnel»** (системный Android Intent).
+- 🐍 **Конвертер и пакетный импортер для Windows (Python 3.11+ stdlib)** — [`tools/trusttunnel-import/import_toml_to_tt.py`](tools/trusttunnel-import/import_toml_to_tt.py): пошаговый, автоматический (`--auto --delay`) и кроссплатформенный (`--print-only`) режимы кодирования всех тегов `0x00`..`0x10` без вывода паролей и ключей в консоль.
+- 💻 **Обёртка для PowerShell 7+ на Windows** — [`tools/trusttunnel-import/import-tt.ps1`](tools/trusttunnel-import/import-tt.ps1): пакетный импорт как `.toml`-профилей, так и текстовых файлов с готовыми ссылками `tt://?...` (`*.txt`, `*.uri`, `*.link`).
+- 📖 **Подробное руководство по импорту (Android / Windows / Bypass / Wintun):** [`tools/trusttunnel-import/README.md`](tools/trusttunnel-import/README.md).
+
+---
+
+## 🧩 Девять стартовых протоколов и матрица инбаундов (`IPv4` + `IPv6`)
 
 При чистой установке названия инбаундов автоматически формируются с эмодзи-флагом страны VPS (`release/vps_geo_remark.py`, fallback `🌐`):
 
 | № | Протокол / Название | Порт / Bind | Транспорт и обфускация | Владелец runtime | Клиентский профиль |
 |---|---|---|---|---|---|
-| 1 | `<FLAG> 🚀 VLESS XHTTP REALITY` (`P0`) | TCP `8443` | XHTTP H2 + REALITY | Xray child | VLESS URI / Xray / Clash / Mihomo |
+| 1 | `<FLAG> 🚀 VLESS XHTTP REALITY` (`P0`) | TCP `8443` *(loopback за `:443`)* | XHTTP H2 + REALITY | Xray child | VLESS URI / Xray / Clash / Mihomo |
 | 2 | `<FLAG> 🚀 VLESS XHTTP TLS` (`P1`) | TCP `443` → `127.0.0.1:19441` | XHTTP H2 за Nginx SAN TLS | Nginx + Xray child | VLESS URI / Xray / Clash / Mihomo |
-| 3 | `<FLAG> ⚡ VLESS REALITY Vision` (`P3`) | TCP `9443` | Raw TCP + `xtls-rprx-vision` REALITY | Xray child | VLESS URI / Xray / Clash / Mihomo |
-| 4 | `<FLAG> 🔐 WireGuard` | UDP `51820` | Pure RFC 7748 (`10.89.8.0/24`, `noKernelTun: true`, MTU `1420`) | Xray child | `.conf` / `wireguard://` (`PersistentKeepalive = 25`) |
-| 5 | `<FLAG> 🕶️ AmneziaWG 3.1` | UDP `29177` | `amneziawg-go 3.1.20260828` + `HeaderProtectionKey` (`10.88.32.0/24`, MTU `1420`) | Embedded в `x-ui` MainPID | `.conf` / `vpn://` (`Jc/Jmin/Jmax/S1..S4/H1..H4`, `PersistentKeepalive = 25`) |
-| 6 | `<FLAG> 🌀 Hysteria2` | UDP `24443` | Hysteria v2 QUIC / TLS ALPN `h3` | Xray child | `hysteria2://` / Clash / Mihomo |
-| 7 | `<FLAG> 🚀 VLESS XHTTP h2Flow` | TCP `10443` | XHTTP + REALITY Self-Steal + `VLESS Encryption` + `h2Flow`/`h2mux` (`flow=""`) | Xray child | VLESS URI / Jolymmiles JSON / Xray / sing-box / Mihomo |
-| 8 | `<FLAG> 🛡️ OpenVPN (Error-Free)` | UDP `41194` | Патченный `openvpn-errorfree` (`Error-Free` UDP), ECDSA P-256 PKI, `tls-crypt` | `x-ui-openvpn@<id>.service` | `.ovpn` (`/root/starter-openvpn.ovpn` и `panel/api/inbounds/<id>/ovpn/<email>`) |
+| 3 | `<FLAG> ⚡ VLESS REALITY Vision` (`P3`) | TCP `9443` *(loopback за `:443`)* | Raw TCP + `xtls-rprx-vision` REALITY | Xray child | VLESS URI / Xray / Clash / Mihomo |
+| 4 | `<FLAG> 🔐 WireGuard` | UDP `51820` | Pure RFC 7748 (`10.89.8.0/24`, `noKernelTun: true`, MTU `1420`) | Xray child | `.conf` / `wireguard://` / `MikroTik .rsc` |
+| 5 | `<FLAG> 🕶️ AmneziaWG 3.1` | UDP `29177` | `amneziawg-go 3.1.20260828` + `HeaderProtectionKey` (`10.88.32.0/24`, MTU `1420`) | Embedded в `x-ui` MainPID | `.conf` / `vpn://` (`Jc/Jmin/Jmax/S1..S4/H1..H4`) |
+| 6 | `<FLAG> 🌀 Hysteria2` | UDP `443` → `24443` | Hysteria v2 QUIC / TLS ALPN `h3` | Xray child | `hysteria2://` / Clash / Mihomo |
+| 7 | `<FLAG> 🚀 VLESS XHTTP h2Flow` | TCP `10443` *(loopback за `:443`)* | XHTTP + REALITY Self-Steal + `VLESS Encryption` + `h2Flow`/`h2mux` (`flow=""`) | Xray child | VLESS URI / Jolymmiles JSON / sing-box / Mihomo |
+| 8 | `<FLAG> 🛡️ OpenVPN (Error-Free)` | UDP `41194` | Патченный `openvpn-errorfree` (`Error-Free` UDP), ECDSA P-256 PKI, `tls-crypt` | `x-ui-openvpn@<id>.service` | `.ovpn` (`/root/starter-openvpn.ovpn`) |
+| 9a | `<FLAG> 🚇 TT-H2-STEALTH` *(suite #1)* | TCP `28443` | TrustTunnel HTTP/2 (`http2_only`), `chrome`, ACME/auto TLS, `antiDpi`, `0x0F` auth key | `x-ui-trusttunnel@<id>.service` | `tt://?` / `.toml` (`SubSortIndex: 13`) |
+| 9b | `<FLAG> 🚇 TT-QUIC-MOBILE` *(suite #2)* | TCP+UDP `28445` | TrustTunnel HTTP/3 QUIC, `okhttp`, PMTU `1250`, active migration, `0x0F` auth key | `x-ui-trusttunnel@<id>.service` | `tt://?` / `.toml` (`SubSortIndex: 14`) |
+| 9c | `<FLAG> 🚇 TT-DECOY-SNI` *(suite #3)* | TCP `28446` | TrustTunnel HTTP/2 (`http2_only`), `firefox`, self-signed `CA:TRUE` + `customSni`, `0x0B` mask | `x-ui-trusttunnel@<id>.service` | `tt://?` / `.toml` (`SubSortIndex: 15`) |
+| 9d | `<FLAG> 🚇 TT-MUX443-H2` *(suite #4)* | TCP `443` → `127.0.0.1:19445` | TrustTunnel HTTP/2 за `Nginx stream ssl_preread`, `safari`, self-signed `CA:TRUE`, `0x0F` auth key | Nginx stream + `x-ui-trusttunnel@<id>.service` | `tt://?` / `.toml` (`externalPort: 443`, `SubSortIndex: 16`) |
 
-#### Отдельные IPv6-инбаунды при `--ipv6 enable` (`v1.5.2`)
+#### Выделенные IPv6-инбаунды при `--ipv6 enable` (`v1.5.2`–`v1.7.0`)
 
-При установке или обновлении (`--upgrade --ipv6 enable`) на сервере с глобальным IPv6-адресом (например, IPv4 `198.51.100.10` + IPv6 `2001:db8::10`, домены `example.com` и `sub.example.com`) дополнительно идемпотентно создаются четыре отдельных IPv6-инбаунда (2 VLESS REALITY + 2 OpenVPN раздельно для UDP и TCP). **В IPv4-only режиме (без `--ipv6 enable`) эти инбаунды не создаются** — поведение установки полностью сохраняется.
+При установке или обновлении (`--upgrade --ipv6 enable`) на сервере с глобальным IPv6-адресом (например, IPv4 `198.51.100.10` + IPv6 `2001:db8::10`, домены `example.com` и `sub.example.com`) дополнительно идемпотентно создаются **пять** отдельных IPv6-инбаундов (2 VLESS REALITY + 2 OpenVPN раздельно для UDP и TCP + 1 TrustTunnel IPv6). **В IPv4-only режиме (без `--ipv6 enable`) эти инбаунды не создаются** — поведение установки полностью сохраняется.
 
 | № | Протокол / транспорт | Тег / `SubSortIndex` | Порт / `listen` | Стартовый клиент (`email`) | Ссылка / профиль |
 |---|---|---|---|---|---|
-| 9 | `<FLAG> ⚡ VLESS REALITY Vision [IPv6]` (`VLESS + TCP Vision + REALITY`) | `VLESS-REALITY-VISION-IPV6` (`9`) | TCP `20443` / `2001:db8::10` | `starter-reality-vision-v6` | `vless://<uuid>@[2001:db8::10]:20443?...` |
-| 10 | `<FLAG> 🚀 VLESS XHTTP REALITY [IPv6]` (`VLESS + XHTTP stream-up + REALITY`) | `VLESS-REALITY-XHTTP-H2-IPV6` (`10`) | TCP `20444` / `2001:db8::10` | `starter-xhttp-reality-v6` | `vless://<uuid>@[2001:db8::10]:20444?...` |
-| 11 | `<FLAG> 🛡️ OpenVPN [IPv6 UDP]` (`openvpn-errorfree`, `proto udp6`, `fd00:10:8:11::/64`) | `OPENVPN-UDP-IPV6` (`11`) | UDP `21194` / `2001:db8::10` | `starter-openvpn-udp-v6` | `.ovpn` (`proto udp6`, `remote 2001:db8::10 21194`) |
-| 12 | `<FLAG> 🛡️ OpenVPN [IPv6 TCP]` (`openvpn-errorfree`, `proto tcp6-server`, `fd00:10:8:12::/64`) | `OPENVPN-TCP-IPV6` (`12`) | TCP `21195` / `2001:db8::10` | `starter-openvpn-tcp-v6` | `.ovpn` (`proto tcp6-client`, `remote 2001:db8::10 21195`) |
+| 10 | `<FLAG> ⚡ VLESS REALITY Vision [IPv6]` (`VLESS + TCP Vision + REALITY`) | `VLESS-REALITY-VISION-IPV6` (`9`) | TCP `20443` / `2001:db8::10` | `starter-reality-vision-v6` | `vless://<uuid>@[2001:db8::10]:20443?...` |
+| 11 | `<FLAG> 🚀 VLESS XHTTP REALITY [IPv6]` (`VLESS + XHTTP stream-up + REALITY`) | `VLESS-REALITY-XHTTP-H2-IPV6` (`10`) | TCP `20444` / `2001:db8::10` | `starter-xhttp-reality-v6` | `vless://<uuid>@[2001:db8::10]:20444?...` |
+| 12 | `<FLAG> 🛡️ OpenVPN [IPv6 UDP]` (`openvpn-errorfree`, `proto udp6`, `fd00:10:8:11::/64`) | `OPENVPN-UDP-IPV6` (`11`) | UDP `21194` / `2001:db8::10` | `starter-openvpn-udp-v6` | `.ovpn` (`proto udp6`, `remote 2001:db8::10 21194`) |
+| 13 | `<FLAG> 🛡️ OpenVPN [IPv6 TCP]` (`openvpn-errorfree`, `proto tcp6-server`, `fd00:10:8:12::/64`) | `OPENVPN-TCP-IPV6` (`12`) | TCP `21195` / `2001:db8::10` | `starter-openvpn-tcp-v6` | `.ovpn` (`proto tcp6-client`, `remote 2001:db8::10 21195`) |
+| 14 | `<FLAG> 🚇 TrustTunnel [IPv6]` (`trusttunnel-endpoint v1.3.1`, `antiDpi`, `0x0F` auth key) | `TRUSTTUNNEL-IPV6` (`17`) | TCP+UDP `28444` / `2001:db8::10` | `starter-trusttunnel-v6` | `tt://?` / `.toml` (`[2001:db8::10]:28444`) |
 
 - **Изоляция сокетов и фаервол:** `listen` привязывается к конкретному глобальному IPv6-адресу сервера (исключая конфликт сокетов с IPv4-инбаундами, Nginx и Hysteria2), а правила фаервола (`nftables` `table inet xui_work_sun`: `meta nfproto ipv6 tcp dport { 20443, 20444, 21195 } accept` и `meta nfproto ipv6 udp dport { 21194 } accept`, плюс `table inet xui_openvpn` / `table ip6 xui_openvpn_nat` для NAT66 и `net.ipv6.conf.all.forwarding=1`, а также `ufw` и `ip6tables`) настраиваются автоматически.
 - **OpenVPN IPv6 (раздельно UDP и TCP):** каждый инбаунд получает собственный `tun-ovpn-<id>`, изолированную IPv4-подсеть (`10.8.11.0/24` / `10.8.12.0/24`) и уникальную ULA IPv6-подсеть `/64` (`fd00:10:8:11::/64` / `fd00:10:8:12::/64`), директивы `server-ipv6`, `push "route-ipv6 2000::/3"`, `push "redirect-gateway def1 ipv6 bypass-dhcp"` и IPv6 DNS (`push "dhcp-option DNS6 ..."`).
@@ -153,11 +197,12 @@ nft list table ip6 xui_openvpn_nat
 
 ---
 
-## ✨ Что внутри (`v1.5.0`)
+## ✨ Ключевые возможности платформы (`v1.7.0`)
 
-- **🌐 Dual-Stack IPv4+IPv6, единый внешний контур `:443`, Self-Steal & Alt-Svc и UDP `:443` Hysteria2:** сквозная поддержка IPv6 (`--ipv6 auto|enable|disable`), скрытие не-443 портов REALITY за `:443`, живой Self-Steal decoy с заголовком `Alt-Svc: h3=":443"; ma=86400`, атомарный `nftables` редирект `UDP 443 -> 24443` для Hysteria2, anti-16KB XHTTP hardening, приоритетный `SubSortIndex` (`1..8`), CLI `security finalmask` и роль транзитного узла `--role ru-relay`.
+- **🚇 TrustTunnel `v1.3.1` + 4-профильная ТСПУ-матрица:** HTTP/2 + HTTP/3 (QUIC) с маскировкой браузерных TLS-стеков (`chrome`, `safari`, `firefox`, `okhttp`), авторизацией в TLS `client_random` (`0x0F` / `0x0B`), пинингом `CA:TRUE` сертификатов (`0x08`), L4-мультиплексированием `TT-MUX443-H2` на внешнем `TCP :443`, селективным `nftables` (`table inet xui_trusttunnel`) и клиентскими импортерами [`tools/trusttunnel-import/`](tools/trusttunnel-import/README.md).
+- **🌐 Dual-Stack IPv4+IPv6, единый внешний контур `:443`, Self-Steal & Alt-Svc и UDP `:443` Hysteria2:** сквозная поддержка IPv6 (`--ipv6 auto|enable|disable`), скрытие не-443 портов REALITY за `:443`, живой Self-Steal decoy с заголовком `Alt-Svc: h3=":443"; ma=86400`, атомарный `nftables` редирект `UDP 443 -> 24443` для Hysteria2, anti-16KB XHTTP hardening, приоритетный `SubSortIndex` (`1..17`), CLI `security finalmask` и роль транзитного узла `--role ru-relay`.
 - **🧱 Pure-Go SQLite (`CGO_ENABLED=0`) для `linux/amd64` и `linux/arm64`:** панель `panel/x-ui` полностью переведена на чистый Go-драйвер `modernc.org/sqlite` без `mattn/go-sqlite3` и `glibc` (`statically linked` ELF64), с параметризованными `VACUUM INTO ?` онлайн-бэкапами, точным версионированием `-ldflags` (`x-ui -v`, API и HTML-шапка) и подтверждённым качеством кода (SonarQube Reliability A / Security A / Maintainability A).
-- **🧩 8 стартовых протоколов «из коробки»:** `VLESS REALITY XHTTP`, `VLESS TLS XHTTP`, `VLESS REALITY Vision`, `WireGuard`, `AmneziaWG 3.1` (zero-downtime hot reconcile), `Hysteria2`, `VLESS XHTTP h2Flow` и `OpenVPN (Error-Free)` (`x-ui-openvpn@.service` + ECDSA P-256 PKI).
+- **🧩 9 стартовых протоколов «из коробки»:** `VLESS REALITY XHTTP`, `VLESS TLS XHTTP`, `VLESS REALITY Vision`, `WireGuard`, `AmneziaWG 3.1` (zero-downtime hot reconcile), `Hysteria2`, `VLESS XHTTP h2Flow`, `OpenVPN (Error-Free)` (`x-ui-openvpn@.service` + ECDSA P-256 PKI) и `TrustTunnel` (`x-ui-trusttunnel@.service`).
 - **🧭 Чистые Full-экспорты `OpenVPN (.ovpn)` и `MikroTik RouterOS 7 (.rsc)`:** единые Full-профили без `split`-режима и лишних переключателей (в карточках клиентов и `3xui-work-sun router export`).
 - **🔄 6-часовой автосинк `roscomvpn-routing` и динамические подписки (`Happ` / `Incy` / `Mihomo`):** выделенный фоновый планировщик с атомарным сохранением кеша (36 файлов) при сбоях GitHub, телеметрией `lastSyncedAt` в UI, `Profile-Update-Interval: 12`, `interval: 43200` для `rule-providers` и динамической пересборкой `happ://routing/onadd/...` на текущий рандомизированный `subPath`.
 - **🛡️ `warp-masque` строго opt-in и харденинг эндпоинтов:** пресеты `ai` / `google` / `streaming` / `antibot` не подключаются без явного выбора, при установке рандомизируются `webPort`, `subPath` (`/sub-<12hex>/`) и `subJsonPath` (`/json-<12hex>/`), а для существующих узлов доступна команда `3xui-work-sun security harden-endpoints`.
@@ -177,11 +222,13 @@ sudo 3xui-work-sun core update --json
 sudo 3xui-work-sun core switch jolymmiles-h2flow --json
 sudo 3xui-work-sun core rollback --json
 
-# Инбаунды h2Flow и OpenVPN (Error-Free)
+# Инбаунды h2Flow, OpenVPN (Error-Free), TrustTunnel и IPv6
 3xui-work-sun inbound probe-reality --reality-mode auto --json
 sudo 3xui-work-sun inbound create-h2flow --port 10443 --server-host vpn.example.com --apply-panel --out-file /root/h2flow-client-bundle.json --json
 sudo 3xui-work-sun inbound verify-h2flow --repair --json
 sudo 3xui-work-sun inbound create-openvpn --port 41194 --server-host vpn.example.com --out-ovpn /root/starter-openvpn.ovpn --json
+sudo 3xui-work-sun inbound create-trusttunnel-suite --server-host vpn.example.com --json
+sudo 3xui-work-sun inbound create-ipv6 --json
 
 # Preflight и безопасное применение config.json
 3xui-work-sun preflight check-config --config /opt/3xui-pro-fork/panel/bin/config.json --auto-fix-freedom --json
@@ -218,30 +265,33 @@ sudo 3xui-work-sun security harden-endpoints --json
 
 ```text
 Internet / WAN
-   ├── TCP 80/443 ──► nginx (TLS SAN Let's Encrypt, HTTP->HTTPS 308, веб-заглушка)
-   │                    ├── https://vpn.example.com/xhttp/        -> 127.0.0.1:19441 (P1 Xray)
-   │                    ├── https://vpn.example.com/<PANEL_PATH>/ -> http://127.0.0.1:<WEB_PORT> (3x-ui Web/API + .ovpn)
+   ├── TCP 80/443 ──► nginx (stream ssl_preread L4 mux + SAN TLS Let's Encrypt, HTTP->HTTPS 308, веб-заглушка)
+   │                    ├── ssl_preread (REALITY SNI)  -> 127.0.0.1:8443 / 9443 / 10443 (P0 / P3 / h2Flow + Self-Steal :19444)
+   │                    ├── ssl_preread (mux443 SNI)   -> 127.0.0.1:19445 (TrustTunnel TT-MUX443-H2, raw L4 TLS passthrough)
+   │                    ├── https://vpn.example.com/assets/stream-<hex>/ -> 127.0.0.1:19441 (P1 VLESS XHTTP TLS)
+   │                    ├── https://vpn.example.com/<PANEL_PATH>/        -> http://127.0.0.1:<WEB_PORT> (3x-ui Web/API)
    │                    └── https://sub.example.com/{sub-<hex>,json-<hex>,clash,mihomo}/ -> http://127.0.0.1:2096 (3x-ui Sub)
-   ├── TCP 8443 / 9443 / 10443 ──► xray (P0 / P3 / VLESS XHTTP h2Flow)
-   ├── UDP 51820 / 24443       ──► xray (WireGuard / Hysteria2)
-   ├── UDP 29177               ──► x-ui MainPID (embedded amneziawgnet 3.1 -> Xray loopback)
-   └── UDP 41194               ──► openvpn-errorfree (x-ui-openvpn@<id>.service, ECDSA PKI + NAT/UFW/nftables)
+   ├── UDP 443 -> 24443 / 51820 ──► xray (Hysteria2 через nftables DNAT / WireGuard noKernelTun)
+   ├── UDP 29177                ──► x-ui MainPID (embedded amneziawgnet 3.1 -> Xray loopback)
+   ├── UDP 41194 (+ IPv6 21194/21195) ──► openvpn-errorfree (x-ui-openvpn@<id>.service, ECDSA PKI + NAT/NAT66)
+   └── TCP/UDP 28443, 28445, 28446 (+ IPv6 28444) ──► trusttunnel-endpoint (x-ui-trusttunnel@<id>.service, inet xui_trusttunnel)
 ```
 
 - **Почему поля сертификата подписок в UI панели остаются пустыми:** публичный TLS на `443/tcp` завершается на `Nginx`, который проксирует запросы на внутренний HTTP-слушатель `127.0.0.1:2096`. Это предотвращает двойной TLS и конфликт порта `443`.
-- **Почему `OpenVPN (Error-Free)` работает как отдельный сервис `x-ui-openvpn@.service`:** системный патченный бинарник `/usr/local/sbin/openvpn-errorfree` управляется из Go-модуля панели (`internal/openvpn/`) через `systemd`, отдельную CRL/PKI и kernel TUN/NAT/UFW/nftables.
+- **Почему `OpenVPN (Error-Free)` и `TrustTunnel` работают как отдельные сервисы `x-ui-openvpn@.service` / `x-ui-trusttunnel@.service`:** системные бинарники `/usr/local/sbin/openvpn-errorfree` и `/usr/local/sbin/trusttunnel-endpoint` управляются из Go-модулей панели (`internal/openvpn/` и `internal/trusttunnel/`) через `systemd`, изолированные каталоги PKI/конфигов (`0700`/`0600`) и собственные таблицы `nftables` (`xui_openvpn` / `xui_trusttunnel`).
 
 ---
 
-## 📦 Закреплённый стек (`v1.4.3`)
+## 📦 Закреплённый стек (`v1.7.0`)
 
 | Компонент | Версия / Режим | Детали |
 |---|---|---|
-| `panel/x-ui` | `v1.4.3` (`3.11.0-work-sun`) | Pure-Go `CGO_ENABLED=0`, `modernc.org/sqlite`, статические `linux/amd64` и `linux/arm64` |
+| `panel/x-ui` | `v1.7.0` (`3.11.0-work-sun`) | Pure-Go `CGO_ENABLED=0`, `modernc.org/sqlite`, статические `linux/amd64` и `linux/arm64` |
+| `trusttunnel-endpoint` | `1.3.1` (`linux/amd64` и `arm64`) | Верифицирован по GPG AdGuard + SHA-256, `x-ui-trusttunnel@.service`, 4-профильная ТСПУ-матрица |
+| `openvpn-errorfree` | `2.6.14-errorfree` (`linux/amd64` и `arm64`) | AntiZapret `Error-Free` UDP + `x-ui-openvpn@.service` + IPv6 UDP6/TCP6 NAT66 |
 | `xray-linux-*` | `26.11.9` (`upstream`) / `Jolymmiles/Xray-core` | Автообновление/переключение через `3xui-work-sun core` |
-| `openvpn-errorfree` | `2.6.14-errorfree` (`linux/amd64` и `arm64`) | AntiZapret `Error-Free` UDP + `x-ui-openvpn@.service` |
-| `awg/amneziawg-go` + `awg` | `3.1.20260828` + `3.1.20260812` | Embedded `AMNEZIAWG-3.1` + `HeaderProtectionKey` |
-| `nginx` (Debian 13 Security) | `1.26.3-3+deb13u11` | Двухдоменная строгая изоляция (см. [release/preview_nginx_packages.py](release/preview_nginx_packages.py)) |
+| `awg/amneziawg-go` + `awg` | `3.1.20260828` + `3.1.20260812` | Embedded `AMNEZIAWG-3.1` + `HeaderProtectionKey` (`< 1 с` hot reconcile) |
+| `nginx` (Debian 13 Security) | `1.26.3-3+deb13u11` | Двухдоменная SAN TLS изоляция + L4 `stream ssl_preread` мультиплексор `:443` |
 
 ---
 
@@ -256,4 +306,5 @@ Internet / WAN
 - **Production Hardening (`H01–H05`)**: [H01](docs/hardening01/H01_AWG_ZERO_DOWNTIME.md), [H02](docs/hardening01/H02_CRASH_RECOVERY.md), [H03](docs/hardening01/H03_MTU_PQTLS_MATRIX.md), [H04](docs/hardening01/H04_SAFE_UPDATER.md), [H05](docs/hardening01/H05_RELEASE_CONSISTENCY.md)
 - **Веб-заглушки**: [docs/web/WEB_PLACEHOLDERS_SYSTEM.md](docs/web/WEB_PLACEHOLDERS_SYSTEM.md), [docs/web/NGINX_INTEGRATION.md](docs/web/NGINX_INTEGRATION.md), [docs/web/BROWSER_QA_REPORT.md](docs/web/BROWSER_QA_REPORT.md)
 - **Тестирование и отчёты**: [docs/TESTING.md](docs/TESTING.md), [docs/FINAL_PROJECT_MIGRATION_REPORT.md](docs/FINAL_PROJECT_MIGRATION_REPORT.md), [AUDIT_REPORT.md](AUDIT_REPORT.md), [VERIFICATION_REPORT.md](VERIFICATION_REPORT.md)
+- **Клиентский импорт TrustTunnel (`Android` & `Windows`)**: [tools/trusttunnel-import/README.md](tools/trusttunnel-import/README.md) ([import-tt.html](tools/trusttunnel-import/import-tt.html), [import_toml_to_tt.py](tools/trusttunnel-import/import_toml_to_tt.py), [import-tt.ps1](tools/trusttunnel-import/import-tt.ps1))
 - **Безопасность, вклад и изменения**: [SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md), [CHANGELOG.md](CHANGELOG.md), [README.en.md](README.en.md)

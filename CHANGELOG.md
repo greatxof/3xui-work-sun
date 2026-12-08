@@ -2,6 +2,14 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [Unreleased]
+
+### Added
+- **Клиентские офлайн-инструменты импорта профилей TrustTunnel (`tools/trusttunnel-import/`):**
+  - `import-tt.html` — автономная однофайловая страница (чистый HTML/CSS/JS без внешних CDN и сетевых запросов, `connect-src 'none'`) с вкладками пакетной конвертации `.toml` → `tt://?` (TLV v2 `0x00`..`0x10`, PEM→DER `0x08`, приоритет `0x0F` над `0x0B`) и валидации ссылок `tt://?` (защита от обрезанных ссылок с остатком 6 бит) для вызова системного Android Intent;
+  - `import_toml_to_tt.py` и `import-tt.ps1` — консольный конвертер/импортер на стандартной библиотеке Python 3.11+ (`tomllib`, `os.startfile`) и обёртка PowerShell 7+ (`Start-Process` для `.toml`, `.txt`, `.uri`, `.link`) с режимами пошагового импорта, `--auto`/`--delay` и кроссплатформенного `--print-only` без утечки паролей и ключей в консоль;
+  - подробное руководство `tools/trusttunnel-import/README.md`, обновлённая документация `v1.7.0` и автотесты `tests/release/test_trusttunnel_import_tools.py` (включая проверку побайтового совпадения JS и Python кодировщиков).
+
 ## [v1.7.0] — 2026-12-07
 
 ### Added
