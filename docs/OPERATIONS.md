@@ -22,7 +22,7 @@ sqlite3 'file:/var/lib/3xui-pro-fork/x-ui.db?mode=ro' "PRAGMA integrity_check;"
 ```
 
 Ожидаемая картина:
-- `3xui-pro-fork.service` — `active`; `x-ui-openvpn@<ID>.service` (при активном инбаунде OpenVPN Error-Free) — `active`; `nginx` — `active`; `3xui-pro-fork-awg.service` — `inactive`; `3xui-preview-xray.service` — `inactive`.
+- `3xui-pro-fork.service` — `active`; `x-ui-openvpn@<ID>.service` и `x-ui-trusttunnel@<ID>.service` (для активных инбаундов OpenVPN Error-Free и TrustTunnel) — `active`; `nginx` — `active`; `3xui-pro-fork-awg.service` — `inactive`; `3xui-preview-xray.service` — `inactive`.
 - На UDP `:29177` слушает только `MainPID` процесса `x-ui`.
 - В режиме по умолчанию `1.5.0` (`--hide-legacy-ports`) внешние TCP-порты REALITY (`8443`, `9443`, `10443`) привязаны к `127.0.0.1`; внешний трафик `:443` идёт через Nginx `stream` (`ssl_preread`) → `VLESS-REALITY-VISION` → живой Self-Steal Nginx (`127.0.0.1:19444`, `proxy_protocol`, `200 OK`, `Alt-Svc: h3=":443"; ma=86400`). На UDP `:443` действует атомарный `nftables` редирект `table inet xui_work_sun_hy2` → `24443` (Hysteria2).
 - Управление `finalmask` и харденингом эндпоинтов: `3xui-work-sun security harden-endpoints [--dry-run]`, `3xui-work-sun security finalmask list|status|apply <preset> [--udphop-range <start-end>]|clear`.
@@ -69,6 +69,11 @@ systemctl status x-ui-openvpn@8.service --no-pager
 
 # Ручное досоздание (идемпотентно) и экспорт стартового .ovpn профиля:
 sudo 3xui-work-sun inbound create-openvpn --port 41194 --out-ovpn /root/starter-openvpn.ovpn --json
+
+# Идемпотентное развёртывание 4-профильной ТСПУ-матрицы TrustTunnel (v1.7.0) и проверка nftables:
+sudo 3xui-work-sun inbound create-trusttunnel-suite --json
+systemctl status 'x-ui-trusttunnel@*' --no-pager
+nft list table inet xui_trusttunnel
 
 # Список стандартизированных бэкапов и откат в один клик:
 sudo 3xui-work-sun rollback --list

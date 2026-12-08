@@ -21,6 +21,7 @@
   - `web/` — менеджер и реестр 5 HTML5 веб-заглушек (`web/placeholders/registry.json`).
   - `configs/` — шаблоны `Nginx`, `systemd`-юниты и публичный ключ релизов `configs/release/release-signing-pub.pem`.
   - `scripts/` — сборка панели (`build_panel.sh`), генерация и проверка манифеста релиза, сканер секретов (`secret_scan.py`), матрица MTU/PQ-TLS.
+  - `tools/trusttunnel-import/` — автономные клиентские утилиты офлайн-импорта профилей TrustTunnel (`TLV v2` `tt://?`) для Android (`import-tt.html`) и Windows (`import_toml_to_tt.py`, `import-tt.ps1`).
   - `tests/` — модульные, интеграционные, протокольные, recovery, security и Playwright-тесты.
   - `docs/` — углублённая эксплуатационная документация, спецификации протоколов и отчёты `H01–H05`.
   - `.github/workflows/` — 4 конвейера CI/CD (`core-ci.yml`, `web-placeholders-ci.yml`, `release-verify.yml`, `build-release.yml`).
@@ -45,31 +46,26 @@
 
 ---
 
-## 3. Текущее состояние проекта (Handoff — смена `2026-12-07` / `feat/trusttunnel-advanced-tspu`)
+## 3. Текущее состояние проекта (Handoff — смена `2026-12-08` / `v1.7.0` + `tools/trusttunnel-import`)
 
-- **Актуальная ветка:** `feat/trusttunnel-advanced-tspu` (ответвлена от подписанного `main` `v1.6.0` `d1e4016`; финальное переподписание `release-manifest.json` внешним ключом `Ed25519` выполняется при слиянии в `main` / выпуске `v1.7.0`).
-- **Последний опубликованный и подписанный релиз в `main`:** `v1.6.0` (`releaseStatus: "RELEASED"`, подпись `release-manifest.json.sig` валидна, `99` файлов).
-- **Статус CI и Quality Gate:** `SonarQube Cloud` Quality Gate на `main` — **OK / PASSED**; в ветке `feat/trusttunnel-advanced-tspu` реализованы и проверены все Advanced-настройки TrustTunnel (`v1.3.1`) и пакетный провижининг 4 специализированных ТСПУ-профилей (включая L4-мультиплексирование на внешнем `TCP :443` через `Nginx stream ssl_preread`).
+- **Актуальная ветка:** `main` (после слияния `docs/v1.7.0-polish-and-tt-import-tools`; предыдущая фича-ветка `feat/trusttunnel-advanced-tspu` влита через PR #2 и выпущена как подписанный релиз `v1.7.0`).
+- **Последний опубликованный и подписанный релиз в `main`:** `v1.7.0` (`releaseStatus: "RELEASED"`, подпись `release-manifest.json.sig` валидна, `99` отслеживаемых файлов релиза).
+- **Статус CI и Quality Gate:** `Core CI`, `Web Placeholders CI`, `Release Verify` и `SonarQube Cloud` Quality Gate на `main` — **OK / PASSED**.
 
 ### 3.1. Что сделано в этой смене (конкретно)
-1. **Реализованы полные Advanced-параметры TrustTunnel (`v1.3.1`) в Go Backend (`panel-src/`):**
-   - **Модель TLS Authentication (`types.go`, `config.go`, `client_toml.go`, `deeplink.go`):** добавлены `tlsAuthType` (`none` / `client_random` / `client_random_auth_key` с обратной совместимостью), строгий валидатор `ValidateClientRandomSequences` (одиночные и мульти-префиксы `abcdef, 0a0b0c/0f0f0f`, чётная длина `2..64` hex, совпадение длины маски), `ValidateClientRandomAuthKey`, взаимное исключение `client_random_auth_key` и `client_random_prefix` в `RenderClientTOML` и `BuildClientDeepLink` (`TagClientRandomAuthKey = 0x0F`), наследование инбаунд-аутентификации клиентами и детерминированный `[[rule]] action = "deny"` в `RenderRulesTOML`.
-   - **Селективные протоколы, фаервол и QUIC-тюнинг (`config.go`, `network.go`, `manager.go`):** добавлены `listenProtocolsMode` (`both` / `http2_only` / `quic_only`), `quicUdpPayloadSize` (`1200..1452`, дефолт `1350`, `1250` для мобильных), `quicEnableEarlyData`, `quicAllowActiveMigration` (`disable_active_migration`), селективное открытие только `tcp`, `udp` или `tcp+udp` в `nftables`/`ufw`/`iptables`, а также автоматический пропуск внешних правил фаервола для loopback-слушателей (`127.0.0.1:19445`).
-   - **`Custom SNI`, `hosts.toml`, Self-Signed SAN, `custom-pem` и `externalPort` (`pki.go`, `config.go`, `inbound_trusttunnel.go`, `sub/trusttunnel.go`):** мультивходовый `RenderHostsTOML` для `hostname` + `customSni` (+ клиентских `customSni`), автоматическое включение `hostname`/`customSni`/`shareAddr` в SAN self-signed ECDSA P-256 и перевыпуск при смене SAN, режим `tlsMode = "custom-pem"` с валидацией `tls.X509KeyPair` и правами `0600`, экспорт PEM/DER (`TagCertificate = 0x08`) для всех не-публичных сертификатов при `skip_verification = false`, а также `externalPort` (экспорт `:443` для `TT-MUX443-H2` за Nginx).
-2. **Обновлён React Frontend (`panel-src/frontend/`) и OpenAPI (`public/openapi.json`):**
-   - Расширены Zod-схемы `trusttunnel.ts` и форма `TrustTunnelFields` (`trusttunnel.tsx`): `Server Listener Mode`, `TLS Authentication Type` с криптостойким генератором ключей/масок, `custom-pem` PEM-импорт, `externalPort`, QUIC PMTU / Early Data / Active Migration и построчный `DNS Upstreams` (с подсказкой `46.243.231.30`).
-   - Добавлены клиентские оверрайды TrustTunnel в `ClientFormModal.tsx` и отображение активных режимов Transport / TLS Auth / QUIC в `InboundInfoModal.tsx` и `ClientInfoModal.tsx`; пересобран `public/openapi.json` и расширены тесты `src/test/trusttunnel.test.tsx`.
-3. **Внедрена матрица из 4 ТСПУ-профилей TrustTunnel и L4 `:443` `Nginx ssl_preread`:**
-   - В `release/preview_trusttunnel.py`, `release/sub_sort_order.py`, `release/preview_transport.py`, `release/preview_two_domain.py`, `release/work_sun_cli.py` и `quick-install.sh` добавлен идемпотентный провижининг 4 профилей (`--trusttunnel-profile suite|single`, по умолчанию `suite`; CLI `3xui-work-sun inbound create-trusttunnel-suite`) с общим `subId`:
-     1. `TT-H2-STEALTH` (`:28443` TCP `http2_only`, `chrome`, `auto`, `antiDpi`, `client_random_auth_key`, `SubSortIndex: 13`);
-     2. `TT-QUIC-MOBILE` (`:28445` `http3`, `okhttp`, `quicUdpPayloadSize: 1250`, `quicAllowActiveMigration: true`, `client_random_auth_key`, `SubSortIndex: 14`);
-     3. `TT-DECOY-SNI` (`:28446` TCP `http2_only`, `firefox`, `self-signed` + `customSni`, `client_random` bitmask `<16hex>/0f0f0f0f0f0f0f0f`, `SubSortIndex: 15`);
-     4. `TT-MUX443-H2` (`127.0.0.1:19445`, `externalPort: 443`, `safari`, `self-signed` + `mux443` SNI, `client_random_auth_key`, прозрачный L4-маршрут `Nginx stream ssl_preread` без терминации TLS, `SubSortIndex: 16`).
-   - В `release/preview_ipv6_inbounds.py` для `TRUSTTUNNEL-IPV6` (`:28444`, `SubSortIndex: 17`) включены `antiDpi = true` и автогенерация `client_random_auth_key`.
-4. **Пройдены все тестовые прогоны и проверки безопасности:** Go (`CGO_ENABLED=0 go vet`, unit-тесты и кросс-сборка `linux/amd64` + `linux/arm64`), Frontend (`tsc --noEmit`, `oxfmt`, `vitest`), все 6 Python-сьютов, `bash -n quick-install.sh` и `scripts/secret_scan.py --root .` (`0 findings`).
+1. **Проведён аудит и «причёсывание» Git и метаданных GitHub (`v1.7.0`):**
+   - Проверено отсутствие висячих локальных/удалённых веток, мусорных файлов и stash-записей; расширен `.gitignore` для надёжной блокировки локальных тестовых конфигов (`TT-*.toml`, `tt-*.toml`, `starter-*.toml`, `*.uri`, `*.link`), ключей и временных файлов редакторов.
+   - Актуализированы описание и топики репозитория `greatxof/3xui-work-sun` (`trusttunnel`, `ipv6`) и дополнены заметки GitHub Release `v1.7.0` подробным описанием изменений PR #2 (`feat/trusttunnel-advanced-tspu`) без перезаливки бинарных ассетов.
+2. **Добавлены автономные клиентские инструменты импорта TrustTunnel (`tools/trusttunnel-import/`):**
+   - `tools/trusttunnel-import/import-tt.html` — полностью автономный однофайловый HTML/CSS/Vanilla JS импортер (`connect-src 'none'`, 0 внешних запросов, спокойная тёплая кремово-бежевая палитра `#f6f2e9` / `#fffdf9`) для Android и десктопных браузеров с чистым JS-парсером TOML (`[endpoint]`, массивы, булевы поля, многострочные `"""`/`'''` PEM-сертификаты), валидатором `tt://?` (защита от обрезанных ссылок с остатком 6 бит) и полным кодировщиком/декодером `TLV v2` (`0x00`..`0x10`).
+   - `tools/trusttunnel-import/import_toml_to_tt.py` (Python 3.11+ stdlib `tomllib`/`os.startfile`) и `tools/trusttunnel-import/import-tt.ps1` (PowerShell 7+ `Start-Process`) для пакетного и пошагового импорта на Windows (`--dir`, `--glob`, `--auto`, `--delay`, `--print-only`) без вывода паролей и ключей в консоль.
+   - Добавлен unit-тест `tests/release/test_trusttunnel_import_tools.py`, проверяющий все теги `0x00`..`0x10`, приоритет `0x0F` над `0x0B`, `--print-only`, отсутствие утечек секретов в stdout, работу `import-tt.ps1` и побайтовое совпадение JS-кодировщика внутри `import-tt.html` с Python-кодировщиком.
+3. **Оформлена документация по `v1.7.0` (PR #2) и утилитам импорта:**
+   - Создано руководство `tools/trusttunnel-import/README.md` (особенности `tt://?` в GUI-клиентах, открытие в Chrome/Firefox/Edge на Android, Bypass-маршрутизация, предупреждение об отключении других VPN перед запуском Wintun на Windows).
+   - Обновлены корневой `README.md`, `CHANGELOG.md`, `docs/INSTALLATION.md`, `docs/OPERATIONS.md` и все 9 обязательных handoff-документов под актуальный релиз `v1.7.0` (4-профильная ТСПУ-матрица, L4 `Nginx :443 ssl_preread`, `0x0F`/`0x0B`, `CA:TRUE` пининг `0x08`, селективный `nftables` `inet xui_trusttunnel`).
 
 ### 3.2. Что незавершено / в работе
-- Ветка `feat/trusttunnel-advanced-tspu` готова к ревью, слиянию в `main` и двухфазному подписанному выпуску `v1.7.0` (перегенерация и подпись `release-manifest.json` внешним ключом `Ed25519` после сборки CI-артефактов `x-ui`, `openvpn-errorfree` и `trusttunnel-endpoint`).
+- Релиз `v1.7.0` полностью опубликован, подписан и задокументирован; незавершённых хвостов по ветке `feat/trusttunnel-advanced-tspu` и клиентским утилитам импорта нет.
 - Остаётся плановый разбор исторического (Overall Code) бэклога `SonarQube Cloud` в унаследованном коде `panel-src/` и разметка ложноположительных срабатываний (`S1313` и `json:S6418`).
 
 ### 3.3. Известные баги, ограничения и техдолг
@@ -90,7 +86,7 @@
 1. **Прочитать контекст смены:** Ознакомиться с `GEMINI.md`, `SECURITY.md`, `ARCHITECTURE.md`, `DEPLOY.md` и `SonarQube.md`, проверить `git status`, `git log -n 5` и убедиться в чистоте рабочего дерева.
 2. **Проверить окружение и тесты перед началом новых задач:** Запустить `python scripts/secret_scan.py --root .` и `python scripts/verify_release_consistency.py --local --require-signature`, а также проверить статус Quality Gate через `sonar quality-gate status -p greatxof_3xui-work-sun --branch main --format json`.
 3. **Закрыть мелкий техдолг `S1313` / `json:S6418` при следующем цикле правок кода:** При следующей модификации `release/preview_ipv6_inbounds.py` или `panel-src/internal/openvpn/types.go` устранить или задокументировать срабатывания `S1313`, а для `release-manifest.json` настроить узкое исключение правила `json:S6418` в SonarCloud.
-4. **При работе над новыми фичами `v1.5.6+` / `v1.6.0`:** Строго соблюдать двухэтапный конвейер релиза (см. [DEPLOY.md](DEPLOY.md)) и не модифицировать файлы из `releaseFiles` без наличия доступа к оффлайн-ключу подписи релиза либо без явного согласования выпуска нового тега.
+4. **При работе над новыми фичами `v1.7.1+` / `v1.8.0`:** Строго соблюдать двухэтапный конвейер релиза (см. [DEPLOY.md](DEPLOY.md)) и не модифицировать файлы из `releaseFiles` без наличия доступа к оффлайн-ключу подписи релиза либо без явного согласования выпуска нового тега.
 5. **По завершении своей смены:** Выполнить обязательный протокол передачи смены (раздел 6 ниже).
 
 ---

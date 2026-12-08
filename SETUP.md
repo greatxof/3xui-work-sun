@@ -11,7 +11,7 @@
 | Инструмент | Требуемая версия | Назначение |
 |---|---|---|
 | **Git** | `>= 2.34` (с поддержкой SSH commit signing) | Работа с репозиторием, подписание коммитов и тегов |
-| **Python** | `3.11+` (в CI используется `3.13`, совместимо до `3.15`) | Оркестратор `release/`, `web/`, скрипты `scripts/` и оффлайн unit-тесты |
+| **Python** | `3.11+` (в CI используется `3.13`, совместимо до `3.15`) | Оркестратор `release/`, `web/`, скрипты `scripts/`, утилита `tools/trusttunnel-import/import_toml_to_tt.py` и оффлайн unit-тесты |
 | **Go** | `1.27.3` (см. [panel-src/go.mod](panel-src/go.mod)) | Сборка и тестирование Pure-Go бэкенда панели (`CGO_ENABLED=0`) |
 | **Node.js + npm** | `Node >= 26.0.0`, `npm >= 11.0.0` (см. [panel-src/.nvmrc](panel-src/.nvmrc)) | Сборка и тестирование React 19 фронтенда (`panel-src/frontend/`) и Browser QA |
 | **OpenSSL CLI** | `>= 3.0` (в Windows входит в Git for Windows) | Криптографическая проверка и подписание `Ed25519` манифестов релиза |

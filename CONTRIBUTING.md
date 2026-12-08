@@ -72,8 +72,8 @@ Pull Request может быть влит в `main` только при одно
 - **Исполняемые биты в Git (`100755`):** Скрипты `install.sh`, `upgrade.sh`, `uninstall.sh`, `quick-install.sh`, `bin/3xui-work-sun` и `scripts/*.sh` обязаны сохранять бит исполнения (`git update-index --chmod=+x <file>` при создании на Windows).
 
 ### 5.2. Языковые стандарты
-- **Python (`release/`, `web/`, `scripts/`, `tests/`):**
-  - Чистая стандартная библиотека Python 3 без добавления сторонних `pip`-зависимостей в runtime серверов Debian 13.
+- **Python (`release/`, `web/`, `scripts/`, `tools/`, `tests/`):**
+  - Чистая стандартная библиотека Python 3 без добавления сторонних `pip`-зависимостей в runtime серверов Debian 13 и клиентских утилит.
   - Явная обработка ошибок с понятными исключениями (`SafeUpdateError`, `ConsistencyError`), запись файлов состояния через транзакционный replace + `fsync`.
 - **Go (`panel-src/`):**
   - Форматирование `gofmt`, нулевые предупреждения `CGO_ENABLED=0 go vet ./...`.

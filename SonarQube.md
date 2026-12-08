@@ -141,7 +141,7 @@ sonar-scanner -Dsonar.organization=greatxof -Dsonar.projectKey=greatxof_3xui-wor
 
 ## 7. История последних проблем и текущий статус
 
-- **Текущий статус (`2026-12-07`, ветка `main` `v1.6.0`, фича-ветка `feat/trusttunnel-advanced-tspu`):** `Quality Gate: OK (PASSED)` на `main`; в `feat/trusttunnel-advanced-tspu` весь новый код TrustTunnel Advanced и 4-профильной ТСПУ-матрицы (Go `internal/trusttunnel`, Python `release/preview_trusttunnel.py` / `preview_transport.py`, Frontend `trusttunnel.ts{,x}`) написан с соблюдением правил `S1313` (байтовые конструкторы IP без сырых IP-литералов), `S8705` (статический `ss -H`), `S8707` (`safe_confined_path`), валидацией `tls.X509KeyPair` и экранированием TOML (`QuoteTOML`).
+- **Текущий статус (`2026-12-08`, ветка `main` `v1.7.0` + `tools/trusttunnel-import`):** `Quality Gate: OK (PASSED)` на `main`; весь код релиза `v1.7.0` (TrustTunnel Advanced + 4-профильная ТСПУ-матрица в PR #2) и клиентских офлайн-импортеров `tools/trusttunnel-import/` (`import-tt.html`, `import_toml_to_tt.py`, `import-tt.ps1`) написан с соблюдением правил `S1313` (отсутствие сырых IP-литералов в продуктовом коде), `S2245` (без `Math.random`), `S8705` / `S8707` (`safe_confined_path`), безопасным DOM API (`createElement`/`textContent` без `innerHTML`), валидацией `tls.X509KeyPair` и экранированием TOML (`QuoteTOML`).
 - **Хронология недавних исправлений:**
   1. **`v1.5.5` (`2026-12-05`, коммит `625d771`):**
      - Исправлено `pythonsecurity:S8705` в [preview_transport.py](release/preview_transport.py): функция `check_available()` переведена на статический вызов `['ss', '-H', '-ltnp']` без подстановки пользовательских аргументов и со строгой проверкой диапазона портов `1..65535`.

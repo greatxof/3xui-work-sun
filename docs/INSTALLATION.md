@@ -52,7 +52,7 @@ sudo apt-get install -y --no-install-recommends wireguard-tools dnsutils iputils
 
 Репозиторий проекта: `https://github.com/greatxof/3xui-work-sun.git` (публичный репозиторий, ветка по умолчанию: `main`). Авторизация GitHub (`GH_TOKEN`, PAT или SSH-ключи) **не требуется**.
 
-### Запуск одной командой (`quick-install.sh`, релиз `v1.5.5`)
+### Запуск одной командой (`quick-install.sh`, релиз `v1.7.0`)
 
 ```bash
 # 1) Чистая установка (IPv4-only):
@@ -75,11 +75,13 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
 2. **Подключить клиентов:**
    - **Подписки (VLESS-REALITY Vision/XHTTP IPv4 & IPv6, Hysteria2, AWG, WG):** скопируйте `https://sub.example.com/<subPath>/<subId>` из панели в клиент (`Happ`, `Incy`, `v2rayN`, `v2rayNG`, `Mihomo`, `sing-box`).
    - **Профили OpenVPN (`.ovpn`):** стартовый IPv4-профиль лежит в `/root/starter-openvpn.ovpn`; профили для IPv4 (`:41194`), IPv6 UDP (`:21194`) и IPv6 TCP (`:21195`) скачиваются из карточки клиента в панели или по ссылке `https://sub.example.com/<subPath>/ovpn/<subId>.ovpn`.
+   - **Профили TrustTunnel (`tt://?` и `.toml`, ТСПУ-матрица `v1.7.0`):** по умолчанию (`--trusttunnel-profile suite`) создаются 4 IPv4-профиля (`TT-H2-STEALTH` `:28443`, `TT-QUIC-MOBILE` `:28445`, `TT-DECOY-SNI` `:28446`, `TT-MUX443-H2` на внешнем `TCP :443` через `Nginx stream ssl_preread -> 127.0.0.1:19445`) и при `--ipv6 enable` — `TRUSTTUNNEL-IPV6` (`:28444`). Для пакетного офлайн-импорта `.toml` в GUI-клиенты на Android и Windows используйте утилиты [`tools/trusttunnel-import/`](../tools/trusttunnel-import/README.md).
 3. **Базовая проверка на VPS и CLI `3xui-work-sun`:**
    ```bash
-   systemctl status 3xui-pro-fork.service nginx.service 'x-ui-openvpn@*' --no-pager
-   ss -tulnp | grep -E "443|20443|20444|21194|21195|24443|29177|41194|51820"
+   systemctl status 3xui-pro-fork.service nginx.service 'x-ui-openvpn@*' 'x-ui-trusttunnel@*' --no-pager
+   ss -tulnp | grep -E "443|19445|20443|20444|21194|21195|24443|28443|28444|28445|28446|29177|41194|51820"
    nft list ruleset
+   3xui-work-sun inbound create-trusttunnel-suite
    3xui-work-sun inbound create-ipv6
    ```
 
@@ -100,6 +102,7 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
 | `VLESS-REALITY-XHTTP-H2-IPV6` | VLESS + XHTTP `stream-up` + REALITY | TCP `20444` | `2001:db8::10` | `10` | `starter-xhttp-reality-v6` | `vless://<uuid>@[2001:db8::10]:20444?...` |
 | `OPENVPN-UDP-IPV6` | OpenVPN (`openvpn-errorfree`, `udp6`, `fd00:10:8:11::/64`) | UDP `21194` | `2001:db8::10` | `11` | `starter-openvpn-udp-v6` | `.ovpn` (`proto udp6`, `remote 2001:db8::10 21194`) |
 | `OPENVPN-TCP-IPV6` | OpenVPN (`openvpn-errorfree`, `tcp6-server`, `fd00:10:8:12::/64`) | TCP `21195` | `2001:db8::10` | `12` | `starter-openvpn-tcp-v6` | `.ovpn` (`proto tcp6-client`, `remote 2001:db8::10 21195`) |
+| `TRUSTTUNNEL-IPV6` | TrustTunnel (`trusttunnel-endpoint v1.3.1`, `antiDpi`, `0x0F` auth key) | TCP+UDP `28444` | `2001:db8::10` | `17` | `starter-trusttunnel-v6` | `tt://?` / `.toml` (`[2001:db8::10]:28444`) |
 
 - **Изоляция сокетов и фаервол:** `listen` привязывается к конкретному глобальному IPv6-адресу сервера (без конфликта сокетов с IPv4-инбаундами, Nginx и Hysteria2); автоматически применяются правила фаервола (`nftables` `table inet xui_work_sun`: `meta nfproto ipv6 tcp dport { 20443, 20444, 21195 } accept` и `meta nfproto ipv6 udp dport { 21194 } accept`, плюс `table inet xui_openvpn` / `table ip6 xui_openvpn_nat` для NAT66 и `net.ipv6.conf.all.forwarding=1`, а также `ufw` и `ip6tables`).
 - **OpenVPN IPv6 (UDP и TCP раздельно):** каждый инбаунд использует свой `tun-ovpn-<id>`, изолированную IPv4-подсеть (`10.8.11.0/24` / `10.8.12.0/24`) и уникальную ULA IPv6-подсеть `/64` (`fd00:10:8:11::/64` / `fd00:10:8:12::/64`), `server-ipv6`, `push "route-ipv6 2000::/3"`, `push "redirect-gateway def1 ipv6 bypass-dhcp"` и IPv6 DNS (`push "dhcp-option DNS6 ..."`).

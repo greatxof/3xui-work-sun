@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — Архитектура Проекта `3xui-work-sun`
 
-Этот документ описывает общую архитектуру системы, зоны ответственности ключевых модулей, потоки данных и неизменяемые технические ограничения проекта `3xui-work-sun` (`v1.6.0` + ветка `feat/trusttunnel-advanced-tspu`). Главный документ проекта — [GEMINI.md](GEMINI.md). Дополнительные детали по подсистемам доступны в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) и [docs/hardening01/](docs/hardening01/).
+Этот документ описывает общую архитектуру системы, зоны ответственности ключевых модулей, потоки данных и неизменяемые технические ограничения проекта `3xui-work-sun` (`v1.7.0`). Главный документ проекта — [GEMINI.md](GEMINI.md). Дополнительные детали по подсистемам доступны в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) и [docs/hardening01/](docs/hardening01/).
 
 ---
 
@@ -50,6 +50,7 @@ flowchart LR
 | `web/` | Python 3 + автономный HTML5 | Система управления сайтами-прикрытиями (`web/manager/` и `web/placeholders/`): валидация SHA-256 по `registry.json`, атомарный деплой через symlink `/var/www/3xui-work-sun/active`, откат и локальная админка `127.0.0.1:18090`. |
 | `configs/` | Nginx, systemd, PEM | Эталонные шаблоны двухдоменного `Nginx`, unit-файлы `3xui-work-sun.service` / `x-ui-openvpn@.service` и открытый ключ проверки релизов `configs/release/release-signing-pub.pem`. |
 | `scripts/` | Python 3 / Bash | Инфраструктура сборки и контроля целостности: `build_panel.sh`, `generate_release_manifest.py`, `verify_release_consistency.py`, `secret_scan.py`, `generate_release_notes.py`, `mtu_pqtls_matrix.py`. |
+| `tools/trusttunnel-import/` | HTML/JS, Python 3, PowerShell 7+ | Автономные офлайн-инструменты клиентского импорта профилей TrustTunnel (`TLV v2` `tt://?`, теги `0x00`..`0x10`) для Android (`import-tt.html`) и Windows (`import_toml_to_tt.py`, `import-tt.ps1`). |
 | `tests/` | Python `unittest`, Playwright | Контрактные, модульные, протокольные, security, recovery и браузерные тесты. |
 
 ---
