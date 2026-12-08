@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="connect-src 'none'; form-action 'none'; base-uri 'none'">
   <title>Импорт профилей TrustTunnel (TLV v2)</title>
   <style>
     :root {
@@ -690,16 +690,26 @@
       if (!trimmed) {
         return new Uint8Array(0);
       }
-      var re = /-----BEGIN CERTIFICATE-----\s*([\s\S]+?)\s*-----END CERTIFICATE-----/g;
+      var beginMarker = '-----BEGIN CERTIFICATE-----';
+      var endMarker = '-----END CERTIFICATE-----';
       var chunks = [];
-      var match = re.exec(trimmed);
-      while (match !== null) {
-        var der = decodeStandardBase64(match[1]);
+      var cursor = 0;
+      while (cursor < trimmed.length) {
+        var startIdx = trimmed.indexOf(beginMarker, cursor);
+        if (startIdx === -1) {
+          break;
+        }
+        var bodyStart = startIdx + beginMarker.length;
+        var endIdx = trimmed.indexOf(endMarker, bodyStart);
+        if (endIdx === -1) {
+          throw new Error('Незакрытый блок BEGIN CERTIFICATE в PEM');
+        }
+        var der = decodeStandardBase64(trimmed.slice(bodyStart, endIdx));
         if (der.length === 0) {
           throw new Error('Пустой блок CERTIFICATE в PEM');
         }
         chunks.push(der);
-        match = re.exec(trimmed);
+        cursor = endIdx + endMarker.length;
       }
       if (chunks.length === 0) {
         throw new Error('В поле certificate не найдено блоков BEGIN CERTIFICATE');
@@ -744,7 +754,7 @@
         if (hex.length !== width || !/^[0-9a-fA-F]+$/.test(hex)) {
           throw new Error('Некорректная Unicode-последовательность в TOML');
         }
-        return { text: String.fromCodePoint(parseInt(hex, 16)), next: pos + 1 + width };
+        return { text: String.fromCodePoint(Number.parseInt(hex, 16)), next: pos + 1 + width };
       }
       throw new Error('Неизвестная escape-последовательность TOML: \\' + esc);
     }
@@ -762,7 +772,7 @@
       while (p < src.length) {
         if (src.slice(p, p + 3) === delim) {
           p += 3;
-          while (p < src.length && src.charAt(p) === quoteChar && out.length >= 0 && src.slice(p - 2, p + 1) === delim) {
+          while (p < src.length && src.charAt(p) === quoteChar && src.slice(p - 2, p + 1) === delim) {
             out.push(quoteChar);
             p++;
           }
@@ -865,7 +875,7 @@
         return { value: false, next: nextPos };
       }
       if (/^[+-]?\d+$/.test(token)) {
-        return { value: parseInt(token, 10), next: nextPos };
+        return { value: Number.parseInt(token, 10), next: nextPos };
       }
       throw new Error('Неподдерживаемое значение TOML: ' + token);
     }

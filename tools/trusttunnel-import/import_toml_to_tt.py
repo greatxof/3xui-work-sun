@@ -52,10 +52,8 @@ BYTE_TO_TLS_PROFILE: dict[int, str] = {v: k for k, v in TLS_PROFILE_TO_BYTE.item
 
 _BASE64URL_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
 _BASE64URL_INDEX = {ch: idx for idx, ch in enumerate(_BASE64URL_ALPHABET)}
-_PEM_CERT_RE = re.compile(
-    r'-----BEGIN CERTIFICATE-----\s*([A-Za-z0-9+/=\r\n\t ]+?)\s*-----END CERTIFICATE-----',
-    re.ASCII,
-)
+_PEM_BEGIN_MARKER = '-----BEGIN CERTIFICATE-----'
+_PEM_END_MARKER = '-----END CERTIFICATE-----'
 _HEX_RE = re.compile(r'^[0-9a-fA-F]+$')
 
 
@@ -178,6 +176,22 @@ def validate_client_random_auth_key(raw: str) -> str:
     return trimmed.lower()
 
 
+def _extract_pem_cert_bodies(trimmed: str) -> list[str]:
+    bodies: list[str] = []
+    cursor = 0
+    while cursor < len(trimmed):
+        start_idx = trimmed.find(_PEM_BEGIN_MARKER, cursor)
+        if start_idx == -1:
+            break
+        body_start = start_idx + len(_PEM_BEGIN_MARKER)
+        end_idx = trimmed.find(_PEM_END_MARKER, body_start)
+        if end_idx == -1:
+            raise TrustTunnelImportError('unclosed PEM CERTIFICATE block')
+        bodies.append(trimmed[body_start:end_idx])
+        cursor = end_idx + len(_PEM_END_MARKER)
+    return bodies
+
+
 def pem_chain_to_der(pem_source: str | list[str]) -> bytes:
     """Convert one or more PEM CERTIFICATE blocks into concatenated DER bytes."""
     if isinstance(pem_source, list):
@@ -187,12 +201,12 @@ def pem_chain_to_der(pem_source: str | list[str]) -> bytes:
     trimmed = combined.strip()
     if not trimmed:
         return b''
-    matches = _PEM_CERT_RE.findall(trimmed)
+    matches = _extract_pem_cert_bodies(trimmed)
     if not matches:
         raise TrustTunnelImportError('certificate field contains no PEM CERTIFICATE blocks')
     out = bytearray()
     for b64_body in matches:
-        compact = re.sub(r'\s+', '', b64_body)
+        compact = ''.join(b64_body.split())
         try:
             der = base64.b64decode(compact, validate=True)
         except Exception as exc:
