@@ -1,0 +1,1711 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; img-src data:; base-uri 'none'; form-action 'none'">
+  <title>Импорт профилей TrustTunnel (TLV v2)</title>
+  <style>
+    :root {
+      --bg: #f6f2e9;
+      --card: #fffdf9;
+      --surface-alt: #f0eadc;
+      --border: #dcd3c2;
+      --border-strong: #c5b9a3;
+      --ink: #2b2620;
+      --muted: #665d50;
+      --accent: #6e5233;
+      --accent-hover: #573f25;
+      --accent-ink: #fffdf9;
+      --ok-bg: #eaf2ec;
+      --ok-border: #bfd7c6;
+      --ok-ink: #265a39;
+      --err-bg: #f9ecea;
+      --err-border: #e4beb8;
+      --err-ink: #8c2c21;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      padding: 20px 14px 44px;
+      background-color: var(--bg);
+      color: var(--ink);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      font-size: 15px;
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 820px;
+      margin: 0 auto;
+    }
+
+    .header-card,
+    .panel-card,
+    .profile-card {
+      background-color: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 18px 20px;
+    }
+
+    .header-card {
+      margin-bottom: 14px;
+    }
+
+    h1 {
+      margin: 0 0 6px;
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .subtitle {
+      margin: 0;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .offline-note {
+      display: inline-block;
+      margin-top: 10px;
+      padding: 4px 10px;
+      background-color: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    .tabs {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .tab-btn {
+      flex: 1;
+      min-height: 42px;
+      padding: 9px 14px;
+      background-color: var(--surface-alt);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .tab-btn[aria-selected="true"] {
+      background-color: var(--card);
+      color: var(--ink);
+      border-color: var(--accent);
+    }
+
+    .tab-pane {
+      display: none;
+    }
+
+    .tab-pane.active {
+      display: block;
+    }
+
+    .field-group {
+      margin-bottom: 14px;
+    }
+
+    .field-label {
+      display: block;
+      margin-bottom: 6px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .field-hint {
+      margin: 4px 0 0;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    input[type="file"] {
+      display: block;
+      width: 100%;
+      padding: 9px 10px;
+      background-color: var(--surface-alt);
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 13.5px;
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 150px;
+      padding: 10px 12px;
+      background-color: var(--card);
+      color: var(--ink);
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+      font-size: 13px;
+      line-height: 1.45;
+      resize: vertical;
+    }
+
+    textarea:focus,
+    input[type="file"]:focus,
+    .btn:focus,
+    .tab-btn:focus {
+      outline: 2px solid var(--accent);
+      outline-offset: 1px;
+    }
+
+    .actions-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 42px;
+      padding: 8px 16px;
+      border-radius: 6px;
+      border: 1px solid var(--border-strong);
+      background-color: var(--surface-alt);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      text-decoration: none;
+      cursor: pointer;
+    }
+
+    .btn:hover {
+      border-color: var(--accent);
+    }
+
+    .btn-primary {
+      background-color: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-ink);
+    }
+
+    .btn-primary:hover {
+      background-color: var(--accent-hover);
+      border-color: var(--accent-hover);
+    }
+
+    .alerts {
+      margin-top: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .alert {
+      padding: 10px 13px;
+      border-radius: 6px;
+      font-size: 13.5px;
+      border: 1px solid var(--border);
+    }
+
+    .alert-error {
+      background-color: var(--err-bg);
+      border-color: var(--err-border);
+      color: var(--err-ink);
+    }
+
+    .alert-ok {
+      background-color: var(--ok-bg);
+      border-color: var(--ok-border);
+      color: var(--ok-ink);
+    }
+
+    .results-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin: 20px 0 10px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    .cards-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .profile-card {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .profile-top {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .profile-title {
+      margin: 0;
+      font-size: 16.5px;
+      font-weight: 600;
+    }
+
+    .profile-source {
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    .badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .badge {
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 12px;
+      font-weight: 600;
+      background-color: var(--surface-alt);
+      border: 1px solid var(--border);
+      color: var(--ink);
+    }
+
+    .badge-ok {
+      background-color: var(--ok-bg);
+      border-color: var(--ok-border);
+      color: var(--ok-ink);
+    }
+
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 8px 14px;
+      padding: 10px 12px;
+      background-color: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 13px;
+    }
+
+    .meta-item {
+      word-break: break-all;
+    }
+
+    .meta-key {
+      color: var(--muted);
+      margin-right: 4px;
+    }
+
+    .tags-block {
+      font-size: 12.5px;
+    }
+
+    .tags-title {
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+
+    .tags-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+
+    .tag-pill {
+      padding: 2px 7px;
+      border-radius: 4px;
+      background-color: var(--bg);
+      border: 1px solid var(--border);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 11.5px;
+      color: var(--ink);
+    }
+
+    @media (max-width: 560px) {
+      body {
+        padding: 12px 10px 32px;
+      }
+
+      .header-card,
+      .panel-card,
+      .profile-card {
+        padding: 14px;
+      }
+
+      .actions-row .btn {
+        flex: 1 1 100%;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <header class="header-card">
+      <h1>Импорт профилей TrustTunnel</h1>
+      <p class="subtitle">Локальная конвертация клиентских конфигураций <code>.toml</code> и проверка ссылок <code>tt://?</code> (TLV v2) для Android и десктопных браузеров.</p>
+      <span class="offline-note">100% офлайн · данные обрабатываются локально в браузере и никуда не отправляются</span>
+    </header>
+
+    <nav class="tabs" role="tablist" aria-label="Способ импорта">
+      <button type="button" class="tab-btn" id="tab-btn-toml" role="tab" aria-selected="true" aria-controls="pane-toml">Из файлов .toml</button>
+      <button type="button" class="tab-btn" id="tab-btn-links" role="tab" aria-selected="false" aria-controls="pane-links">Из ссылок tt://?</button>
+    </nav>
+
+    <section id="pane-toml" class="panel-card tab-pane active" role="tabpanel" aria-labelledby="tab-btn-toml">
+      <div class="field-group">
+        <label class="field-label" for="toml-file-input">Выберите один или несколько файлов .toml</label>
+        <input type="file" id="toml-file-input" accept=".toml,text/plain" multiple>
+        <p class="field-hint">На Android открывайте эту страницу в полноценном браузере (Chrome, Firefox, Edge), чтобы кнопка «Открыть в TrustTunnel» передавала системный Intent <code>tt://</code>.</p>
+      </div>
+
+      <div class="field-group">
+        <label class="field-label" for="toml-text-input">Или вставьте содержимое .toml вручную</label>
+        <textarea id="toml-text-input" spellcheck="false" placeholder="hostname = &quot;vpn.example.com&quot;&#10;addresses = [&quot;vpn.example.com:28443&quot;]&#10;username = &quot;starter-tt&quot;&#10;password = &quot;example-secret&quot;&#10;upstream_protocol = &quot;http2&quot;&#10;tls_profile = &quot;chrome&quot;"></textarea>
+      </div>
+
+      <div class="actions-row">
+        <button type="button" class="btn btn-primary" id="convert-toml-btn">Сформировать профили tt://</button>
+        <button type="button" class="btn" id="clear-all-btn">Очистить список</button>
+      </div>
+    </section>
+
+    <section id="pane-links" class="panel-card tab-pane" role="tabpanel" aria-labelledby="tab-btn-links">
+      <div class="field-group">
+        <label class="field-label" for="tt-links-input">Вставьте одну или несколько ссылок tt://?...</label>
+        <textarea id="tt-links-input" spellcheck="false" placeholder="tt://?AAEBF...&#10;tt://?AAEBF..."></textarea>
+        <p class="field-hint">Каждая ссылка проверяется на целостность Base64url (защита от обрезанных в мессенджерах ссылок с остатком 6 бит) и корректность структуры TLV v2.</p>
+      </div>
+
+      <div class="actions-row">
+        <button type="button" class="btn btn-primary" id="parse-links-btn">Проверить и создать карточки</button>
+        <button type="button" class="btn" id="clear-links-btn">Очистить список</button>
+      </div>
+    </section>
+
+    <div id="alerts-box" class="alerts" aria-live="polite"></div>
+
+    <div id="results-section" hidden>
+      <div class="results-header">
+        <span id="results-count">Готовые профили: 0</span>
+      </div>
+      <div id="cards-container" class="cards-list"></div>
+    </div>
+  </main>
+
+  <script id="tt-codec">
+  (function (root) {
+    'use strict';
+
+    var DEEP_LINK_PREFIX = 'tt://?';
+    var DEEP_LINK_VERSION = 2;
+    var DEEP_LINK_MAX_VERSION = 2;
+
+    var TAGS = {
+      VERSION: 0x00,
+      HOSTNAME: 0x01,
+      ADDRESSES: 0x02,
+      CUSTOM_SNI: 0x03,
+      HAS_IPV6: 0x04,
+      USERNAME: 0x05,
+      PASSWORD: 0x06,
+      SKIP_VERIFICATION: 0x07,
+      CERTIFICATE: 0x08,
+      UPSTREAM_PROTOCOL: 0x09,
+      ANTI_DPI: 0x0A,
+      CLIENT_RANDOM_PREFIX: 0x0B,
+      NAME: 0x0C,
+      DNS_UPSTREAMS: 0x0D,
+      SUBSCRIPTION_URL: 0x0E,
+      CLIENT_RANDOM_AUTH_KEY: 0x0F,
+      TLS_PROFILE: 0x10
+    };
+
+    var TAG_LABELS = {
+      0x00: 'version',
+      0x01: 'hostname',
+      0x02: 'addresses',
+      0x03: 'custom_sni',
+      0x04: 'has_ipv6',
+      0x05: 'username',
+      0x06: 'password',
+      0x07: 'skip_verification',
+      0x08: 'certificate',
+      0x09: 'upstream_protocol',
+      0x0A: 'anti_dpi',
+      0x0B: 'client_random_prefix',
+      0x0C: 'name',
+      0x0D: 'dns_upstreams',
+      0x0E: 'subscription_url',
+      0x0F: 'client_random_auth_key',
+      0x10: 'tls_profile'
+    };
+
+    var TLS_PROFILE_TO_BYTE = {
+      chrome: 0x00,
+      chrome_canary: 0x01,
+      safari: 0x02,
+      firefox: 0x03,
+      okhttp: 0x04,
+      openssl: 0x05,
+      boringssl: 0x06
+    };
+
+    var BYTE_TO_TLS_PROFILE = {
+      0x00: 'chrome',
+      0x01: 'chrome_canary',
+      0x02: 'safari',
+      0x03: 'firefox',
+      0x04: 'okhttp',
+      0x05: 'openssl',
+      0x06: 'boringssl'
+    };
+
+    var B64URL_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    var B64_STD_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    var B64URL_MAP = Object.create(null);
+    var B64_STD_MAP = Object.create(null);
+    for (var i = 0; i < 64; i++) {
+      B64URL_MAP[B64URL_ALPHABET.charAt(i)] = i;
+      B64_STD_MAP[B64_STD_ALPHABET.charAt(i)] = i;
+    }
+
+    var utf8Encoder = new TextEncoder();
+    var utf8Decoder = new TextDecoder('utf-8', { fatal: true });
+
+    function encodeUtf8(str) {
+      return utf8Encoder.encode(String(str));
+    }
+
+    function decodeUtf8(bytes) {
+      return utf8Decoder.decode(bytes);
+    }
+
+    function formatTagHex(tag) {
+      var hex = tag.toString(16).toUpperCase();
+      return '0x' + (hex.length < 2 ? '0' + hex : hex);
+    }
+
+    function encodeVarInt(value) {
+      if (!Number.isInteger(value) || value < 0) {
+        throw new Error('Некорректное значение varint: ' + value);
+      }
+      if (value <= 63) {
+        return new Uint8Array([value]);
+      }
+      if (value <= 16383) {
+        var v2 = value | 0x4000;
+        return new Uint8Array([(v2 >>> 8) & 0xFF, v2 & 0xFF]);
+      }
+      if (value <= 1073741823) {
+        var v4 = (value | 0x80000000) >>> 0;
+        return new Uint8Array([
+          (v4 >>> 24) & 0xFF,
+          (v4 >>> 16) & 0xFF,
+          (v4 >>> 8) & 0xFF,
+          v4 & 0xFF
+        ]);
+      }
+      if (value <= Number.MAX_SAFE_INTEGER) {
+        var big = BigInt(value) | 0xC000000000000000n;
+        var out = new Uint8Array(8);
+        for (var idx = 7; idx >= 0; idx--) {
+          out[idx] = Number(big & 0xFFn);
+          big >>= 8n;
+        }
+        return out;
+      }
+      throw new Error('Переполнение QUIC varint: ' + value);
+    }
+
+    function decodeVarInt(bytes, offset) {
+      var rem = bytes.length - offset;
+      if (rem <= 0) {
+        throw new Error('Неожиданный конец данных при чтении varint');
+      }
+      var first = bytes[offset];
+      var size = 1 << (first >>> 6);
+      if (rem < size) {
+        throw new Error('Обрезанный varint (ожидалось ' + size + ' байт, доступно ' + rem + ')');
+      }
+      if (size === 1) {
+        return { value: first & 0x3F, length: 1 };
+      }
+      if (size === 2) {
+        return {
+          value: ((first & 0x3F) << 8) | bytes[offset + 1],
+          length: 2
+        };
+      }
+      if (size === 4) {
+        var v4 = (((first & 0x3F) * 16777216) +
+          (bytes[offset + 1] << 16) +
+          (bytes[offset + 2] << 8) +
+          bytes[offset + 3]);
+        return { value: v4, length: 4 };
+      }
+      var big = BigInt(first & 0x3F);
+      for (var k = 1; k < 8; k++) {
+        big = (big << 8n) | BigInt(bytes[offset + k]);
+      }
+      return { value: Number(big), length: 8 };
+    }
+
+    function concatChunks(chunks) {
+      var total = 0;
+      for (var c = 0; c < chunks.length; c++) {
+        total += chunks[c].length;
+      }
+      var out = new Uint8Array(total);
+      var offset = 0;
+      for (var j = 0; j < chunks.length; j++) {
+        out.set(chunks[j], offset);
+        offset += chunks[j].length;
+      }
+      return out;
+    }
+
+    function encodeBase64Url(bytes) {
+      var out = [];
+      var len = bytes.length;
+      for (var idx = 0; idx < len; idx += 3) {
+        var b0 = bytes[idx];
+        var has1 = idx + 1 < len;
+        var has2 = idx + 2 < len;
+        var b1 = has1 ? bytes[idx + 1] : 0;
+        var b2 = has2 ? bytes[idx + 2] : 0;
+
+        out.push(B64URL_ALPHABET.charAt(b0 >>> 2));
+        out.push(B64URL_ALPHABET.charAt(((b0 & 0x03) << 4) | (b1 >>> 4)));
+        if (has1) {
+          out.push(B64URL_ALPHABET.charAt(((b1 & 0x0F) << 2) | (b2 >>> 6)));
+        }
+        if (has2) {
+          out.push(B64URL_ALPHABET.charAt(b2 & 0x3F));
+        }
+      }
+      return out.join('');
+    }
+
+    function validateBase64Url(payload) {
+      if (!payload) {
+        throw new Error('Пустая нагрузка Base64url после префикса tt://?');
+      }
+      if (payload.indexOf('=') !== -1) {
+        throw new Error('Base64url в tt://? не должен содержать символы выравнивания "="');
+      }
+      for (var idx = 0; idx < payload.length; idx++) {
+        var ch = payload.charAt(idx);
+        if (B64URL_MAP[ch] === undefined) {
+          throw new Error('Недопустимый символ "' + ch + '" в Base64url на позиции ' + (idx + 1));
+        }
+      }
+      var rem = payload.length % 4;
+      if (rem === 1) {
+        throw new Error('Ссылка обрезана: некорректная длина Base64url (остаток 6 бит, len mod 4 == 1)');
+      }
+      var lastBits = B64URL_MAP[payload.charAt(payload.length - 1)];
+      if (rem === 2 && (lastBits & 0x0F) !== 0) {
+        throw new Error('Ссылка повреждена или обрезана (ненулевые хвостовые 4 бита Base64url)');
+      }
+      if (rem === 3 && (lastBits & 0x03) !== 0) {
+        throw new Error('Ссылка повреждена или обрезана (ненулевые хвостовые 2 бита Base64url)');
+      }
+
+      var outLen = Math.floor((payload.length * 3) / 4);
+      var out = new Uint8Array(outLen);
+      var outPos = 0;
+      for (var p = 0; p < payload.length; p += 4) {
+        var c0 = B64URL_MAP[payload.charAt(p)];
+        var c1 = B64URL_MAP[payload.charAt(p + 1)];
+        out[outPos++] = (c0 << 2) | (c1 >>> 4);
+        if (p + 2 < payload.length) {
+          var c2 = B64URL_MAP[payload.charAt(p + 2)];
+          out[outPos++] = ((c1 & 0x0F) << 4) | (c2 >>> 2);
+          if (p + 3 < payload.length) {
+            var c3 = B64URL_MAP[payload.charAt(p + 3)];
+            out[outPos++] = ((c2 & 0x03) << 6) | c3;
+          }
+        }
+      }
+      return out;
+    }
+
+    function decodeStandardBase64(b64Clean) {
+      var clean = b64Clean.replace(/\s+/g, '');
+      if (!clean || clean.length % 4 === 1) {
+        throw new Error('Некорректный Base64 внутри PEM-сертификата');
+      }
+      var pad = 0;
+      if (clean.endsWith('==')) {
+        pad = 2;
+      } else if (clean.endsWith('=')) {
+        pad = 1;
+      }
+      var effectiveLen = clean.length - pad;
+      for (var idx = 0; idx < effectiveLen; idx++) {
+        if (B64_STD_MAP[clean.charAt(idx)] === undefined) {
+          throw new Error('Недопустимый символ в PEM-сертификате');
+        }
+      }
+      var outLen = Math.floor((effectiveLen * 3) / 4);
+      var out = new Uint8Array(outLen);
+      var pos = 0;
+      for (var p = 0; p < effectiveLen; p += 4) {
+        var v0 = B64_STD_MAP[clean.charAt(p)];
+        var v1 = B64_STD_MAP[clean.charAt(p + 1)];
+        out[pos++] = (v0 << 2) | (v1 >>> 4);
+        if (p + 2 < effectiveLen) {
+          var v2 = B64_STD_MAP[clean.charAt(p + 2)];
+          out[pos++] = ((v1 & 0x0F) << 4) | (v2 >>> 2);
+          if (p + 3 < effectiveLen) {
+            var v3 = B64_STD_MAP[clean.charAt(p + 3)];
+            out[pos++] = ((v2 & 0x03) << 6) | v3;
+          }
+        }
+      }
+      return out;
+    }
+
+    function pemChainToDer(pemInput) {
+      var combined = Array.isArray(pemInput) ? pemInput.join('\n') : String(pemInput || '');
+      var trimmed = combined.trim();
+      if (!trimmed) {
+        return new Uint8Array(0);
+      }
+      var re = /-----BEGIN CERTIFICATE-----\s*([\s\S]+?)\s*-----END CERTIFICATE-----/g;
+      var chunks = [];
+      var match = re.exec(trimmed);
+      while (match !== null) {
+        var der = decodeStandardBase64(match[1]);
+        if (der.length === 0) {
+          throw new Error('Пустой блок CERTIFICATE в PEM');
+        }
+        chunks.push(der);
+        match = re.exec(trimmed);
+      }
+      if (chunks.length === 0) {
+        throw new Error('В поле certificate не найдено блоков BEGIN CERTIFICATE');
+      }
+      return concatChunks(chunks);
+    }
+
+    function skipWhitespaceAndComments(src, pos) {
+      var p = pos;
+      while (p < src.length) {
+        var ch = src.charAt(p);
+        if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n') {
+          p++;
+        } else if (ch === '#') {
+          while (p < src.length && src.charAt(p) !== '\n') {
+            p++;
+          }
+        } else {
+          break;
+        }
+      }
+      return p;
+    }
+
+    function skipHorizontalSpace(src, pos) {
+      var p = pos;
+      while (p < src.length && (src.charAt(p) === ' ' || src.charAt(p) === '\t')) {
+        p++;
+      }
+      return p;
+    }
+
+    function unescapeTomlChar(src, pos) {
+      var esc = src.charAt(pos);
+      var simple = { b: '\b', t: '\t', n: '\n', f: '\f', r: '\r', '"': '"', '\\': '\\' };
+      if (simple[esc] !== undefined) {
+        return { text: simple[esc], next: pos + 1 };
+      }
+      if (esc === 'u' || esc === 'U') {
+        var width = esc === 'u' ? 4 : 8;
+        var hex = src.slice(pos + 1, pos + 1 + width);
+        if (hex.length !== width || !/^[0-9a-fA-F]+$/.test(hex)) {
+          throw new Error('Некорректная Unicode-последовательность в TOML');
+        }
+        return { text: String.fromCodePoint(parseInt(hex, 16)), next: pos + 1 + width };
+      }
+      throw new Error('Неизвестная escape-последовательность TOML: \\' + esc);
+    }
+
+    function parseMultilineString(src, pos, quoteChar) {
+      var delim = quoteChar + quoteChar + quoteChar;
+      var p = pos + 3;
+      if (src.slice(p, p + 2) === '\r\n') {
+        p += 2;
+      } else if (src.charAt(p) === '\n') {
+        p += 1;
+      }
+      var isBasic = quoteChar === '"';
+      var out = [];
+      while (p < src.length) {
+        if (src.slice(p, p + 3) === delim) {
+          p += 3;
+          while (p < src.length && src.charAt(p) === quoteChar && out.length >= 0 && src.slice(p - 2, p + 1) === delim) {
+            out.push(quoteChar);
+            p++;
+          }
+          return { value: out.join(''), next: p };
+        }
+        var ch = src.charAt(p);
+        if (isBasic && ch === '\\') {
+          var afterSlash = skipHorizontalSpace(src, p + 1);
+          if (src.charAt(afterSlash) === '\n' || src.slice(afterSlash, afterSlash + 2) === '\r\n') {
+            p = skipWhitespaceAndComments(src, afterSlash);
+            continue;
+          }
+          var unesc = unescapeTomlChar(src, p + 1);
+          out.push(unesc.text);
+          p = unesc.next;
+        } else if (ch === '\r' && src.charAt(p + 1) === '\n') {
+          out.push('\n');
+          p += 2;
+        } else {
+          out.push(ch);
+          p++;
+        }
+      }
+      throw new Error('Незакрытая многострочная строка ' + delim + ' в TOML');
+    }
+
+    function parseSingleLineString(src, pos, quoteChar) {
+      var isBasic = quoteChar === '"';
+      var p = pos + 1;
+      var out = [];
+      while (p < src.length) {
+        var ch = src.charAt(p);
+        if (ch === quoteChar) {
+          return { value: out.join(''), next: p + 1 };
+        }
+        if (ch === '\n' || ch === '\r') {
+          throw new Error('Незакрытая однострочная строка в TOML');
+        }
+        if (isBasic && ch === '\\') {
+          var unesc = unescapeTomlChar(src, p + 1);
+          out.push(unesc.text);
+          p = unesc.next;
+        } else {
+          out.push(ch);
+          p++;
+        }
+      }
+      throw new Error('Незакрытая строка в TOML');
+    }
+
+    function parseTomlArray(src, pos) {
+      var p = pos + 1;
+      var arr = [];
+      while (p < src.length) {
+        p = skipWhitespaceAndComments(src, p);
+        if (src.charAt(p) === ']') {
+          return { value: arr, next: p + 1 };
+        }
+        var elem = parseTomlValue(src, p);
+        arr.push(elem.value);
+        p = skipWhitespaceAndComments(src, elem.next);
+        if (src.charAt(p) === ',') {
+          p++;
+        } else if (src.charAt(p) === ']') {
+          return { value: arr, next: p + 1 };
+        } else {
+          throw new Error('Ожидалась "," или "]" в массиве TOML');
+        }
+      }
+      throw new Error('Незакрытый массив "[" в TOML');
+    }
+
+    function parseTomlValue(src, pos) {
+      var p = skipHorizontalSpace(src, pos);
+      if (src.slice(p, p + 3) === '"""') {
+        return parseMultilineString(src, p, '"');
+      }
+      if (src.slice(p, p + 3) === "'''") {
+        return parseMultilineString(src, p, "'");
+      }
+      if (src.charAt(p) === '"') {
+        return parseSingleLineString(src, p, '"');
+      }
+      if (src.charAt(p) === "'") {
+        return parseSingleLineString(src, p, "'");
+      }
+      if (src.charAt(p) === '[') {
+        return parseTomlArray(src, p);
+      }
+      var tokenMatch = /^([A-Za-z0-9_+-]+)/.exec(src.slice(p));
+      if (!tokenMatch) {
+        throw new Error('Неожиданный токен TOML около: ' + src.slice(p, p + 24));
+      }
+      var token = tokenMatch[1];
+      var nextPos = p + token.length;
+      if (token === 'true') {
+        return { value: true, next: nextPos };
+      }
+      if (token === 'false') {
+        return { value: false, next: nextPos };
+      }
+      if (/^[+-]?\d+$/.test(token)) {
+        return { value: parseInt(token, 10), next: nextPos };
+      }
+      throw new Error('Неподдерживаемое значение TOML: ' + token);
+    }
+
+    function parseTomlKeySegment(src, pos) {
+      var p = skipHorizontalSpace(src, pos);
+      if (src.charAt(p) === '"' || src.charAt(p) === "'") {
+        var quoted = parseSingleLineString(src, p, src.charAt(p));
+        return { key: quoted.value, next: quoted.next };
+      }
+      var bare = /^([A-Za-z0-9_-]+)/.exec(src.slice(p));
+      if (!bare) {
+        throw new Error('Ожидался ключ TOML около: ' + src.slice(p, p + 20));
+      }
+      return { key: bare[1], next: p + bare[1].length };
+    }
+
+    function ensureNestedTable(rootObj, segments) {
+      var cursor = rootObj;
+      for (var idx = 0; idx < segments.length; idx++) {
+        var seg = segments[idx];
+        if (!cursor[seg] || typeof cursor[seg] !== 'object' || Array.isArray(cursor[seg])) {
+          cursor[seg] = Object.create(null);
+        }
+        cursor = cursor[seg];
+      }
+      return cursor;
+    }
+
+    function parseTableHeader(src, pos, rootObj) {
+      var isArrayTable = src.slice(pos, pos + 2) === '[[';
+      var p = pos + (isArrayTable ? 2 : 1);
+      var segments = [];
+      while (p < src.length) {
+        var seg = parseTomlKeySegment(src, p);
+        segments.push(seg.key);
+        p = skipHorizontalSpace(src, seg.next);
+        if (src.charAt(p) === '.') {
+          p++;
+          continue;
+        }
+        break;
+      }
+      var closing = isArrayTable ? ']]' : ']';
+      if (src.slice(p, p + closing.length) !== closing) {
+        throw new Error('Незакрытый заголовок секции TOML');
+      }
+      p += closing.length;
+      if (isArrayTable) {
+        var parent = ensureNestedTable(rootObj, segments.slice(0, -1));
+        var last = segments[segments.length - 1];
+        if (!Array.isArray(parent[last])) {
+          parent[last] = [];
+        }
+        var item = Object.create(null);
+        parent[last].push(item);
+        return { table: item, next: p };
+      }
+      return { table: ensureNestedTable(rootObj, segments), next: p };
+    }
+
+    function expectLineEnd(src, pos) {
+      var p = skipHorizontalSpace(src, pos);
+      if (p >= src.length) {
+        return p;
+      }
+      if (src.charAt(p) === '#') {
+        while (p < src.length && src.charAt(p) !== '\n') {
+          p++;
+        }
+      }
+      if (p < src.length && src.charAt(p) === '\r') {
+        p++;
+      }
+      if (p < src.length && src.charAt(p) === '\n') {
+        return p + 1;
+      }
+      if (p < src.length) {
+        throw new Error('Лишние символы в конце строки TOML: ' + src.slice(p, p + 20));
+      }
+      return p;
+    }
+
+    function parseToml(text) {
+      var src = String(text || '');
+      var rootObj = Object.create(null);
+      var currentTable = rootObj;
+      var p = 0;
+
+      while (p < src.length) {
+        p = skipWhitespaceAndComments(src, p);
+        if (p >= src.length) {
+          break;
+        }
+        if (src.charAt(p) === '[') {
+          var header = parseTableHeader(src, p, rootObj);
+          currentTable = header.table;
+          p = expectLineEnd(src, header.next);
+          continue;
+        }
+        var pathSegs = [];
+        while (p < src.length) {
+          var k = parseTomlKeySegment(src, p);
+          pathSegs.push(k.key);
+          p = skipHorizontalSpace(src, k.next);
+          if (src.charAt(p) === '.') {
+            p++;
+            continue;
+          }
+          break;
+        }
+        if (src.charAt(p) !== '=') {
+          throw new Error('Ожидался знак "=" после ключа ' + pathSegs.join('.'));
+        }
+        var valRes = parseTomlValue(src, p + 1);
+        var target = ensureNestedTable(currentTable, pathSegs.slice(0, -1));
+        target[pathSegs[pathSegs.length - 1]] = valRes.value;
+        p = expectLineEnd(src, valRes.next);
+      }
+      return rootObj;
+    }
+
+    function normalizeUpstreamProtocol(raw) {
+      var val = String(raw || 'http2').trim().toLowerCase();
+      if (val === '' || val === 'http2' || val === 'h2') {
+        return 'http2';
+      }
+      if (val === 'http3' || val === 'quic' || val === 'h3') {
+        return 'http3';
+      }
+      throw new Error('Неподдерживаемый upstream_protocol: ' + raw);
+    }
+
+    function validateClientRandomAuthKey(raw) {
+      var trimmed = String(raw || '').trim();
+      if (!trimmed) {
+        return '';
+      }
+      if (trimmed.length > 64 || trimmed.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(trimmed)) {
+        throw new Error('client_random_auth_key должен содержать чётное число hex-символов (2..64)');
+      }
+      return trimmed.toLowerCase();
+    }
+
+    function validateClientRandomSequences(raw) {
+      var trimmed = String(raw || '').trim();
+      if (!trimmed) {
+        return '';
+      }
+      var parts = trimmed.split(',');
+      var out = [];
+      for (var idx = 0; idx < parts.length; idx++) {
+        var entry = parts[idx].trim();
+        if (!entry) {
+          continue;
+        }
+        var segs = entry.split('/');
+        if (segs.length > 2) {
+          throw new Error('Некорректный client_random_prefix: ' + entry);
+        }
+        var prefix = segs[0].trim();
+        if (!prefix || prefix.length > 64 || prefix.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(prefix)) {
+          throw new Error('Префикс в client_random_prefix должен состоять из 2..64 чётных hex-символов');
+        }
+        if (segs.length === 2) {
+          var mask = segs[1].trim();
+          if (mask.length !== prefix.length || !/^[0-9a-fA-F]+$/.test(mask)) {
+            throw new Error('Длина маски в client_random_prefix должна совпадать с длиной префикса');
+          }
+          out.push(prefix.toLowerCase() + '/' + mask.toLowerCase());
+        } else {
+          out.push(prefix.toLowerCase());
+        }
+      }
+      if (out.length === 0) {
+        throw new Error('Поле client_random_prefix не содержит валидных hex-значений');
+      }
+      return out.length > 1 && trimmed.indexOf(', ') !== -1 ? out.join(', ') : out.join(',');
+    }
+
+    function pickField(rootObj, endpointObj, key, fallback) {
+      if (endpointObj && endpointObj[key] !== undefined) {
+        return endpointObj[key];
+      }
+      return rootObj[key] !== undefined ? rootObj[key] : fallback;
+    }
+
+    function normalizeStringList(raw, fieldName) {
+      if (raw === undefined || raw === null) {
+        return [];
+      }
+      var list = typeof raw === 'string' ? [raw] : raw;
+      if (!Array.isArray(list)) {
+        throw new Error('Поле ' + fieldName + ' должно быть списком строк');
+      }
+      var out = [];
+      for (var idx = 0; idx < list.length; idx++) {
+        if (typeof list[idx] !== 'string') {
+          throw new Error('Элементы ' + fieldName + ' должны быть строками');
+        }
+        var clean = list[idx].trim();
+        if (clean) {
+          out.push(clean);
+        }
+      }
+      return out;
+    }
+
+    function requireBool(raw, fieldName) {
+      if (typeof raw !== 'boolean') {
+        throw new Error('Поле ' + fieldName + ' должно иметь булев тип (true/false)');
+      }
+      return raw;
+    }
+
+    function tomlToProfile(tomlSource) {
+      var data = typeof tomlSource === 'string' ? parseToml(tomlSource) : tomlSource;
+      var endpoint = (data.endpoint && typeof data.endpoint === 'object' && !Array.isArray(data.endpoint))
+        ? data.endpoint
+        : null;
+
+      var hostname = String(pickField(data, endpoint, 'hostname', '') || '').trim();
+      var addresses = normalizeStringList(pickField(data, endpoint, 'addresses', null), 'addresses');
+      var customSni = String(pickField(data, endpoint, 'custom_sni', '') || '').trim();
+      var hasIpv6 = requireBool(pickField(data, endpoint, 'has_ipv6', true), 'has_ipv6');
+      var username = String(pickField(data, endpoint, 'username', '') || '').trim();
+      var password = String(pickField(data, endpoint, 'password', '') || '');
+      var skipVerification = requireBool(pickField(data, endpoint, 'skip_verification', false), 'skip_verification');
+      var rawCert = pickField(data, endpoint, 'certificate', '');
+      var certDer = rawCert ? pemChainToDer(rawCert) : new Uint8Array(0);
+      var upstreamProtocol = normalizeUpstreamProtocol(pickField(data, endpoint, 'upstream_protocol', 'http2'));
+      var antiDpi = requireBool(pickField(data, endpoint, 'anti_dpi', false), 'anti_dpi');
+
+      var authKey = validateClientRandomAuthKey(pickField(data, endpoint, 'client_random_auth_key', ''));
+      var randomPrefix = authKey ? '' : validateClientRandomSequences(pickField(data, endpoint, 'client_random_prefix', ''));
+
+      var name = String(pickField(data, endpoint, 'name', '') || '').trim();
+      var dnsUpstreams = normalizeStringList(pickField(data, endpoint, 'dns_upstreams', null), 'dns_upstreams');
+      var subscriptionUrl = String(pickField(data, endpoint, 'subscription_url', '') || '').trim();
+      var tlsProfile = String(pickField(data, endpoint, 'tls_profile', '') || '').trim().toLowerCase();
+      if (tlsProfile && TLS_PROFILE_TO_BYTE[tlsProfile] === undefined) {
+        throw new Error('Неизвестный tls_profile: ' + tlsProfile);
+      }
+
+      return {
+        version: DEEP_LINK_VERSION,
+        hostname: hostname,
+        addresses: addresses,
+        customSni: customSni,
+        hasIpv6: hasIpv6,
+        username: username,
+        password: password,
+        skipVerification: skipVerification,
+        certificateDer: certDer,
+        upstreamProtocol: upstreamProtocol,
+        antiDpi: antiDpi,
+        clientRandomPrefix: randomPrefix,
+        name: name,
+        dnsUpstreams: dnsUpstreams,
+        subscriptionUrl: subscriptionUrl,
+        clientRandomAuthKey: authKey,
+        tlsProfile: tlsProfile
+      };
+    }
+
+    function pushTlv(chunks, tagsOut, tag, valBytes) {
+      chunks.push(encodeVarInt(tag));
+      chunks.push(encodeVarInt(valBytes.length));
+      chunks.push(valBytes);
+      if (tagsOut.indexOf(tag) === -1) {
+        tagsOut.push(tag);
+      }
+    }
+
+    function encodeDnsUpstreams(list) {
+      var parts = [];
+      for (var idx = 0; idx < list.length; idx++) {
+        var clean = String(list[idx] || '').trim();
+        if (!clean) {
+          continue;
+        }
+        var raw = encodeUtf8(clean);
+        parts.push(encodeVarInt(raw.length));
+        parts.push(raw);
+      }
+      return concatChunks(parts);
+    }
+
+    function encodeDeepLink(cfg) {
+      var subUrl = String(cfg.subscriptionUrl || '').trim();
+      if (subUrl && !subUrl.startsWith('https://')) {
+        throw new Error('subscription_url должен начинаться с https://');
+      }
+      var addrs = Array.isArray(cfg.addresses) ? cfg.addresses : [];
+      if (!subUrl) {
+        if (!String(cfg.hostname || '').trim() || addrs.length === 0 || !String(cfg.username || '').trim() || !cfg.password) {
+          throw new Error('Обязательные поля профиля: hostname, addresses, username и password');
+        }
+      }
+      var version = cfg.version || DEEP_LINK_VERSION;
+      if (version < 1 || version > DEEP_LINK_MAX_VERSION) {
+        throw new Error('Неподдерживаемая версия deep-link: ' + version);
+      }
+
+      var chunks = [];
+      var tags = [];
+
+      pushTlv(chunks, tags, TAGS.VERSION, encodeVarInt(version));
+      if (cfg.hostname) {
+        pushTlv(chunks, tags, TAGS.HOSTNAME, encodeUtf8(cfg.hostname));
+      }
+      for (var a = 0; a < addrs.length; a++) {
+        var addrClean = String(addrs[a] || '').trim();
+        if (addrClean) {
+          pushTlv(chunks, tags, TAGS.ADDRESSES, encodeUtf8(addrClean));
+        }
+      }
+      if (cfg.customSni) {
+        pushTlv(chunks, tags, TAGS.CUSTOM_SNI, encodeUtf8(cfg.customSni));
+      }
+
+      pushTlv(chunks, tags, TAGS.HAS_IPV6, new Uint8Array([cfg.hasIpv6 ? 1 : 0]));
+
+      if (cfg.username) {
+        pushTlv(chunks, tags, TAGS.USERNAME, encodeUtf8(cfg.username));
+      }
+      if (cfg.password) {
+        pushTlv(chunks, tags, TAGS.PASSWORD, encodeUtf8(cfg.password));
+      }
+      if (cfg.skipVerification) {
+        pushTlv(chunks, tags, TAGS.SKIP_VERIFICATION, new Uint8Array([1]));
+      }
+      if (cfg.certificateDer && cfg.certificateDer.length > 0) {
+        pushTlv(chunks, tags, TAGS.CERTIFICATE, cfg.certificateDer);
+      }
+
+      var protoByte = normalizeUpstreamProtocol(cfg.upstreamProtocol) === 'http3' ? 0x02 : 0x01;
+      pushTlv(chunks, tags, TAGS.UPSTREAM_PROTOCOL, new Uint8Array([protoByte]));
+
+      if (cfg.antiDpi) {
+        pushTlv(chunks, tags, TAGS.ANTI_DPI, new Uint8Array([1]));
+      }
+      if (cfg.clientRandomPrefix && !cfg.clientRandomAuthKey) {
+        pushTlv(chunks, tags, TAGS.CLIENT_RANDOM_PREFIX, encodeUtf8(cfg.clientRandomPrefix));
+      }
+      if (cfg.name) {
+        pushTlv(chunks, tags, TAGS.NAME, encodeUtf8(cfg.name));
+      }
+
+      var dnsPayload = encodeDnsUpstreams(Array.isArray(cfg.dnsUpstreams) ? cfg.dnsUpstreams : []);
+      if (dnsPayload.length > 0) {
+        pushTlv(chunks, tags, TAGS.DNS_UPSTREAMS, dnsPayload);
+      }
+      if (subUrl) {
+        pushTlv(chunks, tags, TAGS.SUBSCRIPTION_URL, encodeUtf8(subUrl));
+      }
+      if (cfg.clientRandomAuthKey) {
+        pushTlv(chunks, tags, TAGS.CLIENT_RANDOM_AUTH_KEY, encodeUtf8(cfg.clientRandomAuthKey));
+      }
+      var tp = String(cfg.tlsProfile || '').trim().toLowerCase();
+      if (tp) {
+        if (TLS_PROFILE_TO_BYTE[tp] === undefined) {
+          throw new Error('Неизвестный tls_profile: ' + tp);
+        }
+        pushTlv(chunks, tags, TAGS.TLS_PROFILE, new Uint8Array([TLS_PROFILE_TO_BYTE[tp]]));
+      }
+
+      var payloadBytes = concatChunks(chunks);
+      return {
+        uri: DEEP_LINK_PREFIX + encodeBase64Url(payloadBytes),
+        tags: tags
+      };
+    }
+
+    function decodeBoolByte(val, label) {
+      if (val.length !== 1 || (val[0] !== 0 && val[0] !== 1)) {
+        throw new Error('Некорректный булев тег ' + label);
+      }
+      return val[0] === 1;
+    }
+
+    function decodeStringListTlv(val) {
+      var list = [];
+      var pos = 0;
+      while (pos < val.length) {
+        var lenInfo = decodeVarInt(val, pos);
+        pos += lenInfo.length;
+        if (lenInfo.value > val.length - pos) {
+          throw new Error('Обрезанный элемент списка строк в TLV');
+        }
+        list.push(decodeUtf8(val.subarray(pos, pos + lenInfo.value)));
+        pos += lenInfo.value;
+      }
+      return list;
+    }
+
+    function applyDecodedTlv(cfg, tag, val) {
+      switch (tag) {
+        case TAGS.VERSION: {
+          var ver = decodeVarInt(val, 0);
+          if (ver.length !== val.length) {
+            throw new Error('Некорректная длина поля version');
+          }
+          cfg.version = ver.value;
+          break;
+        }
+        case TAGS.HOSTNAME:
+          cfg.hostname = decodeUtf8(val);
+          break;
+        case TAGS.ADDRESSES:
+          cfg.addresses.push(decodeUtf8(val));
+          break;
+        case TAGS.CUSTOM_SNI:
+          cfg.customSni = decodeUtf8(val);
+          break;
+        case TAGS.HAS_IPV6:
+          cfg.hasIpv6 = decodeBoolByte(val, 'has_ipv6');
+          break;
+        case TAGS.USERNAME:
+          cfg.username = decodeUtf8(val);
+          break;
+        case TAGS.PASSWORD:
+          cfg.password = decodeUtf8(val);
+          break;
+        case TAGS.SKIP_VERIFICATION:
+          cfg.skipVerification = decodeBoolByte(val, 'skip_verification');
+          break;
+        case TAGS.CERTIFICATE:
+          cfg.certificateDer = new Uint8Array(val);
+          break;
+        case TAGS.UPSTREAM_PROTOCOL:
+          if (val.length !== 1 || (val[0] !== 0x01 && val[0] !== 0x02)) {
+            throw new Error('Некорректный байт upstream_protocol');
+          }
+          cfg.upstreamProtocol = val[0] === 0x02 ? 'http3' : 'http2';
+          break;
+        case TAGS.ANTI_DPI:
+          cfg.antiDpi = decodeBoolByte(val, 'anti_dpi');
+          break;
+        case TAGS.CLIENT_RANDOM_PREFIX:
+          cfg.clientRandomPrefix = decodeUtf8(val);
+          break;
+        case TAGS.NAME:
+          cfg.name = decodeUtf8(val);
+          break;
+        case TAGS.DNS_UPSTREAMS:
+          cfg.dnsUpstreams = decodeStringListTlv(val);
+          break;
+        case TAGS.SUBSCRIPTION_URL:
+          cfg.subscriptionUrl = decodeUtf8(val);
+          break;
+        case TAGS.CLIENT_RANDOM_AUTH_KEY:
+          cfg.clientRandomAuthKey = decodeUtf8(val);
+          break;
+        case TAGS.TLS_PROFILE:
+          if (val.length !== 1 || BYTE_TO_TLS_PROFILE[val[0]] === undefined) {
+            throw new Error('Некорректный байт tls_profile');
+          }
+          cfg.tlsProfile = BYTE_TO_TLS_PROFILE[val[0]];
+          break;
+        default:
+          break;
+      }
+    }
+
+    function decodeDeepLink(uri) {
+      var trimmed = String(uri || '').trim();
+      if (!trimmed.startsWith(DEEP_LINK_PREFIX)) {
+        throw new Error('Ссылка должна начинаться с префикса tt://?');
+      }
+      var raw = validateBase64Url(trimmed.slice(DEEP_LINK_PREFIX.length));
+      var cfg = {
+        version: 0,
+        hostname: '',
+        addresses: [],
+        customSni: '',
+        hasIpv6: true,
+        username: '',
+        password: '',
+        skipVerification: false,
+        certificateDer: new Uint8Array(0),
+        upstreamProtocol: 'http2',
+        antiDpi: false,
+        clientRandomPrefix: '',
+        name: '',
+        dnsUpstreams: [],
+        subscriptionUrl: '',
+        clientRandomAuthKey: '',
+        tlsProfile: 'chrome'
+      };
+
+      var tags = [];
+      var pos = 0;
+      while (pos < raw.length) {
+        var tRes = decodeVarInt(raw, pos);
+        pos += tRes.length;
+        var lRes = decodeVarInt(raw, pos);
+        pos += lRes.length;
+        if (lRes.value > raw.length - pos) {
+          throw new Error('Ссылка обрезана внутри TLV-поля ' + formatTagHex(tRes.value));
+        }
+        var val = raw.subarray(pos, pos + lRes.value);
+        pos += lRes.value;
+        if (tags.indexOf(tRes.value) === -1) {
+          tags.push(tRes.value);
+        }
+        applyDecodedTlv(cfg, tRes.value, val);
+      }
+
+      if (cfg.version > DEEP_LINK_MAX_VERSION) {
+        throw new Error('Неподдерживаемая версия deep-link: ' + cfg.version);
+      }
+      if (cfg.subscriptionUrl) {
+        if (!cfg.subscriptionUrl.startsWith('https://')) {
+          throw new Error('subscription_url должен начинаться с https://');
+        }
+      } else if (!cfg.hostname || cfg.addresses.length === 0 || !cfg.username || !cfg.password) {
+        throw new Error('В ссылке отсутствуют обязательные поля (hostname, addresses, username или password)');
+      }
+
+      return { profile: cfg, tags: tags, uri: trimmed };
+    }
+
+    root.TrustTunnelCodec = {
+      TAGS: TAGS,
+      TAG_LABELS: TAG_LABELS,
+      formatTagHex: formatTagHex,
+      encodeVarInt: encodeVarInt,
+      decodeVarInt: decodeVarInt,
+      validateBase64Url: validateBase64Url,
+      pemChainToDer: pemChainToDer,
+      parseToml: parseToml,
+      tomlToProfile: tomlToProfile,
+      encodeDeepLink: encodeDeepLink,
+      decodeDeepLink: decodeDeepLink
+    };
+  })(typeof globalThis !== 'undefined' ? globalThis : window);
+  </script>
+
+  <script>
+  (function () {
+    'use strict';
+    if (typeof document === 'undefined') {
+      return;
+    }
+
+    var codec = window.TrustTunnelCodec;
+    var renderedItems = [];
+
+    var tabBtnToml = document.getElementById('tab-btn-toml');
+    var tabBtnLinks = document.getElementById('tab-btn-links');
+    var paneToml = document.getElementById('pane-toml');
+    var paneLinks = document.getElementById('pane-links');
+    var fileInput = document.getElementById('toml-file-input');
+    var tomlInput = document.getElementById('toml-text-input');
+    var linksInput = document.getElementById('tt-links-input');
+    var alertsBox = document.getElementById('alerts-box');
+    var resultsSection = document.getElementById('results-section');
+    var resultsCount = document.getElementById('results-count');
+    var cardsContainer = document.getElementById('cards-container');
+
+    function switchTab(mode) {
+      var isToml = mode === 'toml';
+      tabBtnToml.setAttribute('aria-selected', isToml ? 'true' : 'false');
+      tabBtnLinks.setAttribute('aria-selected', isToml ? 'false' : 'true');
+      paneToml.classList.toggle('active', isToml);
+      paneLinks.classList.toggle('active', !isToml);
+    }
+
+    function clearAlerts() {
+      while (alertsBox.firstChild) {
+        alertsBox.removeChild(alertsBox.firstChild);
+      }
+    }
+
+    function addAlert(kind, message) {
+      var div = document.createElement('div');
+      div.className = 'alert ' + (kind === 'error' ? 'alert-error' : 'alert-ok');
+      div.textContent = message;
+      alertsBox.appendChild(div);
+    }
+
+    function createEl(tag, className, text) {
+      var el = document.createElement(tag);
+      if (className) {
+        el.className = className;
+      }
+      if (text !== undefined) {
+        el.textContent = text;
+      }
+      return el;
+    }
+
+    function addMetaRow(grid, keyText, valText) {
+      if (!valText) {
+        return;
+      }
+      var item = createEl('div', 'meta-item');
+      var k = createEl('span', 'meta-key', keyText + ':');
+      var v = createEl('span', '', valText);
+      item.appendChild(k);
+      item.appendChild(v);
+      grid.appendChild(item);
+    }
+
+    function copyTextToClipboard(text, buttonEl) {
+      var originalLabel = buttonEl.textContent;
+      var confirmCopied = function () {
+        buttonEl.textContent = 'Скопировано';
+        setTimeout(function () {
+          buttonEl.textContent = originalLabel;
+        }, 1600);
+      };
+
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        navigator.clipboard.writeText(text).then(confirmCopied, function () {
+          fallbackCopy(text, confirmCopied);
+        });
+        return;
+      }
+      fallbackCopy(text, confirmCopied);
+    }
+
+    function fallbackCopy(text, onDone) {
+      var area = document.createElement('textarea');
+      area.value = text;
+      area.setAttribute('readonly', 'readonly');
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      try {
+        document.execCommand('copy');
+        onDone();
+      } finally {
+        document.body.removeChild(area);
+      }
+    }
+
+    function describeTlsAuth(profile) {
+      if (profile.clientRandomAuthKey) {
+        return 'client_random_auth_key (0x0F)';
+      }
+      if (profile.clientRandomPrefix) {
+        return 'client_random_prefix (0x0B)';
+      }
+      return 'нет';
+    }
+
+    function describeTlsVerify(profile) {
+      if (profile.skipVerification) {
+        return 'skip_verification = true (0x07)';
+      }
+      if (profile.certificateDer && profile.certificateDer.length > 0) {
+        return 'DER pinning (' + profile.certificateDer.length + ' байт, 0x08)';
+      }
+      return 'Системный CA (ACME)';
+    }
+
+    function buildProfileCard(entry) {
+      var p = entry.profile;
+      var card = createEl('article', 'profile-card');
+
+      var top = createEl('div', 'profile-top');
+      var titleBox = createEl('div');
+      var displayName = p.name || p.hostname || p.subscriptionUrl || entry.source;
+      titleBox.appendChild(createEl('h2', 'profile-title', displayName));
+      titleBox.appendChild(createEl('div', 'profile-source', 'Источник: ' + entry.source));
+      top.appendChild(titleBox);
+
+      var badges = createEl('div', 'badges');
+      var protoLabel = p.upstreamProtocol === 'http3' ? 'HTTP/3 (QUIC)' : 'HTTP/2';
+      badges.appendChild(createEl('span', 'badge badge-ok', protoLabel));
+      if (p.tlsProfile) {
+        badges.appendChild(createEl('span', 'badge', 'TLS: ' + p.tlsProfile));
+      }
+      if (p.antiDpi) {
+        badges.appendChild(createEl('span', 'badge', 'Anti-DPI'));
+      }
+      top.appendChild(badges);
+      card.appendChild(top);
+
+      var grid = createEl('div', 'meta-grid');
+      addMetaRow(grid, 'Хост', p.hostname);
+      addMetaRow(grid, 'Адреса', p.addresses.join(', '));
+      addMetaRow(grid, 'Custom SNI', p.customSni);
+      addMetaRow(grid, 'Пользователь', p.username);
+      addMetaRow(grid, 'Проверка TLS', describeTlsVerify(p));
+      addMetaRow(grid, 'TLS Auth', describeTlsAuth(p));
+      addMetaRow(grid, 'IPv6 внутри туннеля', p.hasIpv6 ? 'включён' : 'выключен');
+      addMetaRow(grid, 'DNS', p.dnsUpstreams.join(', '));
+      addMetaRow(grid, 'Subscription URL', p.subscriptionUrl);
+      card.appendChild(grid);
+
+      var tagsBlock = createEl('div', 'tags-block');
+      tagsBlock.appendChild(createEl('div', 'tags-title', 'Закодированные TLV-теги (v' + (p.version || 2) + '):'));
+      var tagsWrap = createEl('div', 'tags-wrap');
+      for (var t = 0; t < entry.tags.length; t++) {
+        var tagId = entry.tags[t];
+        var hex = codec.formatTagHex(tagId);
+        var name = codec.TAG_LABELS[tagId] ? hex + ' ' + codec.TAG_LABELS[tagId] : hex;
+        tagsWrap.appendChild(createEl('span', 'tag-pill', name));
+      }
+      tagsBlock.appendChild(tagsWrap);
+      card.appendChild(tagsBlock);
+
+      var actions = createEl('div', 'actions-row');
+      var openLink = createEl('a', 'btn btn-primary', 'Открыть в TrustTunnel');
+      openLink.setAttribute('href', entry.uri);
+      actions.appendChild(openLink);
+
+      var copyBtn = createEl('button', 'btn', 'Скопировать tt://');
+      copyBtn.type = 'button';
+      copyBtn.addEventListener('click', function () {
+        copyTextToClipboard(entry.uri, copyBtn);
+      });
+      actions.appendChild(copyBtn);
+      card.appendChild(actions);
+
+      return card;
+    }
+
+    function refreshCardsView() {
+      while (cardsContainer.firstChild) {
+        cardsContainer.removeChild(cardsContainer.firstChild);
+      }
+      if (renderedItems.length === 0) {
+        resultsSection.hidden = true;
+        return;
+      }
+      resultsSection.hidden = false;
+      resultsCount.textContent = 'Готовые профили: ' + renderedItems.length;
+      for (var idx = 0; idx < renderedItems.length; idx++) {
+        cardsContainer.appendChild(buildProfileCard(renderedItems[idx]));
+      }
+    }
+
+    function resetAll() {
+      renderedItems = [];
+      fileInput.value = '';
+      tomlInput.value = '';
+      linksInput.value = '';
+      clearAlerts();
+      refreshCardsView();
+    }
+
+    function appendTomlText(sourceLabel, rawText) {
+      var profile = codec.tomlToProfile(rawText);
+      var encoded = codec.encodeDeepLink(profile);
+      renderedItems.push({
+        source: sourceLabel,
+        profile: profile,
+        uri: encoded.uri,
+        tags: encoded.tags
+      });
+    }
+
+    async function handleFilesSelected(fileList) {
+      if (!fileList || fileList.length === 0) {
+        return;
+      }
+      clearAlerts();
+      var okCount = 0;
+      for (var idx = 0; idx < fileList.length; idx++) {
+        var file = fileList[idx];
+        try {
+          var content = await file.text();
+          appendTomlText(file.name, content);
+          okCount++;
+        } catch (err) {
+          addAlert('error', 'Ошибка в файле ' + file.name + ': ' + err.message);
+        }
+      }
+      if (okCount > 0) {
+        addAlert('ok', 'Успешно обработано файлов .toml: ' + okCount);
+      }
+      refreshCardsView();
+    }
+
+    function handleManualTomlConvert() {
+      clearAlerts();
+      var raw = tomlInput.value.trim();
+      if (!raw) {
+        if (renderedItems.length === 0) {
+          addAlert('error', 'Выберите файлы .toml или вставьте конфигурацию .toml в текстовое поле.');
+        }
+        return;
+      }
+      try {
+        appendTomlText('Вставленный .toml', raw);
+        tomlInput.value = '';
+        addAlert('ok', 'Профиль из текстового поля сконвертирован в tt://?');
+        refreshCardsView();
+      } catch (err) {
+        addAlert('error', 'Ошибка разбора .toml: ' + err.message);
+      }
+    }
+
+    function handleLinksParse() {
+      clearAlerts();
+      var raw = linksInput.value.trim();
+      if (!raw) {
+        addAlert('error', 'Вставьте хотя бы одну ссылку tt://?... в текстовое поле.');
+        return;
+      }
+      var lines = raw.split(/\r?\n/);
+      var okCount = 0;
+      for (var idx = 0; idx < lines.length; idx++) {
+        var line = lines[idx].trim();
+        if (!line || line.charAt(0) === '#') {
+          continue;
+        }
+        try {
+          var decoded = codec.decodeDeepLink(line);
+          renderedItems.push({
+            source: 'Ссылка #' + (idx + 1),
+            profile: decoded.profile,
+            uri: decoded.uri,
+            tags: decoded.tags
+          });
+          okCount++;
+        } catch (err) {
+          addAlert('error', 'Строка ' + (idx + 1) + ': ' + err.message);
+        }
+      }
+      if (okCount > 0) {
+        linksInput.value = '';
+        addAlert('ok', 'Проверено и добавлено ссылок tt://?: ' + okCount);
+        refreshCardsView();
+      }
+    }
+
+    tabBtnToml.addEventListener('click', function () { switchTab('toml'); });
+    tabBtnLinks.addEventListener('click', function () { switchTab('links'); });
+    fileInput.addEventListener('change', function (ev) { handleFilesSelected(ev.target.files); });
+    document.getElementById('convert-toml-btn').addEventListener('click', handleManualTomlConvert);
+    document.getElementById('parse-links-btn').addEventListener('click', handleLinksParse);
+    document.getElementById('clear-all-btn').addEventListener('click', resetAll);
+    document.getElementById('clear-links-btn').addEventListener('click', resetAll);
+  })();
+  </script>
+</body>
+</html>
