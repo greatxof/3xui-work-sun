@@ -645,7 +645,9 @@ def install_dependencies(public, routed):
     packages = []
     if not shutil.which('ip') or not shutil.which('ss'):
         packages.append('iproute2')
-    pinned_nginx = nginx_packages.missing() if public else []
+    missing_nginx = nginx_packages.missing() if public else []
+    if missing_nginx:
+        packages.extend(missing_nginx)
     if not public and not shutil.which('nginx'):
         packages.append('nginx')
     if not public and routed and not transport.MODULE.is_file():
@@ -654,25 +656,16 @@ def install_dependencies(public, routed):
         packages.append('openssl')
     if public and not shutil.which('certbot'):
         packages.append('certbot')
-    if not (packages or pinned_nginx):
+    if not packages:
         return
     if not shutil.which('apt-get'):
         raise RuntimeError('apt-get is required to install missing dependencies')
     env = os.environ.copy()
     env['DEBIAN_FRONTEND'] = 'noninteractive'
     run('apt-get', 'update', env=env)
-    if pinned_nginx:
-        sys.path.insert(0, str(REPO / 'tools'))
-        from fetch_preview_components import download
-        with tempfile.TemporaryDirectory(prefix='3xui-preview-nginx-') as scratch:
-            directory = Path(scratch)
-            directory.chmod(0o755)
-            archives = nginx_packages.stage(directory, pinned_nginx, download)
-            run('apt-get', 'install', '-y', '--no-install-recommends', *packages, *archives, env=env)
-        if nginx_packages.missing():
-            raise RuntimeError('pinned Nginx packages did not install')
-    else:
-        run('apt-get', 'install', '-y', '--no-install-recommends', *packages, env=env)
+    run('apt-get', 'install', '-y', '--no-install-recommends', *packages, env=env)
+    if missing_nginx and nginx_packages.missing():
+        raise RuntimeError('Debian Nginx packages did not install or failed version policy')
 
 
 def install(args, components):

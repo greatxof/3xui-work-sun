@@ -282,16 +282,16 @@ Internet / WAN
 
 ---
 
-## 📦 Закреплённый стек (`v1.7.0`)
+## 📦 Закреплённый стек (`v1.7.1`)
 
 | Компонент | Версия / Режим | Детали |
 |---|---|---|
-| `panel/x-ui` | `v1.7.0` (`3.11.0-work-sun`) | Pure-Go `CGO_ENABLED=0`, `modernc.org/sqlite`, статические `linux/amd64` и `linux/arm64` |
+| `panel/x-ui` | `v1.7.1` (`3.11.0-work-sun`) | Pure-Go `CGO_ENABLED=0`, `modernc.org/sqlite`, статические `linux/amd64` и `linux/arm64` |
 | `trusttunnel-endpoint` | `1.3.1` (`linux/amd64` и `arm64`) | Верифицирован по GPG AdGuard + SHA-256, `x-ui-trusttunnel@.service`, 4-профильная ТСПУ-матрица |
 | `openvpn-errorfree` | `2.6.14-errorfree` (`linux/amd64` и `arm64`) | AntiZapret `Error-Free` UDP + `x-ui-openvpn@.service` + IPv6 UDP6/TCP6 NAT66 |
 | `xray-linux-*` | `26.11.9` (`upstream`) / `Jolymmiles/Xray-core` | Автообновление/переключение через `3xui-work-sun core` |
 | `awg/amneziawg-go` + `awg` | `3.1.20260828` + `3.1.20260812` | Embedded `AMNEZIAWG-3.1` + `HeaderProtectionKey` (`< 1 с` hot reconcile) |
-| `nginx` (Debian 13 Security) | `1.26.3-3+deb13u11` | Двухдоменная SAN TLS изоляция + L4 `stream ssl_preread` мультиплексор `:443` |
+| `nginx` (Debian 13 Security) | `1.26.3-3+deb13u11+` (`debian13-apt-signed`) | Двухдоменная SAN TLS изоляция + L4 `stream ssl_preread` мультиплексор `:443` |
 
 ---
 

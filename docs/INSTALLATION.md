@@ -30,7 +30,7 @@ sudo apt-get install -y --no-install-recommends \
 - **`ca-certificates`**, **`curl`**, **`tar`**, **`gzip`**, **`procps`**: загрузка компонентов, распаковка архивов, проверка TLS и процессов (`pgrep`).
 - **`git`**, **`gh`** *(опционально)*: работа с публичным репозиторием GitHub и скачивание подписанных релизов.
 
-> **Важно про Nginx в Debian 13 (`release/preview_nginx_packages.py`)**: проект жёстко закреплён за пакетами Debian 13 Security версии **`1.26.3-3+deb13u11`** (`nginx`, `nginx-common`, `libnginx-mod-stream`) с проверкой SHA256. Штатный установщик автоматически скачивает и устанавливает именно эти три пакета из `deb.debian.org/debian-security`; если в системе заранее установлен Nginx другой версии, инсталлятор откажется от автоматической подмены (`fail-closed`).
+> **Важно про Nginx в Debian 13 (`release/preview_nginx_packages.py`)**: проект требует пакеты Debian 13 Security ветки **`1.26.3-3+deb13u11+`** (`nginx`, `nginx-common`, `libnginx-mod-stream`), устанавливаемые через штатный GPG-подписанный APT Debian 13 (`debian13-apt-signed`, `amd64` и `arm64`). Если в системе заранее установлен Nginx несовместимой или более старой версии (`< 1.26.3-3+deb13u11`), инсталлятор откажется от автоматической подмены (`fail-closed`).
 
 ### 1.2. Зависимости для сборки панели и frontend из исходников (опционально)
 
@@ -257,7 +257,7 @@ sudo ./install.sh \
 
 ## 3. Что выполняет установщик
 
-1. Проверяет Debian 13 (`amd64` / `arm64` для статических бинарников, `systemd`) и pinned-пакеты Nginx Security (`release/preview_nginx_packages.py`).
+1. Проверяет Debian 13 (`amd64` / `arm64` для статических бинарников, `systemd`) и политику APT-подписанных пакетов Nginx Security `1.26.3-3+deb13u11+` (`release/preview_nginx_packages.py`).
 2. Загружает статический pure-Go бинарник `panel/x-ui` (`CGO_ENABLED=0`, `modernc.org/sqlite`, без `glibc`) и `openvpn-errorfree` (`x86_64`/`aarch64`) из подписанного GitHub Release с проверкой Ed25519 и SHA-256.
 3. Разворачивает `/opt/3xui-pro-fork`, каталог управления `/opt/3xui-work-sun` и CLI `/usr/local/bin/3xui-work-sun`.
 4. Создаёт 25-табличную SQLite БД, строгий двухдоменный Nginx-конфиг (`two-domain-strict.conf.template` с терминацией TLS для панели и подписок), SAN-сертификат ACME и **все 8 стартовых инбаундов** (`VLESS REALITY XHTTP`, `VLESS TLS XHTTP`, `VLESS REALITY Vision`, `WireGuard`, `AmneziaWG 3.1`, `Hysteria2`, `VLESS XHTTP h2Flow`, `OpenVPN Error-Free` + ECDSA P-256 PKI + `x-ui-openvpn@<id>.service` + `/root/starter-openvpn.ovpn`).

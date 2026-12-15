@@ -2,7 +2,13 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
-## [Unreleased]
+## [v1.7.1] — 2026-12-15
+
+### Fixed
+- **Устойчивая установка Nginx из Debian 13 Security (`release/preview_nginx_packages.py`, `release/preview_install.py`):**
+  - Устранена ошибка `HTTP Error 404: Not Found` при скачивании удалённых из `deb.debian.org/debian-security/pool/` старых `.deb`-пакетов (`1.26.3-3+deb13u11`) после выхода security-обновления Debian `1.26.3-3+deb13u12`.
+  - Установка `nginx`, `nginx-common` и `libnginx-mod-stream` переведена на штатный GPG-подписанный `apt-get install` (`debian13-apt-signed`) с поддержкой `amd64` и `arm64` и fail-closed проверкой минимальной версии Debian 13 (`>= 1.26.3-3+deb13u11`) до и после установки.
+  - Обновлены контракт манифеста (`release/release_contract.py`, `scripts/generate_release_manifest.py`) и модульные тесты (`tests/release/test_standalone_preview.py`, `tests/release/test_safe_updater.py`).
 
 ### Added
 - **Клиентские офлайн-инструменты импорта профилей TrustTunnel (`tools/trusttunnel-import/`):**

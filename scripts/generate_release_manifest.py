@@ -298,11 +298,6 @@ def build_manifest(
     if release_tag:
         git_block['releaseTag'] = str(release_tag).strip()
 
-    nginx_packages = {
-        pkg: {'arch': arch, 'sha256': sha}
-        for pkg, (arch, sha) in nginx_pkgs.PACKAGES.items()
-    }
-
     manifest = {
         'schemaVersion': 1,
         'project': contract.PROJECT_NAME,
@@ -337,7 +332,8 @@ def build_manifest(
             },
             'nginx': {
                 'version': contract.PINNED_VERSIONS['nginx'],
-                'packages': nginx_packages,
+                'source': nginx_pkgs.SOURCE,
+                'packages': list(nginx_pkgs.REQUIRED_PACKAGES),
             },
         },
         'artifactFiles': artifact_files,
