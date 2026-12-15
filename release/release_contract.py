@@ -310,13 +310,11 @@ def validate_manifest_structure(manifest):
     nginx_comp = components.get('nginx')
     if not isinstance(nginx_comp, dict) or nginx_comp.get('version') != PINNED_VERSIONS['nginx']:
         raise ManifestValidationError('pinned nginx version mismatch')
+    if nginx_comp.get('source') != _nginx_pkgs.SOURCE:
+        raise ManifestValidationError('manifest nginx source policy mismatch')
     pkgs = nginx_comp.get('packages')
-    if not isinstance(pkgs, dict) or set(pkgs) != set(_nginx_pkgs.PACKAGES):
+    if not isinstance(pkgs, list) or tuple(pkgs) != _nginx_pkgs.REQUIRED_PACKAGES:
         raise ManifestValidationError('manifest nginx package set mismatch')
-    for pkg_name, (arch, expected_sha) in _nginx_pkgs.PACKAGES.items():
-        entry = pkgs.get(pkg_name)
-        if not isinstance(entry, dict) or entry.get('arch') != arch or entry.get('sha256') != expected_sha:
-            raise ManifestValidationError(f'manifest nginx package digest mismatch for {pkg_name}')
 
     ovpn_comp = components.get('openvpn-errorfree')
     if ovpn_comp is not None:

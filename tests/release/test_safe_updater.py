@@ -145,11 +145,9 @@ class SafeUpdaterTests(unittest.TestCase):
                 'amneziawg-go': {'version': '3.1.20260828', 'sha256': artifact_hashes['awg/amneziawg-go'], 'binaryPath': 'awg/amneziawg-go'},
                 'awg': {'version': '3.1.20260812', 'sha256': artifact_hashes['awg/awg'], 'binaryPath': 'awg/awg'},
                 'nginx': {
-                    'version': '1.26.3-3+deb13u11',
-                    'packages': {
-                        k: {'arch': v[0], 'sha256': v[1]}
-                        for k, v in contract._nginx_pkgs.PACKAGES.items()
-                    },
+                    'version': contract.PINNED_VERSIONS['nginx'],
+                    'source': contract._nginx_pkgs.SOURCE,
+                    'packages': list(contract._nginx_pkgs.REQUIRED_PACKAGES),
                 },
             },
             'artifactFiles': artifact_hashes,

@@ -54,21 +54,36 @@ class StandaloneContracts(unittest.TestCase):
 
 
 class PinnedNginxContracts(unittest.TestCase):
-    def test_preserves_existing_different_nginx_version(self):
+    def test_preserves_existing_unsupported_nginx_version(self):
         old = mock.Mock(returncode=0, stdout='installed\t1.26.3-3+deb13u10')
         with mock.patch.object(nginx.subprocess, 'run', return_value=old):
             with self.assertRaisesRegex(RuntimeError, 'no automatic replacement'):
                 nginx.missing()
 
-    def test_missing_packages_and_exact_package_metadata(self):
+    def test_accepts_debian13_security_updates_and_rejects_older_or_foreign(self):
+        for valid in (
+            '1.26.3-3+deb13u11',
+            '1.26.3-3+deb13u12',
+            '1.26.3-3+deb13u15',
+            '1.26.3-3+deb13u12+b1',
+            '1.26.3-4+deb13u1',
+            '1.26.4-1+deb13u1',
+        ):
+            self.assertTrue(nginx.is_supported_version(valid), valid)
+        for invalid in (
+            '',
+            '1.26.3-3',
+            '1.26.3-3+deb13u10',
+            '1.24.0-2+deb12u1',
+            '1.27.1-1~trixie',
+            '1.26.3-1~bookworm',
+        ):
+            self.assertFalse(nginx.is_supported_version(invalid), invalid)
+
+    def test_missing_packages_and_installed_security_upgrade(self):
         absent = mock.Mock(returncode=1, stdout='')
         with mock.patch.object(nginx.subprocess, 'run', return_value=absent):
-            self.assertEqual(set(nginx.missing()), set(nginx.PACKAGES))
-        def download(url, checksum, path):
-            self.assertTrue(url.startswith(nginx.POOL))
-            self.assertEqual(checksum, nginx.PACKAGES['nginx'][1])
-            path.write_bytes(b'synthetic DEB')
-        with tempfile.TemporaryDirectory() as temp, mock.patch.object(
-                nginx.subprocess, 'check_output', side_effect=['nginx', nginx.VERSION, 'arm64']):
-            with self.assertRaisesRegex(RuntimeError, 'invalid Architecture'):
-                nginx.stage(Path(temp), ['nginx'], download)
+            self.assertEqual(tuple(nginx.missing()), nginx.REQUIRED_PACKAGES)
+        upgraded = mock.Mock(returncode=0, stdout='installed\t1.26.3-3+deb13u12')
+        with mock.patch.object(nginx.subprocess, 'run', return_value=upgraded):
+            self.assertEqual(nginx.missing(), [])
