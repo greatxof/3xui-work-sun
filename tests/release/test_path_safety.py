@@ -35,6 +35,35 @@ class PathSafetyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             path_safety.safe_socket_or_file_path('/etc/nginx/../../etc/shadow')
 
+    def test_safe_confined_path_allows_dualstack_and_system_install_targets(self):
+        for target in (
+            '/etc/sysctl.d/99-3xui-work-sun-ipv6.conf',
+            '/etc/nftables.d/3xui-work-sun.nft',
+            '/etc/3xui-work-sun/hy2-udp443.nft',
+            '/etc/systemd/system/3xui-work-sun-hy2-udp443.service',
+            '/var/lib/3xui-work-sun/dualstack-state.json',
+            '/var/lib/3xui-preview-acme/renew-deploy',
+            '/var/www/3xui-work-sun/current/index.html',
+            '/root/starter-openvpn.ovpn',
+            '/root/starter-trusttunnel.toml',
+            '/root/h2flow-client-bundle.json',
+        ):
+            resolved = path_safety.safe_confined_path(target)
+            self.assertTrue(str(resolved).endswith(Path(target).name), target)
+
+    def test_safe_confined_path_rejects_sensitive_files_and_traversal_from_allowlisted_dirs(self):
+        for forbidden in (
+            '/etc/shadow',
+            '/etc/passwd',
+            '/etc/sysctl.d/../passwd',
+            '/etc/sysctl.d/../../etc/shadow',
+            '/etc/nftables.d/../shadow',
+            '/etc/systemd/system/../../shadow',
+            '/root/../etc/passwd',
+        ):
+            with self.assertRaises(ValueError, msg=f'expected rejection for {forbidden}'):
+                path_safety.safe_confined_path(forbidden)
+
     def test_safe_xray_binary_path_enforces_filename_allowlist(self):
         with tempfile.TemporaryDirectory(prefix='bin-safety-') as tmp:
             root = Path(tmp)

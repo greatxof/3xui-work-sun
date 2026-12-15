@@ -19,13 +19,19 @@ _STATIC_ALLOWED_ROOTS = (
     '/usr/local/x-ui',
     '/etc/x-ui',
     '/etc/nginx',
+    '/etc/sysctl.d',
+    '/etc/nftables.d',
+    '/etc/3xui-work-sun',
+    '/etc/systemd/system',
     '/var/lib/3xui-work-sun',
     '/var/lib/3xui-pro-fork',
+    '/var/lib/3xui-preview-acme',
+    '/var/www/3xui-work-sun',
     '/var/backups/3xui-pro-fork',
     '/var/backups/3xui-work-sun',
     '/run',
     '/var/run',
-    '/root/backups',
+    '/root',
 )
 
 
