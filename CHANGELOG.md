@@ -2,6 +2,14 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [v1.7.2] — 2026-12-15
+
+### Fixed
+- **Белый список каталогов `path_safety.safe_confined_path` при чистой установке с `--ipv6 enable` (`release/path_safety.py`):**
+  - Устранена ошибка `path '/etc/sysctl.d/99-3xui-work-sun-ipv6.conf' is outside allowed directories` при применении IPv6 forwarding в `release/net_dualstack.py`.
+  - По итогам полного статического аудита всех путей записи установщика в `_STATIC_ALLOWED_ROOTS` добавлены легитимные системные каталоги: `/etc/sysctl.d`, `/etc/nftables.d`, `/etc/3xui-work-sun`, `/etc/systemd/system`, `/var/lib/3xui-preview-acme`, `/var/www/3xui-work-sun` и `/root` (для стартовых клиентских профилей и бандлов вне зависимости от текущей рабочей директории).
+  - Сохранена fail-closed защита от записи в чувствительные системные пути (`/etc/shadow`, `/etc/passwd`) и path traversal (`..` / symlink escape); добавлены регрессионные тесты в `tests/release/test_path_safety.py`.
+
 ## [v1.7.1] — 2026-12-15
 
 ### Fixed
