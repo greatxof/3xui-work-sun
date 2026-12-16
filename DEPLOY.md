@@ -42,9 +42,9 @@ python3 scripts/secret_scan.py --root .
 # 2. Если менялись файлы из releaseFiles / webPlaceholders — пересобрать и подписать CANDIDATE манифест
 #    (приватный ключ лежит СТРОГО ВНЕ дерева репозитория!)
 python3 scripts/generate_release_manifest.py \
-  --release-status CANDIDATE \
+  --status CANDIDATE \
   --release-tag vX.Y.Z \
-  --signing-key /path/outside/repo/release-signing-key.pem
+  --sign-key /path/outside/repo/release-signing-key.pem
 
 python3 scripts/verify_release_consistency.py --local --require-signature
 
@@ -61,13 +61,15 @@ gh release download vX.Y.Z --dir /tmp/release-vX.Y.Z --clobber
 
 # 5. Обновить release-manifest.json точными SHA-256 собранных бинарников со статусом RELEASED и подписать:
 python3 scripts/generate_release_manifest.py \
-  --release-status RELEASED \
+  --status RELEASED \
   --release-tag vX.Y.Z \
-  --xui-amd64-sha256 "$(awk '{print $1}' /tmp/release-vX.Y.Z/x-ui-linux-amd64.sha256)" \
-  --xui-arm64-sha256 "$(awk '{print $1}' /tmp/release-vX.Y.Z/x-ui-linux-arm64.sha256)" \
-  --ovpn-amd64-sha256 "$(awk '{print $1}' /tmp/release-vX.Y.Z/openvpn-errorfree-linux-amd64.sha256)" \
-  --ovpn-arm64-sha256 "$(awk '{print $1}' /tmp/release-vX.Y.Z/openvpn-errorfree-linux-arm64.sha256)" \
-  --signing-key /path/outside/repo/release-signing-key.pem
+  --panel-binary /tmp/release-vX.Y.Z/x-ui-linux-amd64 \
+  --panel-arm64-binary /tmp/release-vX.Y.Z/x-ui-linux-arm64 \
+  --openvpn-binary /tmp/release-vX.Y.Z/openvpn-errorfree-linux-amd64 \
+  --openvpn-arm64-binary /tmp/release-vX.Y.Z/openvpn-errorfree-linux-arm64 \
+  --trusttunnel-binary /tmp/release-vX.Y.Z/trusttunnel-endpoint-linux-amd64 \
+  --trusttunnel-arm64-binary /tmp/release-vX.Y.Z/trusttunnel-endpoint-linux-arm64 \
+  --sign-key /path/outside/repo/release-signing-key.pem
 
 python3 scripts/verify_release_consistency.py --local --require-signature
 

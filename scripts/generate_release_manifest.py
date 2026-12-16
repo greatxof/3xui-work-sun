@@ -138,6 +138,7 @@ def collect_release_files(repo_root):
         'upgrade.sh',
         'uninstall.sh',
         'quick-install.sh',
+        'bin/3xui-work-sun',
         contract.DEFAULT_SIGNING_PUBKEY_REL,
     ):
         path = repo_root / rel
@@ -149,6 +150,10 @@ def collect_release_files(repo_root):
         ('release', '*.json'),
         ('configs/systemd', '*.service'),
         ('scripts', '*.py'),
+        ('web/manager', '*.py'),
+        ('tools/trusttunnel-import', '*.html'),
+        ('tools/trusttunnel-import', '*.py'),
+        ('tools/trusttunnel-import', '*.ps1'),
     ):
         base = repo_root / subdir
         if base.is_dir():
