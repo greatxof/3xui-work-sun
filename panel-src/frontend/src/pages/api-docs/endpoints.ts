@@ -2953,4 +2953,63 @@ export const sections: readonly Section[] = [
       },
     ],
   },
+
+  {
+    id: 'cascade',
+    title: 'Cascade Relay (RU -> DE)',
+    description:
+      'Manage native Client -> RU VPS -> DE VPS cascade relay (Xray L7 split-routing + TrustTunnel L4 relay). Restricted to authenticated admin sessions or admin-scoped API tokens.',
+    endpoints: [
+      {
+        method: 'GET',
+        path: '/panel/api/cascade/status',
+        summary:
+          'Return redacted RU -> DE cascade status, live Nginx stream / nftables health, Observatory trunk telemetry, and RU bypass exclusions. Never returns secrets.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/cascade/export-bundle',
+        summary:
+          'Generate and download a de-cascade-bundle.json pairing bundle on a DE exit node with Cache-Control: no-store.',
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/cascade/dry-run',
+        summary:
+          'Validate a cascade-bundle-v1 JSON payload (max 256 KiB) and anti-hairpin checks without modifying disk, SQLite, or services.',
+        params: [
+          { name: 'bundle', in: 'body (json)', type: 'object', desc: 'cascade-bundle-v1 JSON object or JSON string.' },
+          { name: 'ipFamily', in: 'body (json)', type: 'string', optional: true, enum: ['ipv4', 'ipv6', 'auto'], defaultValue: 'ipv4' },
+          { name: 'ttPreset', in: 'body (json)', type: 'string', optional: true, enum: ['ru-direct', 'full', 'all-tunnel'], defaultValue: 'ru-direct' },
+        ],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/cascade/set-exit',
+        summary:
+          'Apply or switch the DE exit bundle on an RU entry node (max 256 KiB) with in-process TrustTunnel/OpenVPN reconcile and Xray reload.',
+        params: [
+          { name: 'bundle', in: 'body (json)', type: 'object', desc: 'cascade-bundle-v1 JSON object or JSON string.' },
+          { name: 'ipFamily', in: 'body (json)', type: 'string', optional: true, enum: ['ipv4', 'ipv6', 'auto'], defaultValue: 'ipv4' },
+          { name: 'ttPreset', in: 'body (json)', type: 'string', optional: true, enum: ['ru-direct', 'full', 'all-tunnel'], defaultValue: 'ru-direct' },
+        ],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/cascade/mode',
+        summary: 'Toggle RU cascade routing mode between cascade (DE exit) and direct (RU bypass).',
+        params: [
+          { name: 'mode', in: 'body (json)', type: 'string', enum: ['cascade', 'direct'] },
+        ],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/cascade/disable',
+        summary: 'Disable RU -> DE cascade, restore local RU services, and optionally purge saved DE state.',
+        params: [
+          { name: 'purgeState', in: 'body (json)', type: 'boolean', optional: true, defaultValue: false },
+        ],
+      },
+    ],
+  },
 ];

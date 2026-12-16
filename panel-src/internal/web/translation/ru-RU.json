@@ -2507,7 +2507,7 @@
       },
       "trunks": {
         "title": "Транки Xray L7 до DE-выхода",
-        "id": "Транк",
+        "trunkId": "Транк",
         "kind": "Транспорт",
         "sni": "SNI",
         "health": "Observatory"

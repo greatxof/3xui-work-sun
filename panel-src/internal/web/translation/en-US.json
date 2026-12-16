@@ -2628,7 +2628,7 @@
       },
       "trunks": {
         "title": "Xray L7 Trunks to DE",
-        "id": "Trunk",
+        "trunkId": "Trunk",
         "kind": "Transport",
         "sni": "SNI",
         "health": "Observatory"
