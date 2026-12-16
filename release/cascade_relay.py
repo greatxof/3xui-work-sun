@@ -1810,6 +1810,7 @@ def _rebuild_entry_http_conf(
         sandbox = (str(web_state['sandbox'][0]), str(web_state['sandbox'][1]))
     elif web_state.get('sandbox'):
         for base_dir in (
+            Path('/var/lib/3xui-preview-acme/config/live/3xui-preview'),
             Path(f'/var/lib/3xui-preview-acme/live/{domain}'),
             Path(f'/var/lib/3xui-preview-acme/{domain}'),
         ):
@@ -1819,8 +1820,8 @@ def _rebuild_entry_http_conf(
                 break
         if sandbox is None:
             sandbox = (
-                f'/var/lib/3xui-preview-acme/{domain}/fullchain.pem',
-                f'/var/lib/3xui-preview-acme/{domain}/privkey.pem',
+                '/var/lib/3xui-preview-acme/config/live/3xui-preview/fullchain.pem',
+                '/var/lib/3xui-preview-acme/config/live/3xui-preview/privkey.pem',
             )
     subscriptions = web_state.get('subscriptions') if isinstance(web_state.get('subscriptions'), dict) else None
     port = int(web_state.get('port') or 80)
