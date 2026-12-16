@@ -1218,6 +1218,8 @@ def main():
                         help='node role: server (full panel + VPN) or ru-relay (lightweight :443 TCP/UDP transit)')
     parser.add_argument('--upstream',
                         help='upstream server host[:port] for --role ru-relay (e.g. vpn.example.com:443)')
+    parser.add_argument('--relay-trusttunnel', action='store_true', default=False,
+                        help='also relay TrustTunnel L4 ports (28443/tcp, 28445/tcp+udp, 28446/tcp) in --role ru-relay')
     parser.add_argument('--finalmask-preset', choices=('none', 'tlshello-6-98', 'tlshello-0-len'), default='none',
                         help='optional client-side subJsonFinalMask preset')
     parser.add_argument('--udphop-range',
@@ -1247,6 +1249,7 @@ def main():
             listen_v4=args.public_bind,
             listen_v6=args.public_bind_ipv6,
             relay_udp_443=bool(args.udp_443_hysteria2),
+            relay_trusttunnel=bool(args.relay_trusttunnel),
             dry_run=bool(args.dry_run),
         )
         print(json.dumps(res, indent=2))

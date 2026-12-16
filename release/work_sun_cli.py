@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 
 try:
+    import cascade_relay as cascade_mod
     import finalmask_presets as fm_mod
     import inbound_h2flow as h2flow_mod
     import panel_rollback as rollback_mod
@@ -21,6 +22,7 @@ try:
     import xray_core_manager as core_mgr
     import xray_preflight as preflight
 except ImportError:  # pragma: no cover
+    from release import cascade_relay as cascade_mod
     from release import finalmask_presets as fm_mod
     from release import inbound_h2flow as h2flow_mod
     from release import panel_rollback as rollback_mod
@@ -65,6 +67,70 @@ def build_parser() -> argparse.ArgumentParser:
         description='3xui-work-sun Xray core, h2Flow inbound, and preflight CLI',
     )
     sub_root = parser.add_subparsers(dest='section', required=True)
+
+    # --- cascade ---
+    cas_p = sub_root.add_parser('cascade', help='Manage native RU -> DE cascade relay (Xray L7 + TrustTunnel L4)')
+    cas_sub = cas_p.add_subparsers(dest='action', required=True)
+
+    p_cexp = cas_sub.add_parser('export-bundle', help='Export 0600 DE exit pairing bundle (run on DE VPS)')
+    p_cexp.add_argument('--out', type=Path, default=Path('/root/de-cascade-bundle.json'), help='Output bundle path (0600)')
+    p_cexp.add_argument('--trunk-email', default='cascade-ru-trunk', help='Service client email on DE inbounds')
+    p_cexp.add_argument('--panel-state-file', type=Path, default=cascade_mod.DEFAULT_PANEL_STATE_FILE)
+    p_cexp.add_argument('--web-state-file', type=Path, default=cascade_mod.DEFAULT_WEB_STATE_FILE)
+    p_cexp.add_argument('--dualstack-state-file', type=Path, default=cascade_mod.DEFAULT_DUALSTACK_STATE_FILE)
+    p_cexp.add_argument('--json', action='store_true')
+
+    p_cset = cas_sub.add_parser('set-exit', help='Configure or switch DE exit on RU VPS from pairing bundle')
+    p_cset.add_argument('--bundle', type=Path, required=True, help='Path to DE cascade-bundle-v1 JSON file')
+    p_cset.add_argument('--ip-family', default='ipv4', choices=('ipv4', 'ipv6', 'auto'), help='RU -> DE IP family (default: ipv4)')
+    p_cset.add_argument('--tt-preset', default='ru-direct', choices=('ru-direct', 'full'), help='TrustTunnel client .toml preset')
+    p_cset.add_argument('--out-dir', type=Path, default=cascade_mod.DEFAULT_TT_OUT_DIR, help='Directory for rewritten TrustTunnel .toml files')
+    p_cset.add_argument('--state-file', type=Path, default=cascade_mod.DEFAULT_CASCADE_STATE_FILE)
+    p_cset.add_argument('--db-path', type=Path, default=cascade_mod.DEFAULT_DB_FILE)
+    p_cset.add_argument('--config-path', type=Path, default=cascade_mod.DEFAULT_XRAY_CONFIG_FILE)
+    p_cset.add_argument('--bin-path', type=Path, default=cascade_mod.DEFAULT_XRAY_BIN)
+    p_cset.add_argument('--web-state-file', type=Path, default=cascade_mod.DEFAULT_WEB_STATE_FILE)
+    p_cset.add_argument('--dualstack-state-file', type=Path, default=cascade_mod.DEFAULT_DUALSTACK_STATE_FILE)
+    p_cset.add_argument('--stream-conf', type=Path, default=cascade_mod.DEFAULT_STREAM_CONF)
+    p_cset.add_argument('--service', default=cascade_mod.DEFAULT_PANEL_SERVICE)
+    p_cset.add_argument('--no-restart', action='store_true')
+    p_cset.add_argument('--dry-run', action='store_true')
+    p_cset.add_argument('--json', action='store_true')
+
+    p_cmode = cas_sub.add_parser('mode', help='Toggle RU cascade mode between cascade (DE exit) and direct (bypass)')
+    p_cmode.add_argument('target_mode', choices=('cascade', 'direct'))
+    p_cmode.add_argument('--state-file', type=Path, default=cascade_mod.DEFAULT_CASCADE_STATE_FILE)
+    p_cmode.add_argument('--db-path', type=Path, default=cascade_mod.DEFAULT_DB_FILE)
+    p_cmode.add_argument('--config-path', type=Path, default=cascade_mod.DEFAULT_XRAY_CONFIG_FILE)
+    p_cmode.add_argument('--bin-path', type=Path, default=cascade_mod.DEFAULT_XRAY_BIN)
+    p_cmode.add_argument('--service', default=cascade_mod.DEFAULT_PANEL_SERVICE)
+    p_cmode.add_argument('--no-restart', action='store_true')
+    p_cmode.add_argument('--json', action='store_true')
+
+    p_cstatus = cas_sub.add_parser('status', help='Show redacted RU -> DE cascade status (never prints secrets)')
+    p_cstatus.add_argument('--state-file', type=Path, default=cascade_mod.DEFAULT_CASCADE_STATE_FILE)
+    p_cstatus.add_argument('--json', action='store_true')
+
+    p_cexptt = cas_sub.add_parser('export-trusttunnel', help='Re-export rewritten TrustTunnel .toml profiles on RU')
+    p_cexptt.add_argument('--out-dir', type=Path, default=cascade_mod.DEFAULT_TT_OUT_DIR)
+    p_cexptt.add_argument('--tt-preset', choices=('ru-direct', 'full'), default=None)
+    p_cexptt.add_argument('--state-file', type=Path, default=cascade_mod.DEFAULT_CASCADE_STATE_FILE)
+    p_cexptt.add_argument('--web-state-file', type=Path, default=cascade_mod.DEFAULT_WEB_STATE_FILE)
+    p_cexptt.add_argument('--dualstack-state-file', type=Path, default=cascade_mod.DEFAULT_DUALSTACK_STATE_FILE)
+    p_cexptt.add_argument('--db-path', type=Path, default=cascade_mod.DEFAULT_DB_FILE)
+    p_cexptt.add_argument('--json', action='store_true')
+
+    p_cdis = cas_sub.add_parser('disable', help='Disable RU -> DE cascade and return RU VPS to standalone mode')
+    p_cdis.add_argument('--purge-state', action='store_true', help='Also delete /etc/3xui-work-sun/cascade-exit.json')
+    p_cdis.add_argument('--state-file', type=Path, default=cascade_mod.DEFAULT_CASCADE_STATE_FILE)
+    p_cdis.add_argument('--db-path', type=Path, default=cascade_mod.DEFAULT_DB_FILE)
+    p_cdis.add_argument('--config-path', type=Path, default=cascade_mod.DEFAULT_XRAY_CONFIG_FILE)
+    p_cdis.add_argument('--web-state-file', type=Path, default=cascade_mod.DEFAULT_WEB_STATE_FILE)
+    p_cdis.add_argument('--dualstack-state-file', type=Path, default=cascade_mod.DEFAULT_DUALSTACK_STATE_FILE)
+    p_cdis.add_argument('--stream-conf', type=Path, default=cascade_mod.DEFAULT_STREAM_CONF)
+    p_cdis.add_argument('--service', default=cascade_mod.DEFAULT_PANEL_SERVICE)
+    p_cdis.add_argument('--no-restart', action='store_true')
+    p_cdis.add_argument('--json', action='store_true')
 
     # --- core ---
     core_p = sub_root.add_parser('core', help='Manage Xray core profiles (upstream vs Jolymmiles h2Flow)')
@@ -876,13 +942,75 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 parser.error(f'unsupported security action: {args.action}')
                 return 2
+        elif args.section == 'cascade':
+            if args.action == 'export-bundle':
+                res = cascade_mod.export_de_bundle(
+                    out_path=args.out,
+                    trunk_email=args.trunk_email,
+                    panel_state_file=args.panel_state_file,
+                    web_state_file=args.web_state_file,
+                    dualstack_state_file=args.dualstack_state_file,
+                )
+            elif args.action == 'set-exit':
+                res = cascade_mod.set_exit(
+                    bundle_path=args.bundle,
+                    ip_family=args.ip_family,
+                    tt_preset=args.tt_preset,
+                    out_dir=args.out_dir,
+                    state_file=args.state_file,
+                    db_path=args.db_path,
+                    config_path=args.config_path,
+                    xray_bin=args.bin_path,
+                    web_state_file=args.web_state_file,
+                    dualstack_state_file=args.dualstack_state_file,
+                    stream_conf_path=args.stream_conf,
+                    service=args.service,
+                    dry_run=args.dry_run,
+                    restart=not args.no_restart,
+                )
+            elif args.action == 'mode':
+                res = cascade_mod.switch_cascade_mode(
+                    args.target_mode,
+                    state_file=args.state_file,
+                    db_path=args.db_path,
+                    config_path=args.config_path,
+                    xray_bin=args.bin_path,
+                    service=args.service,
+                    restart=not args.no_restart,
+                )
+            elif args.action == 'status':
+                res = cascade_mod.get_cascade_status(state_file=args.state_file)
+            elif args.action == 'export-trusttunnel':
+                res = cascade_mod.export_trusttunnel_profiles(
+                    out_dir=args.out_dir,
+                    tt_preset=args.tt_preset,
+                    state_file=args.state_file,
+                    web_state_file=args.web_state_file,
+                    dualstack_state_file=args.dualstack_state_file,
+                    db_path=args.db_path,
+                )
+            elif args.action == 'disable':
+                res = cascade_mod.disable_cascade(
+                    purge_state=args.purge_state,
+                    state_file=args.state_file,
+                    db_path=args.db_path,
+                    config_path=args.config_path,
+                    web_state_file=args.web_state_file,
+                    dualstack_state_file=args.dualstack_state_file,
+                    stream_conf_path=args.stream_conf,
+                    service=args.service,
+                    restart=not args.no_restart,
+                )
+            else:
+                parser.error(f'unsupported cascade action: {args.action}')
+                return 2
         else:
             parser.error(f'unsupported section: {args.section}')
             return 2
 
         _emit(res, args.json)
         return 0
-    except (core_mgr.CoreManagerError, preflight.PreflightError, h2flow_mod.InboundH2FlowError, ovpn_mod.OpenVPNProvisionError, rollback_mod.RollbackError, warp_mod.WarpPresetError, rosvpn_mod.RoscomVPNSyncError, router_mod.RouterExportError, sec_mod.SecurityHardeningError, fm_mod.FinalMaskError, subagg_mod.SubAggregatorError, OSError, ValueError) as exc:
+    except (cascade_mod.CascadeRelayError, core_mgr.CoreManagerError, preflight.PreflightError, h2flow_mod.InboundH2FlowError, ovpn_mod.OpenVPNProvisionError, rollback_mod.RollbackError, warp_mod.WarpPresetError, rosvpn_mod.RoscomVPNSyncError, router_mod.RouterExportError, sec_mod.SecurityHardeningError, fm_mod.FinalMaskError, subagg_mod.SubAggregatorError, OSError, ValueError) as exc:
         if getattr(args, 'json', False):
             print(json.dumps({'status': 'ERROR', 'error': str(exc)}, ensure_ascii=False))
         else:

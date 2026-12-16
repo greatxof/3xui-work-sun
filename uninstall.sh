@@ -63,6 +63,8 @@ fi
 for unit in \
     3xui-work-sun.service \
     3xui-work-sun-awg.service \
+    3xui-work-sun-hy2-udp443.service \
+    3xui-work-sun-tt-relay.service \
     3xui-pro-fork.service \
     3xui-pro-fork-awg.service \
     3xui-preview-xray.service \
@@ -75,12 +77,29 @@ for unit in \
 done
 
 if command -v systemctl >/dev/null 2>&1; then
+    for tmpl in 'x-ui-openvpn@*.service' 'x-ui-trusttunnel@*.service'; do
+        for inst in $(systemctl list-units --type=service --all "$tmpl" --no-legend 2>/dev/null | awk '{print $1}'); do
+            systemctl disable --now "$inst" >/dev/null 2>&1 || true
+        done
+    done
+fi
+rm -f /etc/systemd/system/x-ui-openvpn@.service /etc/systemd/system/x-ui-trusttunnel@.service
+
+if command -v nft >/dev/null 2>&1; then
+    nft delete table inet xui_work_sun_hy2 >/dev/null 2>&1 || true
+    nft delete table inet xui_trusttunnel >/dev/null 2>&1 || true
+    nft delete table inet xui_trusttunnel_relay >/dev/null 2>&1 || true
+    nft delete table ip6 xui_openvpn_nat >/dev/null 2>&1 || true
+fi
+
+if command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload || true
 fi
 
 # Remove only our owned Nginx drop-in files without touching unrelated sites or stopping nginx.
 rm -f /etc/nginx/conf.d/3xui-pro-fork-preview.conf
 rm -f /etc/nginx/modules-enabled/99-3xui-preview-stream.conf
+rm -f /etc/nginx/modules-enabled/99-3xui-ru-relay-stream.conf
 if command -v nginx >/dev/null 2>&1 && command -v systemctl >/dev/null 2>&1; then
     if systemctl is-active --quiet nginx && nginx -t >/dev/null 2>&1; then
         systemctl reload nginx || true
@@ -111,7 +130,10 @@ PY
     if [ -d /var/lib/3xui-work-sun ]; then
         cp -rp /var/lib/3xui-work-sun "${FINAL_BACKUP}/3xui-work-sun" || true
     fi
-    rm -rf /var/lib/3xui-pro-fork /var/lib/3xui-work-sun /var/log/3xui-work-sun /var/log/3xui-pro-fork
+    if [ -d /etc/3xui-work-sun ]; then
+        cp -rp /etc/3xui-work-sun "${FINAL_BACKUP}/etc-3xui-work-sun" || true
+    fi
+    rm -rf /var/lib/3xui-pro-fork /var/lib/3xui-work-sun /var/log/3xui-work-sun /var/log/3xui-pro-fork /etc/3xui-work-sun /etc/x-ui/openvpn /etc/x-ui/trusttunnel
     if [ "$PURGE_ACME" -eq 1 ]; then
         rm -rf /var/lib/3xui-preview-acme
         echo "UNINSTALL_PURGED: final backup saved at ${FINAL_BACKUP} (ACME lineage removed)"
