@@ -37,7 +37,9 @@ func (a *CascadeController) initRouter(g *gin.RouterGroup) {
 	c.POST("/dry-run", a.dryRun)
 	c.POST("/set-exit", a.setExit)
 	c.POST("/mode", a.switchMode)
+	c.POST("/resync", a.resync)
 	c.POST("/disable", a.disable)
+	c.POST("/delete", a.deleteCascade)
 }
 
 func (a *CascadeController) writeCascadeError(c *gin.Context, msg string, err error) {
@@ -73,9 +75,13 @@ func readLimitedJSON(c *gin.Context, limit int64, dst any) error {
 }
 
 type cascadeSetExitRequest struct {
-	Bundle   json.RawMessage `json:"bundle"`
-	IPFamily string          `json:"ipFamily"`
-	TTPreset string          `json:"ttPreset"`
+	Bundle            json.RawMessage `json:"bundle"`
+	IPFamily          string          `json:"ipFamily"`
+	TTPreset          string          `json:"ttPreset"`
+	RoutingPreset     string          `json:"routingPreset"`
+	EnableTrustTunnel *bool           `json:"enableTrustTunnel"`
+	EnableHysteria2   bool            `json:"enableHysteria2"`
+	EnableAmneziaWG   bool            `json:"enableAmneziaWG"`
 }
 
 func extractRawBundle(raw json.RawMessage) ([]byte, error) {
@@ -108,7 +114,7 @@ func (a *CascadeController) exportBundle(c *gin.Context) {
 		return
 	}
 	c.Header("Content-Type", "application/json; charset=utf-8")
-	c.Header("Content-Disposition", `attachment; filename="de-cascade-bundle.json"`)
+	c.Header("Content-Disposition", `attachment; filename="exit-cascade-bundle.json"`)
 	c.Header("Cache-Control", "no-store, no-cache, must-revalidate")
 	c.Header("Pragma", "no-cache")
 	c.Header("X-Content-Type-Options", "nosniff")
@@ -126,7 +132,14 @@ func (a *CascadeController) dryRun(c *gin.Context) {
 		a.writeCascadeError(c, I18nWeb(c, "pages.cascade.errors.dryRunFailed"), err)
 		return
 	}
-	res, err := a.cascadeService.DryRun(c.Request.Context(), rawBundle, req.IPFamily, req.TTPreset)
+	res, err := a.cascadeService.DryRunWithOptions(c.Request.Context(), rawBundle, service.CascadeSetExitOptions{
+		IPFamily:          req.IPFamily,
+		TTPreset:          req.TTPreset,
+		RoutingPreset:     req.RoutingPreset,
+		EnableTrustTunnel: req.EnableTrustTunnel,
+		EnableHysteria2:   req.EnableHysteria2,
+		EnableAmneziaWG:   req.EnableAmneziaWG,
+	})
 	if err != nil {
 		a.writeCascadeError(c, I18nWeb(c, "pages.cascade.errors.dryRunFailed"), err)
 		return
@@ -146,7 +159,14 @@ func (a *CascadeController) setExit(c *gin.Context) {
 		a.writeCascadeError(c, I18nWeb(c, "pages.cascade.errors.applyFailed"), err)
 		return
 	}
-	st, err := a.cascadeService.SetExit(c.Request.Context(), rawBundle, req.IPFamily, req.TTPreset)
+	st, err := a.cascadeService.SetExitWithOptions(c.Request.Context(), rawBundle, service.CascadeSetExitOptions{
+		IPFamily:          req.IPFamily,
+		TTPreset:          req.TTPreset,
+		RoutingPreset:     req.RoutingPreset,
+		EnableTrustTunnel: req.EnableTrustTunnel,
+		EnableHysteria2:   req.EnableHysteria2,
+		EnableAmneziaWG:   req.EnableAmneziaWG,
+	})
 	if err != nil {
 		a.writeCascadeError(c, I18nWeb(c, "pages.cascade.errors.applyFailed"), err)
 		return
@@ -183,6 +203,28 @@ func (a *CascadeController) disable(c *gin.Context) {
 	st, err := a.cascadeService.Disable(c.Request.Context(), req.PurgeState)
 	if err != nil {
 		a.writeCascadeError(c, I18nWeb(c, "pages.cascade.errors.disableFailed"), err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	jsonObj(c, st, nil)
+}
+
+func (a *CascadeController) resync(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, cascadeSmallBodyLimit)
+	st, err := a.cascadeService.Resync(c.Request.Context())
+	if err != nil {
+		a.writeCascadeError(c, I18nWeb(c, "pages.cascade.errors.resyncFailed"), err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	jsonObj(c, st, nil)
+}
+
+func (a *CascadeController) deleteCascade(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, cascadeSmallBodyLimit)
+	st, err := a.cascadeService.Delete(c.Request.Context())
+	if err != nil {
+		a.writeCascadeError(c, I18nWeb(c, "pages.cascade.errors.deleteFailed"), err)
 		return
 	}
 	c.Header("Cache-Control", "no-store")

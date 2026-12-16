@@ -69,22 +69,27 @@ def build_parser() -> argparse.ArgumentParser:
     sub_root = parser.add_subparsers(dest='section', required=True)
 
     # --- cascade ---
-    cas_p = sub_root.add_parser('cascade', help='Manage native RU -> DE cascade relay (Xray L7 + TrustTunnel L4)')
+    cas_p = sub_root.add_parser('cascade', help='Manage native Entry -> Exit cascade (dedicated CASCADE-* inbounds)')
     cas_sub = cas_p.add_subparsers(dest='action', required=True)
 
-    p_cexp = cas_sub.add_parser('export-bundle', help='Export 0600 DE exit pairing bundle (run on DE VPS)')
-    p_cexp.add_argument('--out', type=Path, default=Path('/root/de-cascade-bundle.json'), help='Output bundle path (0600)')
-    p_cexp.add_argument('--trunk-email', default='cascade-ru-trunk', help='Service client email on DE inbounds')
+    p_cexp = cas_sub.add_parser('export-bundle', help='Export 0600 Exit pairing bundle (run on Exit VPS)')
+    p_cexp.add_argument('--out', type=Path, default=Path('/root/exit-cascade-bundle.json'), help='Output bundle path (0600)')
+    p_cexp.add_argument('--trunk-email', default='cascade-entry-trunk', help='Service client email on Exit inbounds')
     p_cexp.add_argument('--panel-state-file', type=Path, default=cascade_mod.DEFAULT_PANEL_STATE_FILE)
     p_cexp.add_argument('--web-state-file', type=Path, default=cascade_mod.DEFAULT_WEB_STATE_FILE)
     p_cexp.add_argument('--dualstack-state-file', type=Path, default=cascade_mod.DEFAULT_DUALSTACK_STATE_FILE)
     p_cexp.add_argument('--json', action='store_true')
 
-    p_cset = cas_sub.add_parser('set-exit', help='Configure or switch DE exit on RU VPS from pairing bundle')
-    p_cset.add_argument('--bundle', type=str, required=True, help='Path to DE cascade-bundle-v1 JSON file or "-" for stdin')
-    p_cset.add_argument('--ip-family', default='ipv4', choices=('ipv4', 'ipv6', 'auto'), help='RU -> DE IP family (default: ipv4)')
-    p_cset.add_argument('--tt-preset', default='ru-direct', choices=('ru-direct', 'full', 'all-tunnel'), help='TrustTunnel client .toml preset')
-    p_cset.add_argument('--out-dir', type=Path, default=cascade_mod.DEFAULT_TT_OUT_DIR, help='Directory for rewritten TrustTunnel .toml files')
+    p_cset = cas_sub.add_parser('set-exit', help='Configure or switch Exit node on Entry VPS from pairing bundle')
+    p_cset.add_argument('--bundle', type=str, required=True, help='Path to Exit cascade-bundle-v1 JSON file or "-" for stdin')
+    p_cset.add_argument('--ip-family', default='ipv4', choices=('ipv4', 'ipv6', 'auto'), help='Entry -> Exit IP family (default: ipv4)')
+    p_cset.add_argument('--tt-preset', default='ru-direct', choices=('ru-direct', 'full', 'all-tunnel'), help='Legacy TrustTunnel preset alias')
+    p_cset.add_argument('--routing-preset', default=None, choices=('full', 'ru-direct', 'all-tunnel'), help='Cascade routing preset (full or ru-direct Bypass RU)')
+    p_cset.add_argument('--with-trusttunnel', dest='enable_trusttunnel', action='store_true', default=True, help='Create native CASCADE-TRUSTTUNNEL inbound (default)')
+    p_cset.add_argument('--no-trusttunnel', dest='enable_trusttunnel', action='store_false', help='Skip CASCADE-TRUSTTUNNEL inbound')
+    p_cset.add_argument('--with-hysteria2', dest='enable_hysteria2', action='store_true', default=False, help='Also create CASCADE-HYSTERIA2 inbound')
+    p_cset.add_argument('--with-amneziawg', dest='enable_amneziawg', action='store_true', default=False, help='Also create CASCADE-AMNEZIAWG-3.1 inbound')
+    p_cset.add_argument('--out-dir', type=Path, default=cascade_mod.DEFAULT_TT_OUT_DIR, help='Directory for exported artifacts')
     p_cset.add_argument('--state-file', type=Path, default=cascade_mod.DEFAULT_CASCADE_STATE_FILE)
     p_cset.add_argument('--db-path', type=Path, default=cascade_mod.DEFAULT_DB_FILE)
     p_cset.add_argument('--config-path', type=Path, default=cascade_mod.DEFAULT_XRAY_CONFIG_FILE)
@@ -92,13 +97,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_cset.add_argument('--web-state-file', type=Path, default=cascade_mod.DEFAULT_WEB_STATE_FILE)
     p_cset.add_argument('--dualstack-state-file', type=Path, default=cascade_mod.DEFAULT_DUALSTACK_STATE_FILE)
     p_cset.add_argument('--stream-conf', type=Path, default=cascade_mod.DEFAULT_STREAM_CONF)
+    p_cset.add_argument('--http-conf', type=Path, default=cascade_mod.DEFAULT_HTTP_CONF)
     p_cset.add_argument('--service', default=cascade_mod.DEFAULT_PANEL_SERVICE)
     p_cset.add_argument('--no-restart', action='store_true')
-    p_cset.add_argument('--allow-private-ips', action='store_true', help='Allow RFC 1918/5737 non-global DE IPs (lab/staging only)')
+    p_cset.add_argument('--allow-private-ips', action='store_true', help='Allow RFC 1918/5737 non-global Exit IPs (lab/staging only)')
     p_cset.add_argument('--dry-run', action='store_true')
     p_cset.add_argument('--json', action='store_true')
 
-    p_cmode = cas_sub.add_parser('mode', help='Toggle RU cascade mode between cascade (DE exit) and direct (bypass)')
+    p_cmode = cas_sub.add_parser('mode', help='Toggle Entry cascade mode between cascade (Exit) and direct (bypass)')
     p_cmode.add_argument('target_mode', choices=('cascade', 'direct'))
     p_cmode.add_argument('--state-file', type=Path, default=cascade_mod.DEFAULT_CASCADE_STATE_FILE)
     p_cmode.add_argument('--db-path', type=Path, default=cascade_mod.DEFAULT_DB_FILE)
@@ -108,14 +114,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_cmode.add_argument('--no-restart', action='store_true')
     p_cmode.add_argument('--json', action='store_true')
 
-    p_cstatus = cas_sub.add_parser('status', help='Show redacted RU -> DE cascade status (never prints secrets)')
+    p_cstatus = cas_sub.add_parser('status', help='Show redacted Entry -> Exit cascade status (never prints secrets)')
     p_cstatus.add_argument('--state-file', type=Path, default=cascade_mod.DEFAULT_CASCADE_STATE_FILE)
     p_cstatus.add_argument('--web-state-file', type=Path, default=cascade_mod.DEFAULT_WEB_STATE_FILE)
     p_cstatus.add_argument('--stream-conf', type=Path, default=cascade_mod.DEFAULT_STREAM_CONF)
+    p_cstatus.add_argument('--http-conf', type=Path, default=cascade_mod.DEFAULT_HTTP_CONF)
     p_cstatus.add_argument('--db-path', type=Path, default=cascade_mod.DEFAULT_DB_FILE)
     p_cstatus.add_argument('--json', action='store_true')
 
-    p_cexptt = cas_sub.add_parser('export-trusttunnel', help='Re-export rewritten TrustTunnel .toml profiles on RU')
+    p_cexptt = cas_sub.add_parser('export-trusttunnel', help='Re-export rewritten TrustTunnel .toml profiles')
     p_cexptt.add_argument('--out-dir', type=Path, default=cascade_mod.DEFAULT_TT_OUT_DIR)
     p_cexptt.add_argument('--tt-preset', choices=('ru-direct', 'full', 'all-tunnel'), default=None)
     p_cexptt.add_argument('--state-file', type=Path, default=cascade_mod.DEFAULT_CASCADE_STATE_FILE)
@@ -124,17 +131,43 @@ def build_parser() -> argparse.ArgumentParser:
     p_cexptt.add_argument('--db-path', type=Path, default=cascade_mod.DEFAULT_DB_FILE)
     p_cexptt.add_argument('--json', action='store_true')
 
-    p_cdis = cas_sub.add_parser('disable', help='Disable RU -> DE cascade and return RU VPS to standalone mode')
-    p_cdis.add_argument('--purge-state', action='store_true', help='Also delete /etc/3xui-work-sun/cascade-exit.json')
+    p_cresync = cas_sub.add_parser('resync', aliases=['rollback'], help='Re-sync Nginx stream/http SHA-256 and cascade routing state')
+    p_cresync.add_argument('--state-file', type=Path, default=cascade_mod.DEFAULT_CASCADE_STATE_FILE)
+    p_cresync.add_argument('--db-path', type=Path, default=cascade_mod.DEFAULT_DB_FILE)
+    p_cresync.add_argument('--config-path', type=Path, default=cascade_mod.DEFAULT_XRAY_CONFIG_FILE)
+    p_cresync.add_argument('--bin-path', type=Path, default=cascade_mod.DEFAULT_XRAY_BIN)
+    p_cresync.add_argument('--web-state-file', type=Path, default=cascade_mod.DEFAULT_WEB_STATE_FILE)
+    p_cresync.add_argument('--dualstack-state-file', type=Path, default=cascade_mod.DEFAULT_DUALSTACK_STATE_FILE)
+    p_cresync.add_argument('--stream-conf', type=Path, default=cascade_mod.DEFAULT_STREAM_CONF)
+    p_cresync.add_argument('--http-conf', type=Path, default=cascade_mod.DEFAULT_HTTP_CONF)
+    p_cresync.add_argument('--service', default=cascade_mod.DEFAULT_PANEL_SERVICE)
+    p_cresync.add_argument('--no-restart', action='store_true')
+    p_cresync.add_argument('--json', action='store_true')
+
+    p_cdis = cas_sub.add_parser('disable', help='Disable cascade and return Entry VPS to standalone mode')
+    p_cdis.add_argument('--purge-state', action='store_true', help='Also delete cascade inbounds and /etc/3xui-work-sun/cascade-exit.json')
     p_cdis.add_argument('--state-file', type=Path, default=cascade_mod.DEFAULT_CASCADE_STATE_FILE)
     p_cdis.add_argument('--db-path', type=Path, default=cascade_mod.DEFAULT_DB_FILE)
     p_cdis.add_argument('--config-path', type=Path, default=cascade_mod.DEFAULT_XRAY_CONFIG_FILE)
     p_cdis.add_argument('--web-state-file', type=Path, default=cascade_mod.DEFAULT_WEB_STATE_FILE)
     p_cdis.add_argument('--dualstack-state-file', type=Path, default=cascade_mod.DEFAULT_DUALSTACK_STATE_FILE)
     p_cdis.add_argument('--stream-conf', type=Path, default=cascade_mod.DEFAULT_STREAM_CONF)
+    p_cdis.add_argument('--http-conf', type=Path, default=cascade_mod.DEFAULT_HTTP_CONF)
     p_cdis.add_argument('--service', default=cascade_mod.DEFAULT_PANEL_SERVICE)
     p_cdis.add_argument('--no-restart', action='store_true')
     p_cdis.add_argument('--json', action='store_true')
+
+    p_cdel = cas_sub.add_parser('delete', help='Completely remove cascade, CASCADE-* inbounds, state, nftables, and Nginx cascade routes')
+    p_cdel.add_argument('--state-file', type=Path, default=cascade_mod.DEFAULT_CASCADE_STATE_FILE)
+    p_cdel.add_argument('--db-path', type=Path, default=cascade_mod.DEFAULT_DB_FILE)
+    p_cdel.add_argument('--config-path', type=Path, default=cascade_mod.DEFAULT_XRAY_CONFIG_FILE)
+    p_cdel.add_argument('--web-state-file', type=Path, default=cascade_mod.DEFAULT_WEB_STATE_FILE)
+    p_cdel.add_argument('--dualstack-state-file', type=Path, default=cascade_mod.DEFAULT_DUALSTACK_STATE_FILE)
+    p_cdel.add_argument('--stream-conf', type=Path, default=cascade_mod.DEFAULT_STREAM_CONF)
+    p_cdel.add_argument('--http-conf', type=Path, default=cascade_mod.DEFAULT_HTTP_CONF)
+    p_cdel.add_argument('--service', default=cascade_mod.DEFAULT_PANEL_SERVICE)
+    p_cdel.add_argument('--no-restart', action='store_true')
+    p_cdel.add_argument('--json', action='store_true')
 
     # --- core ---
     core_p = sub_root.add_parser('core', help='Manage Xray core profiles (upstream vs Jolymmiles h2Flow)')
@@ -975,6 +1008,10 @@ def main(argv: list[str] | None = None) -> int:
                     bundle_data=bundle_data,
                     ip_family=args.ip_family,
                     tt_preset=args.tt_preset,
+                    routing_preset=args.routing_preset,
+                    enable_trusttunnel=args.enable_trusttunnel,
+                    enable_hysteria2=args.enable_hysteria2,
+                    enable_amneziawg=args.enable_amneziawg,
                     out_dir=args.out_dir,
                     state_file=args.state_file,
                     db_path=args.db_path,
@@ -983,6 +1020,7 @@ def main(argv: list[str] | None = None) -> int:
                     web_state_file=args.web_state_file,
                     dualstack_state_file=args.dualstack_state_file,
                     stream_conf_path=args.stream_conf,
+                    http_conf_path=args.http_conf,
                     service=args.service,
                     dry_run=args.dry_run,
                     restart=not args.no_restart,
@@ -1003,6 +1041,7 @@ def main(argv: list[str] | None = None) -> int:
                     state_file=args.state_file,
                     web_state_file=args.web_state_file,
                     stream_conf_path=args.stream_conf,
+                    http_conf_path=args.http_conf,
                     db_path=args.db_path,
                 )
             elif args.action == 'export-trusttunnel':
@@ -1014,6 +1053,19 @@ def main(argv: list[str] | None = None) -> int:
                     dualstack_state_file=args.dualstack_state_file,
                     db_path=args.db_path,
                 )
+            elif args.action in ('resync', 'rollback'):
+                res = cascade_mod.resync_cascade(
+                    state_file=args.state_file,
+                    db_path=args.db_path,
+                    config_path=args.config_path,
+                    xray_bin=args.bin_path,
+                    web_state_file=args.web_state_file,
+                    dualstack_state_file=args.dualstack_state_file,
+                    stream_conf_path=args.stream_conf,
+                    http_conf_path=args.http_conf,
+                    service=args.service,
+                    restart=not args.no_restart,
+                )
             elif args.action == 'disable':
                 res = cascade_mod.disable_cascade(
                     purge_state=args.purge_state,
@@ -1023,6 +1075,19 @@ def main(argv: list[str] | None = None) -> int:
                     web_state_file=args.web_state_file,
                     dualstack_state_file=args.dualstack_state_file,
                     stream_conf_path=args.stream_conf,
+                    http_conf_path=args.http_conf,
+                    service=args.service,
+                    restart=not args.no_restart,
+                )
+            elif args.action == 'delete':
+                res = cascade_mod.delete_cascade(
+                    state_file=args.state_file,
+                    db_path=args.db_path,
+                    config_path=args.config_path,
+                    web_state_file=args.web_state_file,
+                    dualstack_state_file=args.dualstack_state_file,
+                    stream_conf_path=args.stream_conf,
+                    http_conf_path=args.http_conf,
                     service=args.service,
                     restart=not args.no_restart,
                 )

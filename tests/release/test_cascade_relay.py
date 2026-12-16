@@ -290,12 +290,12 @@ class CascadeRelayTests(unittest.TestCase):
             },
         }
         cascaded = cascade_relay.apply_cascade_to_xray_config(
-            base_cfg, bundle, exit_ip='198.51.100.20', mode='cascade'
+            base_cfg, bundle, exit_ip='198.51.100.20', mode='cascade', routing_preset='ru-direct'
         )
         self.assertEqual(cascaded['routing']['domainStrategy'], 'AsIs')
         balancers = cascaded['routing']['balancers']
         self.assertEqual(len(balancers), 1)
-        self.assertEqual(balancers[0]['tag'], 'de-exit-balancer')
+        self.assertEqual(balancers[0]['tag'], 'exit-balancer')
         self.assertNotIn('fallbackTag', balancers[0])
         self.assertIn('burstObservatory', cascaded)
         ping_cfg = cascaded['burstObservatory']['pingConfig']
@@ -396,6 +396,10 @@ class CascadeRelayTests(unittest.TestCase):
                 bundle_path=bundle_p,
                 ip_family='ipv4',
                 tt_preset='ru-direct',
+                routing_preset='ru-direct',
+                enable_trusttunnel=True,
+                enable_hysteria2=True,
+                enable_amneziawg=True,
                 out_dir=out_dir,
                 state_file=state_p,
                 db_path=db_p,
@@ -414,38 +418,30 @@ class CascadeRelayTests(unittest.TestCase):
                 resolver=lambda host, port: [(2, 1, 6, '', ('198.51.100.20', 0))],
             )
             self.assertEqual(applied['status'], 'APPLIED')
-            self.assertEqual(len(applied['exportedTomlFiles']), 5)
-
-            # Verify rewritten TrustTunnel TOML parses identically with tools/trusttunnel-import!
-            mux_toml = (out_dir / 'TT-MUX443-H2.toml').read_text(encoding='utf-8')
-            self.assertIn('vpn_mode = "general"', mux_toml)
-            self.assertIn('exclusions_tcp_early_ack_enabled = true', mux_toml)
-            self.assertIn('addresses = ["ru.example.com:443"]', mux_toml)
-            self.assertIn('custom_sni = "tt.de.example.com"', mux_toml)
-            parsed_profile = tt_import.parse_toml_profile(mux_toml)
-            self.assertEqual(parsed_profile.addresses, ['ru.example.com:443'])
-            self.assertEqual(parsed_profile.hostname, 'de.example.com')
-            self.assertEqual(parsed_profile.custom_sni, 'tt.de.example.com')
-            self.assertEqual(parsed_profile.client_random_auth_key, '00112233445566778899aabbccddeeff')
+            self.assertEqual(applied['routingPreset'], 'ru-direct')
 
             # Verify redacted status never leaks secrets.
-            status = cascade_relay.get_cascade_status(state_file=state_p)
+            status = cascade_relay.get_cascade_status(
+                state_file=state_p,
+                web_state_file=web_p,
+                stream_conf_path=stream_p,
+                db_path=db_p,
+                run_cmd_fn=_fake_ok_run,
+                which_fn=lambda name: f'/usr/sbin/{name}',
+            )
             status_dump = json.dumps(status)
             self.assertNotIn('11111111-2222-3333-4444-555555555555', status_dump)
             self.assertNotIn('example-password-mux443-test', status_dump)
             self.assertNotIn('00112233445566778899aabbccddeeff', status_dump)
+            self.assertTrue(status['nginxStreamSynced'])
 
-            # Verify sniffing enabled (incl. hysteria) & conflicting local TrustTunnel/OpenVPN disabled in DB.
+            # ADR-022: local TrustTunnel & OpenVPN MUST remain enabled (enable = 1) untouched!
             conn = sqlite3.connect(str(db_p))
-            rows = dict(conn.execute('SELECT id, sniffing FROM inbounds').fetchall())
             tt_en = conn.execute('SELECT enable FROM inbounds WHERE id = 3').fetchone()[0]
             ovpn_en = conn.execute('SELECT enable FROM inbounds WHERE id = 4').fetchone()[0]
             conn.close()
-            self.assertTrue(json.loads(rows[1])['enabled'])
-            self.assertTrue(json.loads(rows[2])['enabled'])
-            self.assertTrue(json.loads(rows[5])['enabled'])
-            self.assertEqual(tt_en, 0)
-            self.assertEqual(ovpn_en, 0)
+            self.assertEqual(tt_en, 1)
+            self.assertEqual(ovpn_en, 1)
 
             # Switch to direct and back.
             sw = cascade_relay.switch_cascade_mode(
@@ -465,8 +461,44 @@ class CascadeRelayTests(unittest.TestCase):
             ][0]
             self.assertEqual(catchall_direct['outboundTag'], 'direct')
 
-            # Disable cleanly and restore sniffing.
-            dis = cascade_relay.disable_cascade(
+            # Resync recovers Nginx stream drift cleanly.
+            stream_p.write_text('# external drift\n', encoding='utf-8')
+            drifted = cascade_relay.get_cascade_status(
+                state_file=state_p,
+                web_state_file=web_p,
+                stream_conf_path=stream_p,
+                db_path=db_p,
+                run_cmd_fn=_fake_ok_run,
+                which_fn=lambda name: f'/usr/sbin/{name}',
+            )
+            self.assertFalse(drifted['nginxStreamSynced'])
+            self.assertTrue(drifted['canResync'])
+            resynced = cascade_relay.resync_cascade(
+                state_file=state_p,
+                db_path=db_p,
+                config_path=cfg_p,
+                xray_bin=None,
+                web_state_file=web_p,
+                web_lock_file=lock_p,
+                dualstack_state_file=ds_p,
+                stream_conf_path=stream_p,
+                restart=False,
+                run_cmd_fn=_fake_ok_run,
+                which_fn=lambda name: f'/usr/sbin/{name}',
+            )
+            self.assertEqual(resynced['status'], 'RESYNCED')
+            after_resync = cascade_relay.get_cascade_status(
+                state_file=state_p,
+                web_state_file=web_p,
+                stream_conf_path=stream_p,
+                db_path=db_p,
+                run_cmd_fn=_fake_ok_run,
+                which_fn=lambda name: f'/usr/sbin/{name}',
+            )
+            self.assertTrue(after_resync['nginxStreamSynced'])
+
+            # Delete cascade completely and verify standalone cleanup.
+            deleted = cascade_relay.delete_cascade(
                 state_file=state_p,
                 db_path=db_p,
                 config_path=cfg_p,
@@ -480,16 +512,106 @@ class CascadeRelayTests(unittest.TestCase):
                 run_cmd_fn=_fake_ok_run,
                 which_fn=lambda name: f'/usr/sbin/{name}',
             )
-            self.assertEqual(dis['status'], 'DISABLED')
-            conn = sqlite3.connect(str(db_p))
-            restored_sniff = conn.execute('SELECT sniffing FROM inbounds WHERE id = 1').fetchone()[0]
-            restored_tt = conn.execute('SELECT enable FROM inbounds WHERE id = 3').fetchone()[0]
-            restored_ovpn = conn.execute('SELECT enable FROM inbounds WHERE id = 4').fetchone()[0]
+            self.assertEqual(deleted['status'], 'DELETED')
+            self.assertFalse(state_p.exists())
+            live_after_del = json.loads(cfg_p.read_text(encoding='utf-8'))
+            self.assertFalse(any(ob.get('tag', '').startswith('exit-') for ob in live_after_del.get('outbounds', [])))
+
+    def test_cascade_transaction_rolls_back_on_nginx_failure_preserving_local_services(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            bundle_p = td_p / 'exit-cascade-bundle.json'
+            bundle_p.write_text(json.dumps(_sample_bundle()), encoding='utf-8')
+
+            db_p = td_p / 'x-ui.db'
+            with sqlite3.connect(str(db_p)) as conn:
+                conn.execute(
+                    'CREATE TABLE settings (id INTEGER PRIMARY KEY, key TEXT UNIQUE, value TEXT)'
+                )
+                conn.execute(
+                    'CREATE TABLE inbounds ('
+                    'id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, up INTEGER, down INTEGER, '
+                    'total INTEGER, remark TEXT, enable INTEGER, expiry_time INTEGER, listen TEXT, '
+                    'port INTEGER, protocol TEXT, settings TEXT, stream_settings TEXT, tag TEXT UNIQUE, '
+                    'sniffing TEXT, node_id INTEGER, sub_sort_index INTEGER, exclude_from_sub INTEGER, '
+                    'share_addr_strategy TEXT, share_addr TEXT, disable_flow INTEGER)'
+                )
+                conn.execute(
+                    "INSERT INTO inbounds (id, user_id, remark, enable, listen, port, protocol, settings, stream_settings, tag, sniffing, node_id) "
+                    "VALUES (3, 1, 'TT-H2', 1, '', 28443, 'trusttunnel', '{}', '', 'TT-H2-STEALTH', '{}', NULL)"
+                )
+                conn.execute(
+                    "INSERT INTO inbounds (id, user_id, remark, enable, listen, port, protocol, settings, stream_settings, tag, sniffing, node_id) "
+                    "VALUES (4, 1, 'OVPN', 1, '', 41194, 'openvpn', '{}', '', 'ovpn-41194', '{}', NULL)"
+                )
+                conn.execute(
+                    "INSERT INTO settings (key, value) VALUES ('xrayTemplateConfig', ?)",
+                    (json.dumps({'outbounds': [{'tag': 'direct', 'protocol': 'freedom'}], 'routing': {'rules': []}}),),
+                )
+                conn.commit()
             conn.close()
-            self.assertEqual(restored_sniff, '{"enabled":false}')
-            self.assertEqual(restored_tt, 1)
-            self.assertEqual(restored_ovpn, 1)
-            self.assertNotIn('tt.de.example.com', stream_p.read_text(encoding='utf-8'))
+
+            cfg_p = td_p / 'config.json'
+            orig_cfg = json.dumps({'outbounds': [{'tag': 'direct', 'protocol': 'freedom'}], 'routing': {'rules': []}})
+            cfg_p.write_text(orig_cfg, encoding='utf-8')
+            stream_p = td_p / '99-3xui-preview-stream.conf'
+            stream_p.write_text('# original stream\n', encoding='utf-8')
+            web_p = td_p / 'preview-web.json'
+            orig_web = json.dumps({
+                'phase': 'READY',
+                'domain': 'entry.example.com',
+                'public_address': '198.51.100.10',
+                'layout': {
+                    'subscription_domain': 'sub.example.com',
+                    'p0_port': 8443,
+                    'p3_port': 9443,
+                    'subscription_port': 2096,
+                },
+                'transport': {'stream': hashlib.sha256(b'# original stream\n').hexdigest()},
+            })
+            web_p.write_text(orig_web, encoding='utf-8')
+            state_p = td_p / 'cascade-exit.json'
+
+            def _failing_nginx(argv, *, input_text=None, timeout=20):
+                if argv and argv[0] == 'nginx' and '-t' in argv:
+                    return subprocess.CompletedProcess(argv, 1, '', 'nginx: simulated syntax error')
+                return subprocess.CompletedProcess(argv, 0, '', '')
+
+            with self.assertRaises(RuntimeError):
+                cascade_relay.set_exit(
+                    bundle_path=bundle_p,
+                    ip_family='ipv4',
+                    routing_preset='full',
+                    enable_trusttunnel=True,
+                    state_file=state_p,
+                    db_path=db_p,
+                    config_path=cfg_p,
+                    xray_bin=None,
+                    web_state_file=web_p,
+                    web_lock_file=td_p / 'preview-web.lock',
+                    dualstack_state_file=td_p / 'dualstack-state.json',
+                    stream_conf_path=stream_p,
+                    http_conf_path=td_p / 'missing-http.conf',
+                    nft_conf_path=td_p / 'tt-relay.nft',
+                    nft_unit_path=td_p / 'tt-relay.service',
+                    restart=False,
+                    allow_private_ips=True,
+                    run_cmd_fn=_failing_nginx,
+                    which_fn=lambda name: f'/usr/sbin/{name}',
+                    resolver=lambda host, port: [(2, 1, 6, '', ('198.51.100.20', 0))],
+                )
+
+            # Full all-or-nothing rollback verified: 0 CASCADE-* rows, local TT/OVPN enabled, original stream & state!
+            conn = sqlite3.connect(str(db_p))
+            tags = [r[0] for r in conn.execute('SELECT tag FROM inbounds ORDER BY id').fetchall()]
+            enables = dict(conn.execute('SELECT id, enable FROM inbounds').fetchall())
+            conn.close()
+            self.assertEqual(tags, ['TT-H2-STEALTH', 'ovpn-41194'])
+            self.assertEqual(enables[3], 1)
+            self.assertEqual(enables[4], 1)
+            self.assertEqual(stream_p.read_text(encoding='utf-8'), '# original stream\n')
+            self.assertFalse(state_p.exists())
+            self.assertEqual(cfg_p.read_text(encoding='utf-8'), orig_cfg)
 
     def test_sanitize_template_inbounds_keeps_only_api(self):
         raw = {

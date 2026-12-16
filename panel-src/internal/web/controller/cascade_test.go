@@ -80,7 +80,7 @@ func TestCascadeControllerEndpointsAndSecurityHeaders(t *testing.T) {
 	if !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
 		t.Fatalf("missing no-store header: %q", w.Header().Get("Cache-Control"))
 	}
-	if !strings.Contains(w.Header().Get("Content-Disposition"), "de-cascade-bundle.json") {
+	if !strings.Contains(w.Header().Get("Content-Disposition"), "exit-cascade-bundle.json") {
 		t.Fatalf("missing attachment disposition: %q", w.Header().Get("Content-Disposition"))
 	}
 
@@ -113,6 +113,16 @@ func TestCascadeControllerEndpointsAndSecurityHeaders(t *testing.T) {
 	r.ServeHTTP(w, req)
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 for invalid mode, got %d", w.Code)
+	}
+
+	// 6. POST /resync and POST /delete return 200 with Cache-Control: no-store
+	for _, ep := range []string{"/panel/api/cascade/resync", "/panel/api/cascade/delete"} {
+		w = httptest.NewRecorder()
+		req = httptest.NewRequest(http.MethodPost, ep, nil)
+		r.ServeHTTP(w, req)
+		if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("unexpected POST %s: code=%d cc=%q body=%s", ep, w.Code, w.Header().Get("Cache-Control"), w.Body.String())
+		}
 	}
 }
 
