@@ -5,7 +5,7 @@
     "panel/bin/geoip.dat": "a6271d3c96361d96156e6d3f7cf1550ef21b00d2f951deb772f464db91e89ac5",
     "panel/bin/geosite.dat": "e16ee9af893247f9c8b15c5259e5c0a6ae491b85ee351c22f1954e696ebb8997",
     "panel/bin/xray-linux-amd64": "e87bce586acdb9136aa5b1f1d9c8db9f1ea1d145b6d86368c7f6f662f9f6a66d",
-    "panel/x-ui": "fb7b3776334fce69299f90168c8c31377b69f89c7787088e6dbf561d07b3d345"
+    "panel/x-ui": "0951d4a5a8521d1b48dee57dba2eaba58b64c588aeb3464e9aae19828436c0cf"
   },
   "compiler": {
     "go": "go1.27.3",
@@ -34,9 +34,35 @@
       "source": "debian13-apt-signed",
       "version": "1.26.3-3+deb13u11+"
     },
+    "openvpn-errorfree": {
+      "algorithm": "error-free",
+      "assets": {
+        "openvpn-errorfree-linux-amd64": "75a413d2357e8da8d54afb6e3dae69221132a52776f8c859482c6bfbbf37913f",
+        "openvpn-errorfree-linux-arm64": "0a00c849d0faca562c78286a762f40bfa87c3ad16f249d106158de37fc9f7494"
+      },
+      "binaryPath": "/usr/local/sbin/openvpn-errorfree",
+      "patchSource": "GubernievS/AntiZapret-VPN",
+      "sha256": "75a413d2357e8da8d54afb6e3dae69221132a52776f8c859482c6bfbbf37913f",
+      "version": "2.6-errorfree"
+    },
+    "trusttunnel-endpoint": {
+      "assets": {
+        "trusttunnel-endpoint-linux-amd64": "70e0349a55d977f6df8b14e476f8897aa2c1d8d5d441c3cba14f2039b8e35767",
+        "trusttunnel-endpoint-linux-arm64": "f089cbc3a16600a5d04431b0baaae8d603b41ccd13952da9a52366e4bd603ae9"
+      },
+      "binaryPath": "/usr/local/sbin/trusttunnel-endpoint",
+      "gpgFingerprint": "28645AC9776EC4C00BCE2AFC0FE641E7235E2EC6",
+      "sha256": "70e0349a55d977f6df8b14e476f8897aa2c1d8d5d441c3cba14f2039b8e35767",
+      "upstream": "TrustTunnel/TrustTunnel",
+      "version": "1.3.1"
+    },
     "x-ui": {
+      "assets": {
+        "x-ui-linux-amd64": "0951d4a5a8521d1b48dee57dba2eaba58b64c588aeb3464e9aae19828436c0cf",
+        "x-ui-linux-arm64": "494906d0da4e4492968fa6f969c3e5d749d26b0dcaaec6b0ba132e75d4c5b8c4"
+      },
       "binaryPath": "panel/x-ui",
-      "sha256": "fb7b3776334fce69299f90168c8c31377b69f89c7787088e6dbf561d07b3d345",
+      "sha256": "0951d4a5a8521d1b48dee57dba2eaba58b64c588aeb3464e9aae19828436c0cf",
       "version": "3.11.0-work-sun"
     },
     "xray": {
@@ -107,13 +133,13 @@
       "users"
     ]
   },
-  "generatedAtUtc": "2026-12-16T14:20:23Z",
+  "generatedAtUtc": "2026-12-16T14:38:52Z",
   "git": {
-    "branch": "feat/cascade-v2-inbounds-rollback",
-    "buildCommit": "a417a3416f9ef3d69a15081b50a4d963b0f2b044",
+    "branch": "main",
+    "buildCommit": "63f0f47768401ba92971225e0def3506583b5fe8",
     "releaseTag": "v1.10.0",
     "repository": "https://github.com/greatxof/3xui-work-sun",
-    "sourceCommit": "a417a3416f9ef3d69a15081b50a4d963b0f2b044"
+    "sourceCommit": "63f0f47768401ba92971225e0def3506583b5fe8"
   },
   "project": "3xui-work-sun",
   "releaseFiles": {
@@ -195,7 +221,7 @@
     "web/manager/selector.py": "18a72a4249fd45742dc6eb833b3efbf7bbced5f32cc8f008926d2c024cebba23",
     "web/manager/validator.py": "183641edca680110b4b63437ec94b2c9b873bc531da192f41bdf8ade0c0a6e58"
   },
-  "releaseStatus": "CANDIDATE",
+  "releaseStatus": "RELEASED",
   "schemaVersion": 1,
   "signature": {
     "algorithm": "Ed25519",

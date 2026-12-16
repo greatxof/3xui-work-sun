@@ -46,12 +46,12 @@
 
 ---
 
-## 3. Текущее состояние проекта (Handoff — смена `2026-12-16` / подготовка релиза `v1.10.0` в `feat/cascade-v2-inbounds-rollback`)
+## 3. Текущее состояние проекта (Handoff — смена `2026-12-16` / релиз `v1.10.0` в `main`)
 
-- **Актуальная ветка:** `feat/cascade-v2-inbounds-rollback` (кандидат в релиз `v1.10.0`, `ADR-022`, поверх `main @ 436f9d3`; ветка `main` не изменялась).
-- **Последний опубликованный и подписанный релиз в `main`:** `v1.9.0` (`releaseStatus: "RELEASED"`).
+- **Актуальная ветка:** `main` (подписанный релиз `v1.10.0`, `ADR-022`).
+- **Последний опубликованный и подписанный релиз в `main`:** `v1.10.0` (`releaseStatus: "RELEASED"`, подпись `release-manifest.json.sig` валидна, GitHub Release `v1.10.0` опубликован с мультиархитектурными артефактами `amd64`/`arm64`).
 - **Статус проверок:**
-  - `CANDIDATE`-манифест `v1.10.0` подписан внешним ключом Ed25519; `secret_scan.py --root .` (`0 findings`) и `verify_release_consistency.py --local --require-signature` (`CONSISTENT`).
+  - PR #8 (`feat/cascade-v2-inbounds-rollback` → `main`) прошёл все 4 джоба CI (`PASS`), `Build Release Artifacts` (`run 49821364790`) прошёл все 6 джобов (`PASS`), `secret_scan.py --root .` (`0 findings`) и `verify_release_consistency.py --local --require-signature` (`CONSISTENT`).
   - Go (`CGO_ENABLED=0 go vet ./...`, `./internal/trusttunnel/...`, `./internal/web/controller/...`, `./internal/web/service/...`), Frontend (`tsc --noEmit`, `oxlint`, `vitest` `cascade-page.test.tsx`, `vite build`) и все 6 наборов Python-тестов на Linux Debian 13 (`h126`) — **PASS**.
   - Живая E2E-приёмка на Debian 13 (`ssh h126`, `ssh hl` не затрагивался, без `--purge-acme`) — **5/5 PASS** (статус standalone, искусственный drift → `resync`, `set-exit` с 5 выделенными `CASCADE-*` инбаундами и активным `x-ui-trusttunnel@<id>.service` в режиме `[forward_protocol.socks5]` → Xray `auth=password` при сохранении всех 8 локальных VPN-юнитов и неизменного `MainPID`, переключение `mode`, полный `delete` → чистый standalone; стенд `h126` возвращён в исходное состояние `v1.9.0`, `17` инбаундов, `8` VPN-юнитов `active`).
 
@@ -64,7 +64,7 @@
    - **Полное удаление и fail-closed `--version <tag>`:** обновлены `uninstall.sh`, `work_sun_cli.py` (`uninstall --full`) и `quick-install.sh` (`--uninstall`, `--purge-acme`, `--purge-backups`, строгий `refs/tags/<tag>.tar.gz` + проверка всех `releaseFiles` SHA-256 + `--allow-downgrade`), добавлены тесты `tests/release/test_uninstall_and_version_pin.py`.
 
 ### 3.2. Что незавершено / в работе
-- Открыт PR `feat/cascade-v2-inbounds-rollback` → `main` с `CANDIDATE`-манифестом `v1.10.0`; ожидается подтверждение оператора на мерж и запуск Фазы 2 выпуска тега `v1.10.0`.
+- Релиз `v1.10.0` полностью опубликован и развёрнут на `h126`; активных незавершённых задач нет.
 
 ### 3.3. Известные баги, ограничения и техдолг
 1. **Ложные срабатывания `S1313` (Hardcoded IP) в New Code (`8` замечаний `MINOR` / `LOW`):** В `panel-src/internal/openvpn/types.go` и `release/preview_ipv6_inbounds.py` анализатор отмечает дефолтные RFC 1918 / ULA подсети туннелей (`10.8.11.0`, `10.8.12.0`) и публичные DNS-резолверы (`1.1.1.1`, `8.8.8.8`, `2606:4700:4700::1111`, `2001:4860:4860::8888`). На прохождение Quality Gate не влияют, но требуют либо вынесения в именованные константы/конфиг, либо статуса `Accepted` в UI SonarCloud.
