@@ -2956,21 +2956,21 @@ export const sections: readonly Section[] = [
 
   {
     id: 'cascade',
-    title: 'Cascade Relay (RU -> DE)',
+    title: 'Cascade',
     description:
-      'Manage native Client -> RU VPS -> DE VPS cascade relay (Xray L7 split-routing + TrustTunnel L4 relay). Restricted to authenticated admin sessions or admin-scoped API tokens.',
+      'Manage dedicated CASCADE-* inbounds and Entry / Relay -> Exit routing (Xray L7 + native TrustTunnel SOCKS5 bridge) with transactional rollback. Restricted to authenticated admin sessions or admin-scoped API tokens.',
     endpoints: [
       {
         method: 'GET',
         path: '/panel/api/cascade/status',
         summary:
-          'Return redacted RU -> DE cascade status, live Nginx stream / nftables health, Observatory trunk telemetry, and RU bypass exclusions. Never returns secrets.',
+          'Return redacted cascade status, dedicated CASCADE-* inbounds, live Nginx stream/http health, Observatory trunk telemetry, and optional RU bypass exclusions. Never returns secrets.',
       },
       {
         method: 'POST',
         path: '/panel/api/cascade/export-bundle',
         summary:
-          'Generate and download a de-cascade-bundle.json pairing bundle on a DE exit node with Cache-Control: no-store.',
+          'Generate and download an exit-cascade-bundle.json pairing bundle on an Exit node with Cache-Control: no-store.',
       },
       {
         method: 'POST',
@@ -2981,34 +2981,52 @@ export const sections: readonly Section[] = [
           { name: 'bundle', in: 'body (json)', type: 'object', desc: 'cascade-bundle-v1 JSON object or JSON string.' },
           { name: 'ipFamily', in: 'body (json)', type: 'string', optional: true, enum: ['ipv4', 'ipv6', 'auto'], defaultValue: 'ipv4' },
           { name: 'ttPreset', in: 'body (json)', type: 'string', optional: true, enum: ['ru-direct', 'full', 'all-tunnel'], defaultValue: 'ru-direct' },
+          { name: 'routingPreset', in: 'body (json)', type: 'string', optional: true, enum: ['ru-direct', 'full'], defaultValue: 'ru-direct' },
+          { name: 'enableTrustTunnel', in: 'body (json)', type: 'boolean', optional: true, defaultValue: true },
+          { name: 'enableHysteria2', in: 'body (json)', type: 'boolean', optional: true, defaultValue: false },
+          { name: 'enableAmneziaWG', in: 'body (json)', type: 'boolean', optional: true, defaultValue: false },
         ],
       },
       {
         method: 'POST',
         path: '/panel/api/cascade/set-exit',
         summary:
-          'Apply or switch the DE exit bundle on an RU entry node (max 256 KiB) with in-process TrustTunnel/OpenVPN reconcile and Xray reload.',
+          'Transactionally apply or switch an Exit bundle on an Entry node (max 256 KiB), creating dedicated CASCADE-* inbounds with automatic rollback on failure.',
         params: [
           { name: 'bundle', in: 'body (json)', type: 'object', desc: 'cascade-bundle-v1 JSON object or JSON string.' },
           { name: 'ipFamily', in: 'body (json)', type: 'string', optional: true, enum: ['ipv4', 'ipv6', 'auto'], defaultValue: 'ipv4' },
           { name: 'ttPreset', in: 'body (json)', type: 'string', optional: true, enum: ['ru-direct', 'full', 'all-tunnel'], defaultValue: 'ru-direct' },
+          { name: 'routingPreset', in: 'body (json)', type: 'string', optional: true, enum: ['ru-direct', 'full'], defaultValue: 'ru-direct' },
+          { name: 'enableTrustTunnel', in: 'body (json)', type: 'boolean', optional: true, defaultValue: true },
+          { name: 'enableHysteria2', in: 'body (json)', type: 'boolean', optional: true, defaultValue: false },
+          { name: 'enableAmneziaWG', in: 'body (json)', type: 'boolean', optional: true, defaultValue: false },
         ],
       },
       {
         method: 'POST',
         path: '/panel/api/cascade/mode',
-        summary: 'Toggle RU cascade routing mode between cascade (DE exit) and direct (RU bypass).',
+        summary: 'Toggle Entry cascade routing mode between cascade (via Exit) and direct (bypass).',
         params: [
           { name: 'mode', in: 'body (json)', type: 'string', enum: ['cascade', 'direct'] },
         ],
       },
       {
         method: 'POST',
+        path: '/panel/api/cascade/resync',
+        summary: 'Transactionally re-synchronize Nginx stream/http managed configs and state digests without disrupting local inbounds.',
+      },
+      {
+        method: 'POST',
         path: '/panel/api/cascade/disable',
-        summary: 'Disable RU -> DE cascade, restore local RU services, and optionally purge saved DE state.',
+        summary: 'Disable cascade, remove dedicated CASCADE-* inbounds while preserving local services, and optionally purge saved Exit state.',
         params: [
           { name: 'purgeState', in: 'body (json)', type: 'boolean', optional: true, defaultValue: false },
         ],
+      },
+      {
+        method: 'POST',
+        path: '/panel/api/cascade/delete',
+        summary: 'Idempotently delete all cascade inbounds, Exit routing, state files, and Nginx/nftables cascade artifacts, returning the node to clean standalone mode.',
       },
     ],
   },
