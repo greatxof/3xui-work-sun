@@ -102,8 +102,10 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade
 # (или с одновременным включением выделенных IPv6-инбаундов: --upgrade --ipv6 enable)
 
-# 5. Развёртывание каскадной пары DE VPS -> RU VPS (ADR-020):
-# На DE VPS: выгрузить 0600 бандл спаривания:
+# 5. Развёртывание каскадной пары DE VPS -> RU VPS (ADR-020 / ADR-021):
+# Вариант A — из браузера через панель (v1.9.0+): откройте раздел «Каскад (RU -> DE)» (/panel/cascade) на DE VPS,
+# скачайте de-cascade-bundle.json и загрузите его в том же разделе на RU VPS (без похода по SSH).
+# Вариант B — через CLI: на DE VPS выгрузить 0600 бандл спаривания:
 sudo 3xui-work-sun cascade export-bundle --out /root/de-cascade-bundle.json
 # На RU VPS: развернуть полный каскадный узел (или переключить DE командой `3xui-work-sun cascade set-exit`):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
