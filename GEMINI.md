@@ -46,27 +46,22 @@
 
 ---
 
-## 3. Текущее состояние проекта (Handoff — смена `2026-12-08` / `v1.7.0` + `tools/trusttunnel-import`)
+## 3. Текущее состояние проекта (Handoff — смена `2026-12-16` / ветка `feat/cascade-ru-de-relay` поверх `v1.7.2`)
 
-- **Актуальная ветка:** `main` (после слияния `docs/v1.7.0-polish-and-tt-import-tools`; предыдущая фича-ветка `feat/trusttunnel-advanced-tspu` влита через PR #2 и выпущена как подписанный релиз `v1.7.0`).
-- **Последний опубликованный и подписанный релиз в `main`:** `v1.7.0` (`releaseStatus: "RELEASED"`, подпись `release-manifest.json.sig` валидна, `99` отслеживаемых файлов релиза).
-- **Статус CI и Quality Gate:** `Core CI`, `Web Placeholders CI`, `Release Verify` и `SonarQube Cloud` Quality Gate на `main` — **OK / PASSED**.
+- **Актуальная ветка:** `feat/cascade-ru-de-relay` (ответвлена от чистого `main` / подписанного `v1.7.2`).
+- **Последний опубликованный и подписанный релиз в `main`:** `v1.7.2` (`releaseStatus: "RELEASED"`, подпись `release-manifest.json.sig` валидна). Ветка `feat/cascade-ru-de-relay` содержит полную реализацию нативного каскадного режима `RU → DE` (`ADR-020`) и готова к переподписанию `CANDIDATE` манифеста `v1.8.0` внешним ключом `Ed25519` перед слиянием PR в `main`.
+- **Статус проверок:** Python-тесты (`test_cascade_relay.py`, `test_warp_presets.py`, `test_trusttunnel_import_tools.py`, `test_uninstall_hygiene.py`), Go-тесты (`internal/sub` + `internal/trusttunnel`) и `secret_scan.py --root .` — **OK / PASS**.
 
 ### 3.1. Что сделано в этой смене (конкретно)
-1. **Проведён аудит и «причёсывание» Git и метаданных GitHub (`v1.7.0`):**
-   - Проверено отсутствие висячих локальных/удалённых веток, мусорных файлов и stash-записей; расширен `.gitignore` для надёжной блокировки локальных тестовых конфигов (`TT-*.toml`, `tt-*.toml`, `starter-*.toml`, `*.uri`, `*.link`), ключей и временных файлов редакторов.
-   - Актуализированы описание и топики репозитория `greatxof/3xui-work-sun` (`trusttunnel`, `ipv6`) и дополнены заметки GitHub Release `v1.7.0` подробным описанием изменений PR #2 (`feat/trusttunnel-advanced-tspu`) без перезаливки бинарных ассетов.
-2. **Добавлены автономные клиентские инструменты импорта TrustTunnel (`tools/trusttunnel-import/`):**
-   - `tools/trusttunnel-import/import-tt.html` — полностью автономный однофайловый HTML/CSS/Vanilla JS импортер (`connect-src 'none'`, 0 внешних запросов, спокойная тёплая кремово-бежевая палитра `#f6f2e9` / `#fffdf9`) для Android и десктопных браузеров с чистым JS-парсером TOML (`[endpoint]`, массивы, булевы поля, многострочные `"""`/`'''` PEM-сертификаты), валидатором `tt://?` (защита от обрезанных ссылок с остатком 6 бит) и полным кодировщиком/декодером `TLV v2` (`0x00`..`0x10`).
-   - `tools/trusttunnel-import/import_toml_to_tt.py` (Python 3.11+ stdlib `tomllib`/`os.startfile`) и `tools/trusttunnel-import/import-tt.ps1` (PowerShell 7+ `Start-Process`) для пакетного и пошагового импорта на Windows (`--dir`, `--glob`, `--auto`, `--delay`, `--print-only`) без вывода паролей и ключей в консоль.
-   - Добавлен unit-тест `tests/release/test_trusttunnel_import_tools.py`, проверяющий все теги `0x00`..`0x10`, приоритет `0x0F` над `0x0B`, `--print-only`, отсутствие утечек секретов в stdout, работу `import-tt.ps1` и побайтовое совпадение JS-кодировщика внутри `import-tt.html` с Python-кодировщиком.
-3. **Оформлена документация по `v1.7.0` (PR #2) и утилитам импорта:**
-   - Создано руководство `tools/trusttunnel-import/README.md` (особенности `tt://?` в GUI-клиентах, открытие в Chrome/Firefox/Edge на Android, Bypass-маршрутизация, предупреждение об отключении других VPN перед запуском Wintun на Windows).
-   - Обновлены корневой `README.md`, `CHANGELOG.md`, `docs/INSTALLATION.md`, `docs/OPERATIONS.md` и все 9 обязательных handoff-документов под актуальный релиз `v1.7.0` (4-профильная ТСПУ-матрица, L4 `Nginx :443 ssl_preread`, `0x0F`/`0x0B`, `CA:TRUE` пининг `0x08`, селективный `nftables` `inet xui_trusttunnel`).
+1. **Спроектирован и реализован нативный каскадный режим `Клиент → RU VPS → DE VPS` (`ADR-020`):**
+   - Создан оркестратор `release/cascade_relay.py`: экспорт `0600` бандла `cascade-bundle-v1` на DE (`export-bundle`), fail-closed валидация и защита от self-hairpin (`DE IP/SNI != RU IP/domain`), настройка Xray `de-exit-xhttp` + `de-exit-vision` + `burstObservatory` / `de-exit-balancer` (без `fallbackTag`), `domainStrategy: "AsIs"` + `sniffing routeOnly` на клиентских инбаундах RU, переключение режимов `cascade` ↔ `direct`, и генерация переписанных `.toml` (`ru-direct` preset) + `tt://?` `TLV v2`.
+   - Расширен единый `Nginx stream` (`release/preview_transport.py`, `release/preview_install.py`) с атомарным обновлением `SHA-256` `transport.stream` в `preview-web.json` и `nftables` `inet xui_trusttunnel_relay` (`3xui-work-sun-tt-relay.service`); обновлена сортировка правил в `release/warp_presets.py` (`warp-masque` строго перед `cascade:*`).
+   - В `panel-src/internal/sub/trusttunnel.go` добавлена выдача `cascadeTrustTunnelProfiles` строго для активных `subId` RU-панели (`cascade_trusttunnel_test.go`, обновлена матрица Go-тестов в `.github/workflows/core-ci.yml`).
+   - В `tools/trusttunnel-import/import-tt.html` добавлена офлайн-вкладка **«Bypass РФ (RU → direct)»** и бейдж `Split-Routing: RU → direct` (`connect-src 'none'`).
+   - Интегрированы команды `3xui-work-sun cascade` (`work_sun_cli.py`), флаги `--cascade-bundle` / `--cascade-ip-family` / `--cascade-tt-preset` / `--relay-trusttunnel` (`quick-install.sh`, `universal_installer.py`, `ru_relay.py`), бэкап `cascade-exit.json` (`panel_rollback.py`) и полная синхронизация `uninstall.sh`.
 
 ### 3.2. Что незавершено / в работе
-- Релиз `v1.7.0` полностью опубликован, подписан и задокументирован; незавершённых хвостов по ветке `feat/trusttunnel-advanced-tspu` и клиентским утилитам импорта нет.
-- Остаётся плановый разбор исторического (Overall Code) бэклога `SonarQube Cloud` в унаследованном коде `panel-src/` и разметка ложноположительных срабатываний (`S1313` и `json:S6418`).
+- Перед слиянием PR `feat/cascade-ru-de-relay` → `main` необходимо перегенерировать и подписать `release-manifest.json` (`CANDIDATE` `v1.8.0`) внешним ключом `Ed25519` (см. `DEPLOY.md` §3A), затем выполнить живую приёмку на паре Debian 13 `RU VPS → DE VPS`.
 
 ### 3.3. Известные баги, ограничения и техдолг
 1. **Ложные срабатывания `S1313` (Hardcoded IP) в New Code (`8` замечаний `MINOR` / `LOW`):** В `panel-src/internal/openvpn/types.go` и `release/preview_ipv6_inbounds.py` анализатор отмечает дефолтные RFC 1918 / ULA подсети туннелей (`10.8.11.0`, `10.8.12.0`) и публичные DNS-резолверы (`1.1.1.1`, `8.8.8.8`, `2606:4700:4700::1111`, `2001:4860:4860::8888`). На прохождение Quality Gate не влияют, но требуют либо вынесения в именованные константы/конфиг, либо статуса `Accepted` в UI SonarCloud.

@@ -1,8 +1,10 @@
 package sub
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -10,7 +12,23 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/trusttunnel"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"gorm.io/gorm"
 )
+
+const cascadeTrustTunnelProfilesKey = "cascadeTrustTunnelProfiles"
+
+type cascadeTrustTunnelPayload struct {
+	Enabled  bool                        `json:"enabled"`
+	Profiles []cascadeTrustTunnelProfile `json:"profiles"`
+}
+
+type cascadeTrustTunnelProfile struct {
+	Tag      string `json:"tag"`
+	Remark   string `json:"remark"`
+	Email    string `json:"email"`
+	DeepLink string `json:"deepLink"`
+	TOML     string `json:"toml"`
+}
 
 type TrustTunnelProfileItem struct {
 	InboundID   int    `json:"inboundId"`
@@ -67,7 +85,7 @@ func (s *SubService) GetTrustTunnelProfiles(subId, scheme, hostWithPort, subPath
 	}
 
 	if len(matches) == 0 {
-		return nil, nil, xray.ClientTraffic{}, nil
+		return s.getCascadeTrustTunnelProfiles(db, subId, scheme, hostWithPort, subPath)
 	}
 
 	baseURL := s.resolveOpenVPNDownloadBase(scheme, hostWithPort, subPath)
@@ -115,6 +133,9 @@ func (s *SubService) GetTrustTunnelProfiles(subId, scheme, hostWithPort, subPath
 }
 
 func (s *SubService) ResolveTrustTunnelProfile(token, requestHost string) (string, string, int, error) {
+	if subId, cascadeIdx, ok := splitCascadeTrustTunnelToken(token); ok {
+		return s.resolveCascadeTrustTunnelProfile(subId, cascadeIdx)
+	}
 	subId, targetInboundID := splitOpenVPNToken(token)
 	if subId == "" {
 		return "", "", http.StatusNotFound, fmt.Errorf("missing token")
@@ -167,4 +188,142 @@ func (s *SubService) ResolveTrustTunnelProfile(token, requestHost string) (strin
 		}
 	}
 	return "", "", http.StatusNotFound, fmt.Errorf("profile not found")
+}
+
+func loadCascadeTrustTunnelPayload(db *gorm.DB) (cascadeTrustTunnelPayload, bool) {
+	var setting model.Setting
+	if err := db.Model(&model.Setting{}).Where("key = ?", cascadeTrustTunnelProfilesKey).First(&setting).Error; err != nil {
+		return cascadeTrustTunnelPayload{}, false
+	}
+	raw := strings.TrimSpace(setting.Value)
+	if raw == "" {
+		return cascadeTrustTunnelPayload{}, false
+	}
+	var payload cascadeTrustTunnelPayload
+	if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+		return cascadeTrustTunnelPayload{}, false
+	}
+	if !payload.Enabled || len(payload.Profiles) == 0 {
+		return cascadeTrustTunnelPayload{}, false
+	}
+	return payload, true
+}
+
+func splitCascadeTrustTunnelToken(token string) (string, int, bool) {
+	clean := strings.TrimSpace(token)
+	const marker = "-cascade-"
+	idx := strings.LastIndex(clean, marker)
+	if idx <= 0 {
+		return "", 0, false
+	}
+	subId := clean[:idx]
+	numStr := clean[idx+len(marker):]
+	n, err := strconv.Atoi(numStr)
+	if err != nil || n <= 0 {
+		return "", 0, false
+	}
+	return subId, n, true
+}
+
+func hasActiveLocalSubID(db *gorm.DB, subId string) (found bool, active bool) {
+	if strings.TrimSpace(subId) == "" {
+		return false, false
+	}
+	var inbounds []*model.Inbound
+	if err := db.Model(&model.Inbound{}).
+		Where("node_id IS NULL").
+		Find(&inbounds).Error; err != nil {
+		return false, false
+	}
+	nowMs := time.Now().UnixMilli()
+	for _, ib := range inbounds {
+		if ib.Protocol == model.TrustTunnel {
+			continue
+		}
+		var parsed struct {
+			Clients []struct {
+				Email      string `json:"email"`
+				Enable     bool   `json:"enable"`
+				SubID      string `json:"subId"`
+				TotalGB    int64  `json:"totalGB"`
+				ExpiryTime int64  `json:"expiryTime"`
+			} `json:"clients"`
+		}
+		if err := json.Unmarshal([]byte(ib.Settings), &parsed); err != nil {
+			continue
+		}
+		for _, c := range parsed.Clients {
+			if c.SubID != subId {
+				continue
+			}
+			found = true
+			if !ib.Enable || !c.Enable {
+				continue
+			}
+			if isExternalSubClientBlocked(db, c.Email, c.TotalGB, c.ExpiryTime, nowMs) {
+				continue
+			}
+			return true, true
+		}
+	}
+	return found, false
+}
+
+func (s *SubService) getCascadeTrustTunnelProfiles(db *gorm.DB, subId, scheme, hostWithPort, subPath string) ([]TrustTunnelProfileItem, []string, xray.ClientTraffic, error) {
+	payload, ok := loadCascadeTrustTunnelPayload(db)
+	if !ok {
+		return nil, nil, xray.ClientTraffic{}, nil
+	}
+	_, active := hasActiveLocalSubID(db, subId)
+	if !active {
+		return nil, nil, xray.ClientTraffic{}, nil
+	}
+	baseURL := s.resolveOpenVPNDownloadBase(scheme, hostWithPort, subPath)
+	out := make([]TrustTunnelProfileItem, 0, len(payload.Profiles))
+	for i, p := range payload.Profiles {
+		if strings.TrimSpace(p.DeepLink) == "" || strings.TrimSpace(p.TOML) == "" {
+			continue
+		}
+		token := fmt.Sprintf("%s-cascade-%d", subId, i+1)
+		remark := strings.TrimSpace(p.Remark)
+		if remark == "" {
+			remark = strings.TrimSpace(p.Tag)
+		}
+		if remark == "" {
+			remark = "TrustTunnel"
+		}
+		out = append(out, TrustTunnelProfileItem{
+			InboundID:   -(i + 1),
+			Remark:      remark,
+			Email:       p.Email,
+			Token:       token,
+			DeepLink:    p.DeepLink,
+			DownloadURL: baseURL + "trusttunnel/" + token + ".toml",
+		})
+	}
+	return out, nil, xray.ClientTraffic{}, nil
+}
+
+func (s *SubService) resolveCascadeTrustTunnelProfile(subId string, cascadeIdx int) (string, string, int, error) {
+	db := database.GetDB()
+	payload, ok := loadCascadeTrustTunnelPayload(db)
+	if !ok {
+		return "", "", http.StatusNotFound, fmt.Errorf("cascade profiles disabled")
+	}
+	found, active := hasActiveLocalSubID(db, subId)
+	if !found {
+		return "", "", http.StatusNotFound, fmt.Errorf("profile not found")
+	}
+	if !active {
+		return "", "", http.StatusForbidden, fmt.Errorf("profile is disabled or expired")
+	}
+	if cascadeIdx < 1 || cascadeIdx > len(payload.Profiles) {
+		return "", "", http.StatusNotFound, fmt.Errorf("cascade profile index out of range")
+	}
+	p := payload.Profiles[cascadeIdx-1]
+	email := strings.TrimSpace(p.Email)
+	if email == "" {
+		email = "cascade-trusttunnel"
+	}
+	return email, p.TOML, http.StatusOK, nil
 }

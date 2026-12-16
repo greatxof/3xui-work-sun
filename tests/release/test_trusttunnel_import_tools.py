@@ -251,6 +251,9 @@ dns_upstreams = ["https://dns.example.com/dns-query"]
         self.assertIsNone(re.search(r'<(?:script|link|img)\b[^>]+(?:src|href)\s*=\s*["\']https?://', html_text, re.I))
         self.assertIn('#f6f2e9', html_text)
         self.assertIn('#fffdf9', html_text)
+        self.assertIn('id="pane-bypass"', html_text)
+        self.assertIn('id="copy-bypass-ru-btn"', html_text)
+        self.assertIn('Split-Routing: RU → direct', html_text)
 
         node_bin = shutil.which('node')
         if not node_bin:
@@ -316,6 +319,30 @@ anti_dpi = true
 client_random_prefix = 'a0b1c2d3e4f50617/0f0f0f0f0f0f0f0f'
 tls_profile = 'firefox'
 name = 'TT-DECOY-SNI'
+""",
+            """# Cascade RU->DE profile with ru-direct exclusions + [endpoint]
+vpn_mode = "general"
+exclusions_tcp_early_ack_enabled = true
+exclusions = [
+  "ru",
+  "su",
+  "xn--p1ai",
+  "10.0.0.0/8",
+]
+
+[endpoint]
+hostname = "de.example.com"
+addresses = ["ru.example.com:443"]
+custom_sni = "tt.de.example.com"
+has_ipv6 = true
+username = "starter-tt-mux443"
+password = "Cascade_Mux443_Password!"
+skip_verification = false
+upstream_protocol = "http2"
+anti_dpi = true
+client_random_auth_key = "00112233445566778899aabbccddeeff"
+tls_profile = "safari"
+name = "RU->DE TT-MUX443-H2"
 """,
         ]
 

@@ -1,0 +1,548 @@
+"""Unit and lifecycle tests for release/cascade_relay.py, preview_transport, and warp_presets ordering."""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+RELEASE_DIR = REPO_ROOT / 'release'
+TOOLS_TT_DIR = REPO_ROOT / 'tools' / 'trusttunnel-import'
+for _p in (str(RELEASE_DIR), str(TOOLS_TT_DIR)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+import cascade_relay  # noqa: E402
+import import_toml_to_tt as tt_import  # noqa: E402
+import preview_transport  # noqa: E402
+import warp_presets  # noqa: E402
+
+
+SAMPLE_CERT_PEM = (
+    '-----BEGIN CERTIFICATE-----\n'
+    'MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtesttesttesttesttest\n'
+    '-----END CERTIFICATE-----'
+)
+
+
+def _sample_bundle(*, de_v4: str = '198.51.100.20', de_v6: str | None = '2001:db8::20') -> dict:
+    return {
+        'schemaVersion': 'cascade-bundle-v1',
+        'generatedAt': '2026-12-16T08:40:00Z',
+        'exitNode': {
+            'domain': 'de.example.com',
+            'subscriptionDomain': 'sub-de.example.com',
+            'ipv4': de_v4,
+            'ipv6': de_v6,
+        },
+        'xrayTrunks': [
+            {
+                'id': 'xhttp-primary',
+                'kind': 'vless-reality-xhttp',
+                'priority': 10,
+                'port': 10443,
+                'uuid': '11111111-2222-3333-4444-555555555555',
+                'encryption': 'none',
+                'flow': '',
+                'serverName': 'de.example.com',
+                'publicKey': 'EXAMPLE_PUBLIC_KEY_XHTTP_0001',
+                'shortId': 'a1b2c3d4',
+                'fingerprint': 'chrome',
+                'xhttpSettings': {
+                    'path': '/assets/stream-012345abcdef/',
+                    'host': 'de.example.com',
+                    'mode': 'auto',
+                },
+            },
+            {
+                'id': 'vision-fallback',
+                'kind': 'vless-reality-vision',
+                'priority': 20,
+                'port': 443,
+                'uuid': '66666666-7777-8888-9999-aaaaaaaaaaaa',
+                'encryption': 'none',
+                'flow': 'xtls-rprx-vision',
+                'serverName': 'de.example.com',
+                'publicKey': 'EXAMPLE_PUBLIC_KEY_VISION_0002',
+                'shortId': 'deadbeef',
+                'fingerprint': 'chrome',
+            },
+        ],
+        'trustTunnelSuite': [
+            {
+                'tag': 'TT-H2-STEALTH',
+                'remark': 'DE TT-H2-STEALTH',
+                'listenPort': 28443,
+                'externalPort': 0,
+                'isMux443': False,
+                'ipv6Only': False,
+                'listenProtocolsMode': 'http2_only',
+                'hostname': 'de.example.com',
+                'customSni': '',
+                'hasIpv6': True,
+                'username': 'starter-tt-h2',
+                'password': 'example-password-h2-only-test',
+                'certificatePem': '',
+                'upstreamProtocol': 'http2',
+                'antiDpi': True,
+                'tlsProfile': 'chrome',
+                'clientRandomPrefix': '',
+                'clientRandomAuthKey': '0123456789abcdef0123456789abcdef',
+                'dnsUpstreams': list(cascade_relay.DEFAULT_DNS_UPSTREAMS),
+            },
+            {
+                'tag': 'TT-QUIC-MOBILE',
+                'remark': 'DE TT-QUIC-MOBILE',
+                'listenPort': 28445,
+                'externalPort': 0,
+                'isMux443': False,
+                'ipv6Only': False,
+                'listenProtocolsMode': 'both',
+                'hostname': 'de.example.com',
+                'customSni': '',
+                'hasIpv6': True,
+                'username': 'starter-tt-quic',
+                'password': 'example-password-quic-test',
+                'certificatePem': '',
+                'upstreamProtocol': 'http3',
+                'antiDpi': True,
+                'tlsProfile': 'okhttp',
+                'clientRandomPrefix': '',
+                'clientRandomAuthKey': 'fedcba9876543210fedcba9876543210',
+                'dnsUpstreams': list(cascade_relay.DEFAULT_DNS_UPSTREAMS),
+            },
+            {
+                'tag': 'TT-DECOY-SNI',
+                'remark': 'DE TT-DECOY-SNI',
+                'listenPort': 28446,
+                'externalPort': 0,
+                'isMux443': False,
+                'ipv6Only': False,
+                'listenProtocolsMode': 'http2_only',
+                'hostname': 'de.example.com',
+                'customSni': 'cdn.de.example.com',
+                'hasIpv6': True,
+                'username': 'starter-tt-decoy',
+                'password': 'example-password-decoy-test',
+                'certificatePem': '',
+                'upstreamProtocol': 'http2',
+                'antiDpi': True,
+                'tlsProfile': 'firefox',
+                'clientRandomPrefix': 'aabbccdd11223344/0f0f0f0f0f0f0f0f',
+                'clientRandomAuthKey': '',
+                'dnsUpstreams': list(cascade_relay.DEFAULT_DNS_UPSTREAMS),
+            },
+            {
+                'tag': 'TT-MUX443-H2',
+                'remark': 'DE TT-MUX443-H2',
+                'listenPort': 19445,
+                'externalPort': 443,
+                'isMux443': True,
+                'ipv6Only': False,
+                'listenProtocolsMode': 'http2_only',
+                'hostname': 'de.example.com',
+                'customSni': 'tt.de.example.com',
+                'hasIpv6': True,
+                'username': 'starter-tt-mux443',
+                'password': 'example-password-mux443-test',
+                'certificatePem': '',
+                'upstreamProtocol': 'http2',
+                'antiDpi': True,
+                'tlsProfile': 'safari',
+                'clientRandomPrefix': '',
+                'clientRandomAuthKey': '00112233445566778899aabbccddeeff',
+                'dnsUpstreams': list(cascade_relay.DEFAULT_DNS_UPSTREAMS),
+            },
+            {
+                'tag': 'TRUSTTUNNEL-IPV6',
+                'remark': 'DE TRUSTTUNNEL-IPV6',
+                'listenPort': 28444,
+                'externalPort': 0,
+                'isMux443': False,
+                'ipv6Only': True,
+                'listenProtocolsMode': 'both',
+                'hostname': 'de.example.com',
+                'customSni': '',
+                'hasIpv6': True,
+                'username': 'starter-tt-v6',
+                'password': 'example-password-v6-test',
+                'certificatePem': '',
+                'upstreamProtocol': 'http2',
+                'antiDpi': True,
+                'tlsProfile': 'chrome',
+                'clientRandomPrefix': '',
+                'clientRandomAuthKey': 'aabbccddeeff00112233445566778899',
+                'dnsUpstreams': list(cascade_relay.DEFAULT_DNS_UPSTREAMS),
+            },
+        ],
+    }
+
+
+def _fake_ok_run(argv, *, input_text=None, timeout=20):
+    return subprocess.CompletedProcess(argv, 0, stdout='[]', stderr='')
+
+
+def _init_mock_db(db_path: Path) -> None:
+    conn = sqlite3.connect(str(db_path))
+    conn.execute('CREATE TABLE settings (id INTEGER PRIMARY KEY, key TEXT UNIQUE, value TEXT)')
+    conn.execute(
+        'CREATE TABLE inbounds (id INTEGER PRIMARY KEY, protocol TEXT, tag TEXT, enable INTEGER, sniffing TEXT, node_id INTEGER)'
+    )
+    base_tpl = {
+        'outbounds': [
+            {'tag': 'direct', 'protocol': 'freedom'},
+            {'tag': 'blocked', 'protocol': 'blackhole'},
+            {'tag': 'warp-masque', 'protocol': 'masque'},
+        ],
+        'routing': {
+            'domainStrategy': 'AsIs',
+            'rules': [
+                {'type': 'field', 'inboundTag': ['api'], 'outboundTag': 'api'},
+            ],
+        },
+    }
+    conn.execute('INSERT INTO settings (key, value) VALUES (?, ?)', ('xrayTemplateConfig', json.dumps(base_tpl)))
+    conn.execute(
+        'INSERT INTO inbounds (id, protocol, tag, enable, sniffing, node_id) VALUES (?, ?, ?, ?, ?, NULL)',
+        (1, 'vless', 'P3-VISION', 1, '{"enabled":false}'),
+    )
+    conn.execute(
+        'INSERT INTO inbounds (id, protocol, tag, enable, sniffing, node_id) VALUES (?, ?, ?, ?, ?, NULL)',
+        (2, 'wireguard', 'WIREGUARD', 1, '{"enabled":false}'),
+    )
+    conn.execute(
+        'INSERT INTO inbounds (id, protocol, tag, enable, sniffing, node_id) VALUES (?, ?, ?, ?, ?, NULL)',
+        (3, 'trusttunnel', 'TT-H2-STEALTH', 1, '{}'),
+    )
+    conn.execute(
+        'INSERT INTO inbounds (id, protocol, tag, enable, sniffing, node_id) VALUES (?, ?, ?, ?, ?, NULL)',
+        (4, 'openvpn', 'ovpn-41194-udp', 1, '{}'),
+    )
+    conn.execute(
+        'INSERT INTO inbounds (id, protocol, tag, enable, sniffing, node_id) VALUES (?, ?, ?, ?, ?, NULL)',
+        (5, 'hysteria', 'HYSTERIA2', 1, '{"enabled":false}'),
+    )
+    conn.commit()
+    conn.close()
+
+
+class CascadeRelayTests(unittest.TestCase):
+    def test_rejects_non_global_ips_by_default(self):
+        for bad_v4 in ('127.0.0.1', '10.0.0.5', '192.168.1.10', '169.254.1.2'):
+            with self.assertRaises(cascade_relay.CascadeRelayError):
+                cascade_relay.validate_bundle(_sample_bundle(de_v4=bad_v4, de_v6=None))
+        for bad_v6 in ('::1', 'fe80::1', 'fd00::1'):
+            with self.assertRaises(cascade_relay.CascadeRelayError):
+                cascade_relay.validate_bundle(_sample_bundle(de_v4=None, de_v6=bad_v6))
+
+    def test_anti_hairpin_rejects_same_ip_domain_or_resolved_ip(self):
+        bundle = cascade_relay.validate_bundle(_sample_bundle(), allow_private_ips=True)
+        with self.assertRaises(cascade_relay.CascadeRelayError):
+            cascade_relay.check_anti_hairpin(
+                bundle,
+                ru_ips={'198.51.100.20'},
+                ru_domains={'ru.example.com'},
+                resolver=None,
+            )
+        with self.assertRaises(cascade_relay.CascadeRelayError):
+            cascade_relay.check_anti_hairpin(
+                bundle,
+                ru_ips={'198.51.100.10'},
+                ru_domains={'tt.de.example.com'},
+                resolver=None,
+            )
+        with self.assertRaises(cascade_relay.CascadeRelayError):
+            cascade_relay.check_anti_hairpin(
+                bundle,
+                ru_ips={'198.51.100.10'},
+                ru_domains={'ru.example.com'},
+                resolver=lambda host, port: [(2, 1, 6, '', ('198.51.100.10', 0))],
+            )
+
+    def test_select_exit_ip_families(self):
+        bundle = cascade_relay.validate_bundle(_sample_bundle(), allow_private_ips=True)
+        self.assertEqual(cascade_relay.select_exit_ip(bundle, 'ipv4'), '198.51.100.20')
+        self.assertEqual(cascade_relay.select_exit_ip(bundle, 'ipv6'), '2001:db8::20')
+        self.assertEqual(cascade_relay.select_exit_ip(bundle, 'auto'), '198.51.100.20')
+
+        v4_only = cascade_relay.validate_bundle(_sample_bundle(de_v6=None), allow_private_ips=True)
+        with self.assertRaises(cascade_relay.CascadeRelayError):
+            cascade_relay.select_exit_ip(v4_only, 'ipv6')
+
+    def test_xray_fail_closed_routing_and_warp_preset_ordering(self):
+        bundle = cascade_relay.validate_bundle(_sample_bundle(), allow_private_ips=True)
+        base_cfg = {
+            'outbounds': [
+                {'tag': 'direct', 'protocol': 'freedom'},
+                {'tag': 'blocked', 'protocol': 'blackhole'},
+                {'tag': 'warp-masque', 'protocol': 'masque'},
+            ],
+            'routing': {
+                'domainStrategy': 'IPIfNonMatch',
+                'rules': [
+                    {'type': 'field', 'inboundTag': ['api'], 'outboundTag': 'api'},
+                ],
+            },
+        }
+        cascaded = cascade_relay.apply_cascade_to_xray_config(
+            base_cfg, bundle, exit_ip='198.51.100.20', mode='cascade'
+        )
+        self.assertEqual(cascaded['routing']['domainStrategy'], 'AsIs')
+        balancers = cascaded['routing']['balancers']
+        self.assertEqual(len(balancers), 1)
+        self.assertEqual(balancers[0]['tag'], 'de-exit-balancer')
+        self.assertNotIn('fallbackTag', balancers[0])
+        self.assertIn('burstObservatory', cascaded)
+        ping_cfg = cascaded['burstObservatory']['pingConfig']
+        self.assertEqual(ping_cfg['connectivity'], '')
+        self.assertEqual(ping_cfg['destination'], cascade_relay.CASCADE_OBSERVATORY_DESTINATION)
+        self.assertEqual(ping_cfg['interval'], '3m')
+        self.assertEqual(ping_cfg['sampling'], 2)
+        self.assertEqual(ping_cfg['timeout'], '8s')
+
+        # Applying warp-masque preset afterwards MUST keep warp-masque rules BEFORE cascade catch-all.
+        with_warp = warp_presets.apply_presets_to_config(cascaded, 'ai')
+        comments = [r.get('comment', r.get('outboundTag')) for r in with_warp['routing']['rules']]
+        warp_idx = comments.index('3xui-work-sun:warp-preset:ai')
+        ru_dom_idx = comments.index(cascade_relay.CASCADE_RULE_RU_DOMAIN)
+        catchall_idx = comments.index(cascade_relay.CASCADE_RULE_EXIT_CATCHALL)
+        self.assertLess(warp_idx, ru_dom_idx)
+        self.assertLess(ru_dom_idx, catchall_idx)
+
+    def test_unified_nginx_stream_and_preview_web_digest_sync(self):
+        bundle = cascade_relay.validate_bundle(_sample_bundle(), allow_private_ips=True)
+        spec = cascade_relay.build_cascade_stream_spec(
+            bundle, ru_ipv4='198.51.100.10', ru_ipv6='2001:db8::10', exit_ip_family='ipv4'
+        )
+        layout = {'subscription_domain': 'sub-ru.example.com', 'p0_port': 8443, 'p3_port': 9443, 'subscription_port': 2096}
+        rendered = preview_transport.stream_config(
+            'ru.example.com',
+            address='198.51.100.10',
+            layout=layout,
+            address6='2001:db8::10',
+            expose_legacy_ports=False,
+            cascade_stream_spec=spec,
+        ).decode('utf-8')
+        self.assertEqual(rendered.count('stream {'), 1)
+        self.assertIn('tt.de.example.com 198.51.100.20:443;', rendered)
+        self.assertIn('listen 198.51.100.10:28443; proxy_pass 198.51.100.20:28443;', rendered)
+        self.assertIn('listen 198.51.100.10:28445 udp; proxy_pass 198.51.100.20:28445; proxy_timeout 180s;', rendered)
+        self.assertIn('listen [2001:db8::10]:28444 udp; proxy_pass [2001:db8::20]:28444; proxy_timeout 180s;', rendered)
+
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            stream_p = td_p / '99-3xui-preview-stream.conf'
+            web_p = td_p / 'preview-web.json'
+            lock_p = td_p / 'preview-web.lock'
+            web_p.write_text(json.dumps({'phase': 'READY', 'transport': {'stream': 'oldhash'}}), encoding='utf-8')
+
+            res = preview_transport.update_managed_stream_config(
+                rendered.encode('utf-8'),
+                stream_path=stream_p,
+                state_path=web_p,
+                lock_path=lock_p,
+                run_cmd_fn=_fake_ok_run,
+            )
+            self.assertEqual(res['status'], 'UPDATED')
+            self.assertTrue(res['stateUpdated'])
+            saved = json.loads(web_p.read_text(encoding='utf-8'))
+            self.assertEqual(saved['transport']['stream'], hashlib.sha256(rendered.encode('utf-8')).hexdigest())
+
+    def test_full_ru_lifecycle_set_exit_mode_status_and_disable(self):
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            bundle_p = td_p / 'de-cascade-bundle.json'
+            bundle_p.write_text(json.dumps(_sample_bundle()), encoding='utf-8')
+
+            db_p = td_p / 'x-ui.db'
+            _init_mock_db(db_p)
+            cfg_p = td_p / 'config.json'
+            cfg_p.write_text(
+                json.dumps({'outbounds': [{'tag': 'direct', 'protocol': 'freedom'}], 'routing': {'rules': []}}),
+                encoding='utf-8',
+            )
+            web_p = td_p / 'preview-web.json'
+            web_p.write_text(
+                json.dumps({
+                    'phase': 'READY',
+                    'domain': 'ru.example.com',
+                    'public_address': '198.51.100.10',
+                    'layout': {
+                        'subscription_domain': 'sub-ru.example.com',
+                        'p0_port': 8443,
+                        'p3_port': 9443,
+                        'subscription_port': 2096,
+                    },
+                    'transport': {'stream': 'initial'},
+                }),
+                encoding='utf-8',
+            )
+            ds_p = td_p / 'dualstack-state.json'
+            ds_p.write_text(json.dumps({'ipv6_enabled': True, 'public_ipv6': '2001:db8::10'}), encoding='utf-8')
+
+            state_p = td_p / 'cascade-exit.json'
+            stream_p = td_p / '99-3xui-preview-stream.conf'
+            lock_p = td_p / 'preview-web.lock'
+            nft_p = td_p / 'tt-relay.nft'
+            unit_p = td_p / '3xui-work-sun-tt-relay.service'
+            out_dir = td_p / 'cascade-tt'
+
+            applied = cascade_relay.set_exit(
+                bundle_path=bundle_p,
+                ip_family='ipv4',
+                tt_preset='ru-direct',
+                out_dir=out_dir,
+                state_file=state_p,
+                db_path=db_p,
+                config_path=cfg_p,
+                xray_bin=None,
+                web_state_file=web_p,
+                web_lock_file=lock_p,
+                dualstack_state_file=ds_p,
+                stream_conf_path=stream_p,
+                nft_conf_path=nft_p,
+                nft_unit_path=unit_p,
+                restart=False,
+                allow_private_ips=True,
+                run_cmd_fn=_fake_ok_run,
+                which_fn=lambda name: f'/usr/sbin/{name}',
+                resolver=lambda host, port: [(2, 1, 6, '', ('198.51.100.20', 0))],
+            )
+            self.assertEqual(applied['status'], 'APPLIED')
+            self.assertEqual(len(applied['exportedTomlFiles']), 5)
+
+            # Verify rewritten TrustTunnel TOML parses identically with tools/trusttunnel-import!
+            mux_toml = (out_dir / 'TT-MUX443-H2.toml').read_text(encoding='utf-8')
+            self.assertIn('vpn_mode = "general"', mux_toml)
+            self.assertIn('exclusions_tcp_early_ack_enabled = true', mux_toml)
+            self.assertIn('addresses = ["ru.example.com:443"]', mux_toml)
+            self.assertIn('custom_sni = "tt.de.example.com"', mux_toml)
+            parsed_profile = tt_import.parse_toml_profile(mux_toml)
+            self.assertEqual(parsed_profile.addresses, ['ru.example.com:443'])
+            self.assertEqual(parsed_profile.hostname, 'de.example.com')
+            self.assertEqual(parsed_profile.custom_sni, 'tt.de.example.com')
+            self.assertEqual(parsed_profile.client_random_auth_key, '00112233445566778899aabbccddeeff')
+
+            # Verify redacted status never leaks secrets.
+            status = cascade_relay.get_cascade_status(state_file=state_p)
+            status_dump = json.dumps(status)
+            self.assertNotIn('11111111-2222-3333-4444-555555555555', status_dump)
+            self.assertNotIn('example-password-mux443-test', status_dump)
+            self.assertNotIn('00112233445566778899aabbccddeeff', status_dump)
+
+            # Verify sniffing enabled (incl. hysteria) & conflicting local TrustTunnel/OpenVPN disabled in DB.
+            conn = sqlite3.connect(str(db_p))
+            rows = dict(conn.execute('SELECT id, sniffing FROM inbounds').fetchall())
+            tt_en = conn.execute('SELECT enable FROM inbounds WHERE id = 3').fetchone()[0]
+            ovpn_en = conn.execute('SELECT enable FROM inbounds WHERE id = 4').fetchone()[0]
+            conn.close()
+            self.assertTrue(json.loads(rows[1])['enabled'])
+            self.assertTrue(json.loads(rows[2])['enabled'])
+            self.assertTrue(json.loads(rows[5])['enabled'])
+            self.assertEqual(tt_en, 0)
+            self.assertEqual(ovpn_en, 0)
+
+            # Switch to direct and back.
+            sw = cascade_relay.switch_cascade_mode(
+                'direct',
+                state_file=state_p,
+                db_path=db_p,
+                config_path=cfg_p,
+                xray_bin=None,
+                restart=False,
+                run_cmd_fn=_fake_ok_run,
+            )
+            self.assertEqual(sw['mode'], 'direct')
+            live_after_direct = json.loads(cfg_p.read_text(encoding='utf-8'))
+            catchall_direct = [
+                r for r in live_after_direct['routing']['rules']
+                if r.get('comment') == cascade_relay.CASCADE_RULE_EXIT_CATCHALL
+            ][0]
+            self.assertEqual(catchall_direct['outboundTag'], 'direct')
+
+            # Disable cleanly and restore sniffing.
+            dis = cascade_relay.disable_cascade(
+                state_file=state_p,
+                db_path=db_p,
+                config_path=cfg_p,
+                web_state_file=web_p,
+                web_lock_file=lock_p,
+                dualstack_state_file=ds_p,
+                stream_conf_path=stream_p,
+                nft_conf_path=nft_p,
+                nft_unit_path=unit_p,
+                restart=False,
+                run_cmd_fn=_fake_ok_run,
+                which_fn=lambda name: f'/usr/sbin/{name}',
+            )
+            self.assertEqual(dis['status'], 'DISABLED')
+            conn = sqlite3.connect(str(db_p))
+            restored_sniff = conn.execute('SELECT sniffing FROM inbounds WHERE id = 1').fetchone()[0]
+            restored_tt = conn.execute('SELECT enable FROM inbounds WHERE id = 3').fetchone()[0]
+            restored_ovpn = conn.execute('SELECT enable FROM inbounds WHERE id = 4').fetchone()[0]
+            conn.close()
+            self.assertEqual(restored_sniff, '{"enabled":false}')
+            self.assertEqual(restored_tt, 1)
+            self.assertEqual(restored_ovpn, 1)
+            self.assertNotIn('tt.de.example.com', stream_p.read_text(encoding='utf-8'))
+
+    def test_sanitize_template_inbounds_keeps_only_api(self):
+        raw = {
+            'inbounds': [
+                {'tag': 'api', 'protocol': 'dokodemo-door'},
+                {'tag': 'VLESS-REALITY-XHTTP-H2', 'protocol': 'vless'},
+                {'tag': 'WIREGUARD', 'protocol': 'wireguard'},
+            ],
+            'outbounds': [{'tag': 'direct', 'protocol': 'freedom'}],
+        }
+        cleaned = cascade_relay._sanitize_template_inbounds(raw)
+        self.assertEqual([i['tag'] for i in cleaned['inbounds']], ['api'])
+
+    def test_cli_entrypoints_route_cascade_and_manifest_tracks_files(self):
+        res_bin = subprocess.run(
+            [sys.executable, str(REPO_ROOT / 'bin' / '3xui-work-sun'), 'cascade', '--help'],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res_bin.returncode, 0, res_bin.stderr)
+        self.assertIn('export-bundle', res_bin.stdout)
+
+        res_web = subprocess.run(
+            [sys.executable, '-m', 'web.manager.cli', 'cascade', '--help'],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res_web.returncode, 0, res_web.stderr)
+        self.assertIn('set-exit', res_web.stdout)
+
+        scripts_dir = str(REPO_ROOT / 'scripts')
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        import generate_release_manifest as gen_manifest
+
+        files = gen_manifest.collect_release_files(REPO_ROOT)
+        for rel in (
+            'release/cascade_relay.py',
+            'release/preview_transport.py',
+            'release/preview_install.py',
+            'release/warp_presets.py',
+            'release/work_sun_cli.py',
+            'bin/3xui-work-sun',
+            'web/manager/cli.py',
+            'tools/trusttunnel-import/import-tt.html',
+            'uninstall.sh',
+            'quick-install.sh',
+        ):
+            self.assertIn(rel, files, f'missing {rel} in releaseFiles')
+
+
+if __name__ == '__main__':
+    unittest.main()

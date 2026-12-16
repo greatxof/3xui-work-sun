@@ -68,6 +68,10 @@ def validate_domain(domain: str) -> str:
     return val
 
 
+TRUSTTUNNEL_RELAY_TCP_PORTS = (28443, 28445, 28446)
+TRUSTTUNNEL_RELAY_UDP_PORTS = (28445,)
+
+
 def render_stream_config(
     *,
     domain: str,
@@ -76,6 +80,7 @@ def render_stream_config(
     listen_v4: str | None = None,
     listen_v6: str | None = None,
     relay_udp_443: bool = True,
+    relay_trusttunnel: bool = False,
 ) -> str:
     """Render a minimal Nginx stream config that transparently relays TCP/UDP :443 to upstream."""
     dom = validate_domain(domain)
@@ -107,6 +112,17 @@ def render_stream_config(
         if listen_v6:
             servers.append(
                 f'    server {{ listen [{listen_v6}]:443 udp; proxy_pass {target}; proxy_timeout 60s; }}'
+            )
+    if relay_trusttunnel:
+        for port in TRUSTTUNNEL_RELAY_TCP_PORTS:
+            lp = f'{listen_v4}:{port}' if listen_v4 else str(port)
+            servers.append(
+                f'    server {{ listen {lp}; proxy_pass {up_host}:{port}; proxy_connect_timeout 10s; proxy_timeout 300s; }}'
+            )
+        for port in TRUSTTUNNEL_RELAY_UDP_PORTS:
+            lp = f'{listen_v4}:{port} udp' if listen_v4 else f'{port} udp'
+            servers.append(
+                f'    server {{ listen {lp}; proxy_pass {up_host}:{port}; proxy_timeout 180s; }}'
             )
 
     servers_block = '\n'.join(servers)
@@ -149,6 +165,7 @@ def install_ru_relay(
     listen_v4: str | None = None,
     listen_v6: str | None = None,
     relay_udp_443: bool = True,
+    relay_trusttunnel: bool = False,
     stream_conf: Path = STREAM_CONF,
     state_file: Path = STATE_FILE,
     dry_run: bool = False,
@@ -163,6 +180,7 @@ def install_ru_relay(
         listen_v4=listen_v4,
         listen_v6=listen_v6,
         relay_udp_443=relay_udp_443,
+        relay_trusttunnel=relay_trusttunnel,
     )
     up_host, up_port = validate_host_port(upstream, default_port=443)
     plan = {
@@ -174,6 +192,7 @@ def install_ru_relay(
         'listenV4': listen_v4 or '0.0.0.0',
         'listenV6': listen_v6,
         'relayUdp443': bool(relay_udp_443),
+        'relayTrustTunnel': bool(relay_trusttunnel),
         'streamConfig': str(stream_conf),
         'stateFile': str(state_file),
     }

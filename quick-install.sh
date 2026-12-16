@@ -73,6 +73,10 @@ UDP_443_HY2=1
 EXPOSE_LEGACY_PORTS=0
 ROLE="server"
 UPSTREAM=""
+RELAY_TRUSTTUNNEL=0
+CASCADE_BUNDLE=""
+CASCADE_IP_FAMILY="ipv4"
+CASCADE_TT_PRESET="ru-direct"
 EXTRA_ARGS=()
 WORKDIR=""
 
@@ -126,6 +130,12 @@ Clean-install & domain flags (passed to install.sh):
   --expose-legacy-ports | --hide-legacy-ports
   --role <server|ru-relay>         Node role (default: server)
   --upstream <host[:port]>         Upstream server for --role ru-relay (e.g. vpn.example.com:443)
+  --relay-trusttunnel              In --role ru-relay, also relay TrustTunnel L4 ports (28443/28445/28446)
+  --cascade-bundle <path>          Configure full RU cascade node from DE pairing bundle (disables local OpenVPN & TrustTunnel by default)
+  --cascade-ip-family <ipv4|ipv6|auto>
+                                   RU -> DE trunk IP family (default: ipv4)
+  --cascade-tt-preset <ru-direct|full>
+                                   Client .toml split-routing preset for relayed TrustTunnel (default: ru-direct)
 
 REALITY / bundle overrides:
   --self-steal-dest <dest>         Override Self-Steal target (loopback host:port or Unix socket)
@@ -405,6 +415,31 @@ parse_args() {
         UPSTREAM="$2"
         shift 2
         ;;
+      --relay-trusttunnel)
+        RELAY_TRUSTTUNNEL=1
+        shift
+        ;;
+      --cascade-bundle)
+        (( $# >= 2 )) || die "--cascade-bundle requires a bundle file path"
+        CASCADE_BUNDLE="$2"
+        shift 2
+        ;;
+      --cascade-ip-family)
+        (( $# >= 2 )) || die "--cascade-ip-family requires ipv4, ipv6, or auto"
+        case "$2" in
+          ipv4|ipv6|auto) CASCADE_IP_FAMILY="$2" ;;
+          *) die "Invalid --cascade-ip-family value '$2' (expected ipv4, ipv6, or auto)" ;;
+        esac
+        shift 2
+        ;;
+      --cascade-tt-preset)
+        (( $# >= 2 )) || die "--cascade-tt-preset requires ru-direct or full"
+        case "$2" in
+          ru-direct|full) CASCADE_TT_PRESET="$2" ;;
+          *) die "Invalid --cascade-tt-preset value '$2' (expected ru-direct or full)" ;;
+        esac
+        shift 2
+        ;;
       --self-steal-dest)
         (( $# >= 2 )) || die "--self-steal-dest requires a value"
         SELF_STEAL_DEST="$2"
@@ -471,6 +506,13 @@ parse_args() {
     WITH_H2FLOW=0
     WITH_OPENVPN=0
     WITH_TRUSTTUNNEL=0
+  elif [[ -n "${CASCADE_BUNDLE}" ]]; then
+    if (( OPENVPN_EXPLICIT == 0 )); then
+      WITH_OPENVPN=0
+    fi
+    if (( TRUSTTUNNEL_EXPLICIT == 0 )); then
+      WITH_TRUSTTUNNEL=0
+    fi
   fi
 }
 
@@ -1111,6 +1153,9 @@ run_clean_install() {
     if (( UDP_443_HY2 == 0 )); then
       relay_args+=(--no-udp-443-hysteria2)
     fi
+    if (( RELAY_TRUSTTUNNEL == 1 )); then
+      relay_args+=(--relay-trusttunnel)
+    fi
     log_info "Configuring lightweight --role ru-relay (domain=${DOMAIN}, upstream=${UPSTREAM})..."
     bash "${repo_dir}/install.sh" "${relay_args[@]}"
     return 0
@@ -1182,11 +1227,23 @@ run_clean_install() {
   fi
 
   if (( WITH_TRUSTTUNNEL == 1 )); then
+    if [[ -f /etc/3xui-work-sun/cascade-exit.json ]]; then
+      die "Refusing --ensure-trusttunnel while RU -> DE cascade L4 relay is active (/etc/3xui-work-sun/cascade-exit.json)."
+    fi
     provision_trusttunnel_inbound
   fi
 
   if [[ "${IPV6_MODE}" == "enable" ]]; then
     provision_ipv6_inbounds
+  fi
+
+  if [[ -n "${CASCADE_BUNDLE}" ]]; then
+    log_info "Applying RU -> DE cascade configuration from ${CASCADE_BUNDLE} (ip-family=${CASCADE_IP_FAMILY}, tt-preset=${CASCADE_TT_PRESET})..."
+    "${WRAPPER_BIN}" cascade set-exit \
+      --bundle "${CASCADE_BUNDLE}" \
+      --ip-family "${CASCADE_IP_FAMILY}" \
+      --tt-preset "${CASCADE_TT_PRESET}" \
+      --json
   fi
 
   apply_default_sub_sort_order
@@ -1256,11 +1313,23 @@ PY
   fi
 
   if (( WITH_TRUSTTUNNEL == 1 )); then
+    if [[ -f /etc/3xui-work-sun/cascade-exit.json ]]; then
+      die "Refusing --ensure-trusttunnel while RU -> DE cascade L4 relay is active (/etc/3xui-work-sun/cascade-exit.json)."
+    fi
     provision_trusttunnel_inbound
   fi
 
   if [[ "${IPV6_MODE}" == "enable" ]]; then
     provision_ipv6_inbounds
+  fi
+
+  if [[ -n "${CASCADE_BUNDLE}" ]]; then
+    log_info "Applying RU -> DE cascade configuration from ${CASCADE_BUNDLE} (ip-family=${CASCADE_IP_FAMILY}, tt-preset=${CASCADE_TT_PRESET})..."
+    "${WRAPPER_BIN}" cascade set-exit \
+      --bundle "${CASCADE_BUNDLE}" \
+      --ip-family "${CASCADE_IP_FAMILY}" \
+      --tt-preset "${CASCADE_TT_PRESET}" \
+      --json
   fi
 
   apply_default_sub_sort_order
@@ -1342,6 +1411,9 @@ print_dry_run_plan() {
     fi
     if [[ "${IPV6_MODE}" == "enable" ]]; then
       actions+=("run 3xui-work-sun inbound create-ipv6 (idempotent: VLESS-REALITY-VISION-IPV6 :20443, VLESS-REALITY-XHTTP-H2-IPV6 :20444, OPENVPN-UDP-IPV6 :21194, OPENVPN-TCP-IPV6 :21195)")
+    fi
+    if [[ -n "${CASCADE_BUNDLE}" ]]; then
+      actions+=("run 3xui-work-sun cascade set-exit --bundle ${CASCADE_BUNDLE} --ip-family ${CASCADE_IP_FAMILY} --tt-preset ${CASCADE_TT_PRESET}")
     fi
   fi
 

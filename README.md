@@ -54,6 +54,8 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
    # Основные команды CLI 3xui-work-sun:
    3xui-work-sun inbound create-trusttunnel-suite  # идемпотентно создать/восстановить 4 ТСПУ-профиля TrustTunnel
    3xui-work-sun inbound create-ipv6               # идемпотентно создать/проверить 5 IPv6-инбаундов и фаервол
+   3xui-work-sun cascade status                    # статус каскада RU -> DE (без вывода секретов)
+   3xui-work-sun cascade mode direct               # временно переключить RU в direct-режим (обратно: cascade mode cascade)
    3xui-work-sun core status                       # статус ядра Xray (jolymmiles-h2flow / upstream)
    3xui-work-sun rollback --list                   # список бэкапов для отката
    ```
@@ -96,6 +98,8 @@ bash quick-install.sh --domain example.com --sub-domain sub.example.com --dry-ru
 | `--no-openvpn` / `--ensure-openvpn` | выкл | Пропустить `OpenVPN` при установке / идемпотентно досоздать при `--upgrade` |
 | `--trusttunnel-profile <suite\|single>` | `suite` | Пакет из 4 ТСПУ-профилей TrustTunnel (`suite`) или одиночный инбаунд `:28443` (`single`) |
 | `--no-trusttunnel` / `--ensure-trusttunnel` | выкл | Пропустить `TrustTunnel` при установке / идемпотентно досоздать при `--upgrade` |
+| `--cascade-bundle <path>` | — | Настройка полного каскадного RU-узла из `0600` бандла DE (`--cascade-ip-family ipv4\|ipv6\|auto`, `--cascade-tt-preset ru-direct\|full`) |
+| `--relay-trusttunnel` | выкл | Для лёгкой роли `--role ru-relay`: дополнительно пробрасывать L4 порты `TrustTunnel` (`28443/28445/28446`) |
 | `--no-starter-inbounds` | выкл | Пропустить дополнительные стартовые инбаунды (`h2Flow` + `OpenVPN` + `TrustTunnel`) |
 | `--upgrade` | выкл | Идемпотентное обновление без дублирования инбаундов и без сброса ключей/PKI/UUID |
 | `--ipv6 <auto\|enable\|disable>` / `--public-bind-ipv6` | `auto` | Режим Dual-Stack IPv4+IPv6 (автоопределение AAAA+локального IPv6 или строгий fail-closed) |

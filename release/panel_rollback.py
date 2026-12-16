@@ -256,11 +256,13 @@ def create_backup_snapshot(
         _atomic_copy_file(panel_src, dst_panel, 0o700)
         files_sha['panel/x-ui'] = contract.sha256_file(dst_panel)
 
+    cascade_src = _find_first_existing((Path('/etc/3xui-work-sun/cascade-exit.json'),))
     for rel, src_path in (
         ('installed-release.json', installed_src),
         ('config.json', cfg_src),
         ('release-manifest.json', manifest_src),
         ('release-manifest.json.sig', sig_src),
+        ('cascade-exit.json', cascade_src),
     ):
         if src_path is not None:
             dst = snap_dir / rel
