@@ -35,7 +35,8 @@ flowchart LR
 
 ### Поддерживаемые роли развёртывания
 1. **`--role server` (по умолчанию):** Полноценный VPN-узел с панелью `x-ui`, SQLite БД, двухдоменным `Nginx` + ACME SAN TLS, веб-заглушкой, 9 стартовыми IPv4-инбаундами (включая `OpenVPN Error-Free` и `TrustTunnel`) и (при `--ipv6 enable`) 5 выделенными IPv6-инбаундами (`SubSortIndex` `1..14`).
-2. **`--role ru-relay`:** Лёгкий транзитный узел (`release/ru_relay.py`) — прозрачный `Nginx stream` TCP/UDP `:443` ретранслятор до зарубежного `--upstream` без установки панели, SQLite и ACME.
+2. **`--role server` + каскадный режим (`--cascade-bundle` / `3xui-work-sun cascade`, `ADR-020`):** Полноценный RU VPS с панелью `x-ui`, серверным L7 split-routing в Xray (`RU → direct`, нероссийский трафик → fail-closed `de-exit` XHTTP + Vision на DE VPS, `domainStrategy: AsIs` + `sniffing routeOnly`), прозрачным L4-пробросом `TrustTunnel suite` через единый `Nginx stream` (`:443` `ssl_preread` + `28443/28445/28446/28444`) и `nftables` `inet xui_trusttunnel_relay`, а также выдачей переписанных профилей `TrustTunnel` (`ru-direct` preset) активным `subId` RU-панели.
+3. **`--role ru-relay`:** Лёгкий транзитный узел (`release/ru_relay.py`) — прозрачный `Nginx stream` TCP/UDP `:443` (и опционально `--relay-trusttunnel` для `28443..28446`) ретранслятор до зарубежного `--upstream` без установки панели, SQLite и ACME.
 
 ---
 

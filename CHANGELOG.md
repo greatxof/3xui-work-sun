@@ -2,6 +2,18 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [v1.8.0] — Unreleased (`feat/cascade-ru-de-relay`)
+
+### Added
+- **Нативный каскадный режим `Клиент → RU VPS → DE VPS` (`ADR-020`, `release/cascade_relay.py`):**
+  - **L7-каскад в Xray на RU VPS:** `VLESS REALITY XHTTP` (основной) + `VLESS REALITY Vision` (резервный) с балансировщиком `de-exit-balancer` (`burstObservatory` / `leastPing`) строго в режиме **fail-closed** (без `fallbackTag: "direct"`). Безопасный split-routing (`geosite:category-ru`, `geosite:tld-ru`, `.xn--p1ai`, `geoip:ru` → `direct`, остальное → `de-exit`) с `domainStrategy: "AsIs"` (нулевая утечка доменов в DNS российского хостера), авто-включением `sniffing: ["http", "tls", "quic"]` (`routeOnly: true`) на клиентских инбаундах Xray (включая `WireGuard` и `Hysteria2`) и детерминированной совместимостью с `warp_presets.py`.
+  - **Прозрачный L4-проброс `TrustTunnel suite` (TCP + UDP + `:443` `ssl_preread`):** расширен единый `Nginx stream` (`release/preview_transport.py`) для L4-маршрутизации `tt.<de-domain> -> <DE_IP>:443` и dedicated TCP/UDP портов (`28443/tcp`, `28445/tcp+udp`, `28446/tcp`, `[<RU_V6>]:28444/tcp+udp`) с атомарной синхронизацией `SHA-256` `transport.stream` в `preview-web.json` и таблицей `nftables` `inet xui_trusttunnel_relay` (`3xui-work-sun-tt-relay.service`), без терминации TLS и с полным сохранением `0x08`, `0x0B` и `0x0F`.
+  - **Pairing Bundle `DE → RU` (`cascade-bundle-v1`, `0600`) и CLI `3xui-work-sun cascade`:** команды `export-bundle` (на DE), `set-exit`, `mode <cascade|direct>`, `status` (без вывода секретов), `export-trusttunnel`, `disable`, плюс флаги `quick-install.sh` (`--cascade-bundle`, `--cascade-ip-family`, `--cascade-tt-preset`) и расширение лёгкого `--role ru-relay --relay-trusttunnel`.
+  - **Подписки и клиентский пресет `RU → direct` для TrustTunnel:** выдача переписанных профилей (`addresses = RU`, `SNI/cert/keys = DE`) в `panel-src/internal/sub/trusttunnel.go` строго для активных `subId` RU-панели, генерация `.toml` с `vpn_mode = "general"` и `exclusions_tcp_early_ack_enabled = true`, и новая офлайн-вкладка **«Bypass РФ (RU → direct)»** в `tools/trusttunnel-import/import-tt.html`.
+
+### Fixed
+- **Синхронизация чистого удаления в `uninstall.sh`:** добавлена зачистка `3xui-work-sun-hy2-udp443.service`, `3xui-work-sun-tt-relay.service`, `x-ui-openvpn@*`, `x-ui-trusttunnel@*`, `99-3xui-ru-relay-stream.conf`, управляемых таблиц `nftables` (`inet xui_work_sun_hy2`, `inet xui_trusttunnel`, `inet xui_trusttunnel_relay`, `ip6 xui_openvpn_nat`) и `/etc/3xui-work-sun/` (с включением в финальный `0700` бэкап при `--purge-data --confirm-purge-data`).
+
 ## [v1.7.2] — 2026-12-15
 
 ### Fixed

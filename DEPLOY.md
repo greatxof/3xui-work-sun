@@ -100,9 +100,17 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade
 # (или с одновременным включением выделенных IPv6-инбаундов: --upgrade --ipv6 enable)
 
-# 5. Развёртывание лёгкого транзитного узла (RU-Relay):
+# 5. Развёртывание каскадной пары DE VPS -> RU VPS (ADR-020):
+# На DE VPS: выгрузить 0600 бандл спаривания:
+sudo 3xui-work-sun cascade export-bundle --out /root/de-cascade-bundle.json
+# На RU VPS: развернуть полный каскадный узел (или переключить DE командой `3xui-work-sun cascade set-exit`):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
-  --role ru-relay --domain relay.example.com --upstream 198.51.100.10:443
+  --domain ru.example.com --sub-domain sub-ru.example.com --acme-email admin@example.com \
+  --cascade-bundle /root/de-cascade-bundle.json
+
+# 6. Развёртывание лёгкого транзитного узла (RU-Relay):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
+  --role ru-relay --domain relay.example.com --upstream 198.51.100.10:443 --relay-trusttunnel
 
 # 6. Пост-деплойная верификация целостности установленного релиза (H05) на VPS:
 python3 /opt/3xui-work-sun/scripts/verify_release_consistency.py \

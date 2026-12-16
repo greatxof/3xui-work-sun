@@ -55,6 +55,7 @@
 | Учётные данные и база панели на боевом VPS | `/var/lib/3xui-pro-fork/x-ui.db` и `/var/lib/3xui-pro-fork/preview-panel.json` | Права `0600`, владелец `root:root` |
 | Серверная PKI и `tls-crypt` ключи OpenVPN на VPS | `/etc/x-ui/openvpn/` и стартовый профиль `/root/starter-openvpn.ovpn` | Права `0600` на закрытые ключи и `.ovpn`, владелец `root:root` |
 | Конфиги, учётные данные и сертификаты TrustTunnel на VPS | `/etc/x-ui/trusttunnel/instance-<id>/` и стартовый профиль `/root/starter-trusttunnel.toml` | Права `0700` на каталог инстанса, `0600` на `.toml`/ключи, владелец `root:root` |
+| Конфигурация и бандл каскада `RU → DE` на VPS | `/etc/3xui-work-sun/cascade-exit.json`, `/root/de-cascade-bundle.json`, `/root/cascade-trusttunnel/*.toml` | Права `0700` на каталог, `0600` (`O_CREAT\|O_EXCL\|O_NOFOLLOW`), владелец `root:root`; секреты никогда не выводятся в `cascade status` и `systemd` argv |
 | TLS-сертификаты Let's Encrypt на VPS | `/var/lib/3xui-preview-acme/` | Управляются ACME-модулем, закрытые ключи доступны только `root` |
 
 ---
