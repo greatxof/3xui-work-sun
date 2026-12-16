@@ -1262,6 +1262,23 @@ def _extract_bundle_trusttunnel_entries(
     return entries
 
 
+def _read_dualstack_ipv6(dualstack_state_file: Path) -> str | None:
+    """Read host public IPv6 from dualstack-state.json (supports snake_case and legacy camelCase)."""
+    safe_ds = path_safety.safe_confined_path(dualstack_state_file)
+    if not safe_ds.is_file():
+        return None
+    ds = json.loads(safe_ds.read_text(encoding='utf-8'))
+    if not isinstance(ds, dict):
+        return None
+    enabled = ds.get('ipv6_enabled')
+    if enabled is None:
+        enabled = ds.get('enabled')
+    raw_v6 = ds.get('public_ipv6') or ds.get('publicIpv6')
+    if enabled and raw_v6:
+        return str(raw_v6).strip() or None
+    return None
+
+
 def export_de_bundle(
     *,
     out_path: Path,
@@ -1283,12 +1300,7 @@ def export_de_bundle(
     sub_domain = layout.get('subscription_domain')
     ipv4 = web_state.get('public_address')
 
-    ipv6 = None
-    safe_ds = path_safety.safe_confined_path(dualstack_state_file)
-    if safe_ds.is_file():
-        ds = json.loads(safe_ds.read_text(encoding='utf-8'))
-        if ds.get('enabled') and ds.get('publicIpv6'):
-            ipv6 = ds['publicIpv6']
+    ipv6 = _read_dualstack_ipv6(dualstack_state_file)
 
     if api is None:
         panel_state = json.loads(path_safety.safe_confined_path(panel_state_file).read_text(encoding='utf-8'))
@@ -1397,12 +1409,7 @@ def set_exit(
     if not ru_ipv4:
         raise CascadeRelayError('RU preview-web.json missing public_address')
 
-    ru_ipv6 = None
-    safe_ds = path_safety.safe_confined_path(dualstack_state_file)
-    if safe_ds.is_file():
-        ds = json.loads(safe_ds.read_text(encoding='utf-8'))
-        if ds.get('enabled') and ds.get('publicIpv6'):
-            ru_ipv6 = str(ds['publicIpv6']).strip()
+    ru_ipv6 = _read_dualstack_ipv6(dualstack_state_file)
 
     ru_ips = collect_local_host_ips(run_cmd_fn=run_cmd_fn) | {ru_ipv4}
     if ru_ipv6:
@@ -1633,12 +1640,7 @@ def export_trusttunnel_profiles(
 
     web_state = json.loads(path_safety.safe_confined_path(web_state_file).read_text(encoding='utf-8'))
     ru_domain = _validate_fqdn(web_state.get('domain', ''), 'RU domain')
-    ru_ipv6 = None
-    safe_ds = path_safety.safe_confined_path(dualstack_state_file)
-    if safe_ds.is_file():
-        ds = json.loads(safe_ds.read_text(encoding='utf-8'))
-        if ds.get('enabled') and ds.get('publicIpv6'):
-            ru_ipv6 = str(ds['publicIpv6']).strip()
+    ru_ipv6 = _read_dualstack_ipv6(dualstack_state_file)
 
     profiles = build_rewritten_trusttunnel_profiles(
         bundle,
@@ -1750,12 +1752,7 @@ def disable_cascade(
         ru_domain = web_state.get('domain')
         ru_layout = web_state.get('layout') if isinstance(web_state.get('layout'), dict) else None
         ru_ipv4 = web_state.get('public_address')
-        ru_ipv6 = None
-        safe_ds = path_safety.safe_confined_path(dualstack_state_file)
-        if safe_ds.is_file():
-            ds = json.loads(safe_ds.read_text(encoding='utf-8'))
-            if ds.get('enabled') and ds.get('publicIpv6'):
-                ru_ipv6 = str(ds['publicIpv6']).strip()
+        ru_ipv6 = _read_dualstack_ipv6(dualstack_state_file)
         if ru_domain and ru_ipv4 and ru_layout:
             clean_stream = preview_transport.stream_config(
                 ru_domain,

@@ -375,7 +375,7 @@ class CascadeRelayTests(unittest.TestCase):
                 encoding='utf-8',
             )
             ds_p = td_p / 'dualstack-state.json'
-            ds_p.write_text(json.dumps({'enabled': True, 'publicIpv6': '2001:db8::10'}), encoding='utf-8')
+            ds_p.write_text(json.dumps({'ipv6_enabled': True, 'public_ipv6': '2001:db8::10'}), encoding='utf-8')
 
             state_p = td_p / 'cascade-exit.json'
             stream_p = td_p / '99-3xui-preview-stream.conf'
