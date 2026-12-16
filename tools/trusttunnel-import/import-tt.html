@@ -367,6 +367,7 @@
     <nav class="tabs" role="tablist" aria-label="Способ импорта">
       <button type="button" class="tab-btn" id="tab-btn-toml" role="tab" aria-selected="true" aria-controls="pane-toml">Из файлов .toml</button>
       <button type="button" class="tab-btn" id="tab-btn-links" role="tab" aria-selected="false" aria-controls="pane-links">Из ссылок tt://?</button>
+      <button type="button" class="tab-btn" id="tab-btn-bypass" role="tab" aria-selected="false" aria-controls="pane-bypass">Bypass РФ (RU → direct)</button>
     </nav>
 
     <section id="pane-toml" class="panel-card tab-pane active" role="tabpanel" aria-labelledby="tab-btn-toml">
@@ -397,6 +398,37 @@
       <div class="actions-row">
         <button type="button" class="btn btn-primary" id="parse-links-btn">Проверить и создать карточки</button>
         <button type="button" class="btn" id="clear-links-btn">Очистить список</button>
+      </div>
+    </section>
+
+    <section id="pane-bypass" class="panel-card tab-pane" role="tabpanel" aria-labelledby="tab-btn-bypass">
+      <div class="field-group">
+        <label class="field-label" for="bypass-ru-text">Готовый список исключений (Bypass / Exclusions) для каскадного режима RU → DE</label>
+        <p class="field-hint">При L4-пробросе TrustTunnel через RU VPS TLS терминируется на DE VPS, поэтому российские домены нужно исключать на клиенте. Скопируйте список ниже и вставьте в раздел <strong>Routing / Exclusions (Bypass)</strong> официального клиента TrustTunnel на Android или Windows.</p>
+        <textarea id="bypass-ru-text" readonly spellcheck="false">*.ru
+*.su
+*.xn--p1ai
+sberbank.com
+yandex.net
+yandex.com
+vk.com
+userapi.com
+mycdn.me
+2gis.com
+ozon.com
+wildberries.org
+kaspersky.com
+mail.ru
+rutube.ru
+kinopoisk.ru
+gosuslugi.ru
+10.0.0.0/8
+172.16.0.0/12
+192.168.0.0/16
+100.64.0.0/10</textarea>
+      </div>
+      <div class="actions-row">
+        <button type="button" class="btn btn-primary" id="copy-bypass-ru-btn">Скопировать список Bypass РФ</button>
       </div>
     </section>
 
@@ -1137,7 +1169,11 @@
         dnsUpstreams: dnsUpstreams,
         subscriptionUrl: subscriptionUrl,
         clientRandomAuthKey: authKey,
-        tlsProfile: tlsProfile
+        tlsProfile: tlsProfile,
+        hasRuDirectExclusions: Boolean(
+          data && data.exclusions_tcp_early_ack_enabled === true &&
+          Array.isArray(data.exclusions) && data.exclusions.length > 0
+        )
       };
     }
 
@@ -1427,8 +1463,12 @@
 
     var tabBtnToml = document.getElementById('tab-btn-toml');
     var tabBtnLinks = document.getElementById('tab-btn-links');
+    var tabBtnBypass = document.getElementById('tab-btn-bypass');
     var paneToml = document.getElementById('pane-toml');
     var paneLinks = document.getElementById('pane-links');
+    var paneBypass = document.getElementById('pane-bypass');
+    var bypassRuText = document.getElementById('bypass-ru-text');
+    var copyBypassBtn = document.getElementById('copy-bypass-ru-btn');
     var fileInput = document.getElementById('toml-file-input');
     var tomlInput = document.getElementById('toml-text-input');
     var linksInput = document.getElementById('tt-links-input');
@@ -1439,10 +1479,14 @@
 
     function switchTab(mode) {
       var isToml = mode === 'toml';
+      var isLinks = mode === 'links';
+      var isBypass = mode === 'bypass';
       tabBtnToml.setAttribute('aria-selected', isToml ? 'true' : 'false');
-      tabBtnLinks.setAttribute('aria-selected', isToml ? 'false' : 'true');
+      tabBtnLinks.setAttribute('aria-selected', isLinks ? 'true' : 'false');
+      tabBtnBypass.setAttribute('aria-selected', isBypass ? 'true' : 'false');
       paneToml.classList.toggle('active', isToml);
-      paneLinks.classList.toggle('active', !isToml);
+      paneLinks.classList.toggle('active', isLinks);
+      paneBypass.classList.toggle('active', isBypass);
     }
 
     function clearAlerts() {
@@ -1554,6 +1598,9 @@
       }
       if (p.antiDpi) {
         badges.appendChild(createEl('span', 'badge', 'Anti-DPI'));
+      }
+      if (p.hasRuDirectExclusions) {
+        badges.appendChild(createEl('span', 'badge badge-ok', 'Split-Routing: RU → direct'));
       }
       top.appendChild(badges);
       card.appendChild(top);
@@ -1710,6 +1757,10 @@
 
     tabBtnToml.addEventListener('click', function () { switchTab('toml'); });
     tabBtnLinks.addEventListener('click', function () { switchTab('links'); });
+    tabBtnBypass.addEventListener('click', function () { switchTab('bypass'); });
+    copyBypassBtn.addEventListener('click', function () {
+      copyTextToClipboard(bypassRuText.value, copyBypassBtn);
+    });
     fileInput.addEventListener('change', function (ev) { handleFilesSelected(ev.target.files); });
     document.getElementById('convert-toml-btn').addEventListener('click', handleManualTomlConvert);
     document.getElementById('parse-links-btn').addEventListener('click', handleLinksParse);
