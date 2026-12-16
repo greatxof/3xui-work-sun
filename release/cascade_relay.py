@@ -1800,9 +1800,28 @@ def _rebuild_entry_http_conf(
         return None
     if not http_conf_path.is_file():
         return None
-    cert_path = Path(f'/var/lib/3xui-preview-acme/{domain}/fullchain.pem')
-    key_path = Path(f'/var/lib/3xui-preview-acme/{domain}/privkey.pem')
-    sandbox = (str(cert_path), str(key_path)) if web_state.get('sandbox') else None
+    existing_http = http_conf_path.read_text(encoding='utf-8', errors='replace')
+    cert_match = re.search(r'\bssl_certificate\s+([^;\s]+)\s*;', existing_http)
+    key_match = re.search(r'\bssl_certificate_key\s+([^;\s]+)\s*;', existing_http)
+    sandbox: tuple[str, str] | None = None
+    if cert_match and key_match:
+        sandbox = (cert_match.group(1), key_match.group(1))
+    elif isinstance(web_state.get('sandbox'), (list, tuple)) and len(web_state['sandbox']) == 2:
+        sandbox = (str(web_state['sandbox'][0]), str(web_state['sandbox'][1]))
+    elif web_state.get('sandbox'):
+        for base_dir in (
+            Path(f'/var/lib/3xui-preview-acme/live/{domain}'),
+            Path(f'/var/lib/3xui-preview-acme/{domain}'),
+        ):
+            c_p, k_p = base_dir / 'fullchain.pem', base_dir / 'privkey.pem'
+            if c_p.is_file() and k_p.is_file():
+                sandbox = (str(c_p), str(k_p))
+                break
+        if sandbox is None:
+            sandbox = (
+                f'/var/lib/3xui-preview-acme/{domain}/fullchain.pem',
+                f'/var/lib/3xui-preview-acme/{domain}/privkey.pem',
+            )
     subscriptions = web_state.get('subscriptions') if isinstance(web_state.get('subscriptions'), dict) else None
     port = int(web_state.get('port') or 80)
     ipv6_enabled = bool(_read_dualstack_ipv6(dualstack_state_file))
