@@ -68,6 +68,10 @@ CASCADE_OUTBOUND_PREFIX = 'de-exit-'
 CASCADE_OUTBOUND_XHTTP = 'de-exit-xhttp'
 CASCADE_OUTBOUND_VISION = 'de-exit-vision'
 CASCADE_BALANCER_TAG = 'de-exit-balancer'
+CASCADE_OBSERVATORY_DESTINATION = 'https://www.gstatic.com/generate_204'
+CASCADE_OBSERVATORY_INTERVAL = '3m'
+CASCADE_OBSERVATORY_SAMPLING = 2
+CASCADE_OBSERVATORY_TIMEOUT = '8s'
 CASCADE_COMMENT_PREFIX = '3xui-work-sun:cascade:'
 CASCADE_RULE_PRIVATE_BLOCK = f'{CASCADE_COMMENT_PREFIX}private-block'
 CASCADE_RULE_RU_DOMAIN = f'{CASCADE_COMMENT_PREFIX}ru-direct-domain'
@@ -608,11 +612,11 @@ def apply_cascade_to_xray_config(
         next_cfg['burstObservatory'] = {
             'subjectSelector': [CASCADE_OUTBOUND_PREFIX],
             'pingConfig': {
-                'destination': 'https://www.gstatic.com/generate_204',
+                'destination': CASCADE_OBSERVATORY_DESTINATION,
                 'connectivity': '',
-                'interval': '30s',
-                'sampling': 3,
-                'timeout': '5s',
+                'interval': CASCADE_OBSERVATORY_INTERVAL,
+                'sampling': CASCADE_OBSERVATORY_SAMPLING,
+                'timeout': CASCADE_OBSERVATORY_TIMEOUT,
             },
         }
 

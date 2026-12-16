@@ -290,6 +290,12 @@ class CascadeRelayTests(unittest.TestCase):
         self.assertEqual(balancers[0]['tag'], 'de-exit-balancer')
         self.assertNotIn('fallbackTag', balancers[0])
         self.assertIn('burstObservatory', cascaded)
+        ping_cfg = cascaded['burstObservatory']['pingConfig']
+        self.assertEqual(ping_cfg['connectivity'], '')
+        self.assertEqual(ping_cfg['destination'], cascade_relay.CASCADE_OBSERVATORY_DESTINATION)
+        self.assertEqual(ping_cfg['interval'], '3m')
+        self.assertEqual(ping_cfg['sampling'], 2)
+        self.assertEqual(ping_cfg['timeout'], '8s')
 
         # Applying warp-masque preset afterwards MUST keep warp-masque rules BEFORE cascade catch-all.
         with_warp = warp_presets.apply_presets_to_config(cascaded, 'ai')
@@ -469,6 +475,46 @@ class CascadeRelayTests(unittest.TestCase):
             conn.close()
             self.assertEqual(restored_sniff, '{"enabled":false}')
             self.assertNotIn('tt.de.example.com', stream_p.read_text(encoding='utf-8'))
+
+    def test_cli_entrypoints_route_cascade_and_manifest_tracks_files(self):
+        res_bin = subprocess.run(
+            [sys.executable, str(REPO_ROOT / 'bin' / '3xui-work-sun'), 'cascade', '--help'],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res_bin.returncode, 0, res_bin.stderr)
+        self.assertIn('export-bundle', res_bin.stdout)
+
+        res_web = subprocess.run(
+            [sys.executable, '-m', 'web.manager.cli', 'cascade', '--help'],
+            cwd=str(REPO_ROOT),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res_web.returncode, 0, res_web.stderr)
+        self.assertIn('set-exit', res_web.stdout)
+
+        scripts_dir = str(REPO_ROOT / 'scripts')
+        if scripts_dir not in sys.path:
+            sys.path.insert(0, scripts_dir)
+        import generate_release_manifest as gen_manifest
+
+        files = gen_manifest.collect_release_files(REPO_ROOT)
+        for rel in (
+            'release/cascade_relay.py',
+            'release/preview_transport.py',
+            'release/preview_install.py',
+            'release/warp_presets.py',
+            'release/work_sun_cli.py',
+            'bin/3xui-work-sun',
+            'web/manager/cli.py',
+            'tools/trusttunnel-import/import-tt.html',
+            'uninstall.sh',
+            'quick-install.sh',
+        ):
+            self.assertIn(rel, files, f'missing {rel} in releaseFiles')
 
 
 if __name__ == '__main__':
