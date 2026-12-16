@@ -5069,6 +5069,10 @@
     {
       "name": "WebSocket",
       "description": "Real-time status updates via WebSocket. Connect once at <code>ws://<panel>/ws</code> to receive a stream of JSON messages without polling. Requires an authenticated session cookie (Bearer token auth is not supported). Each message has a <code>type</code> field that identifies the payload shape."
+    },
+    {
+      "name": "Cascade Relay (RU -> DE)",
+      "description": "Manage native Client -> RU VPS -> DE VPS cascade relay (Xray L7 split-routing + TrustTunnel L4 relay). Restricted to authenticated admin sessions or admin-scoped API tokens."
     }
   ],
   "paths": {
@@ -17608,6 +17612,304 @@
             }
           }
         ]
+      }
+    },
+    "/panel/api/cascade/status": {
+      "get": {
+        "tags": [
+          "Cascade Relay (RU -> DE)"
+        ],
+        "summary": "Return redacted RU -> DE cascade status, live Nginx stream / nftables health, Observatory trunk telemetry, and RU bypass exclusions. Never returns secrets.",
+        "operationId": "get_panel_api_cascade_status",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "obj": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/panel/api/cascade/export-bundle": {
+      "post": {
+        "tags": [
+          "Cascade Relay (RU -> DE)"
+        ],
+        "summary": "Generate and download a de-cascade-bundle.json pairing bundle on a DE exit node with Cache-Control: no-store.",
+        "operationId": "post_panel_api_cascade_export_bundle",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "obj": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/panel/api/cascade/dry-run": {
+      "post": {
+        "tags": [
+          "Cascade Relay (RU -> DE)"
+        ],
+        "summary": "Validate a cascade-bundle-v1 JSON payload (max 256 KiB) and anti-hairpin checks without modifying disk, SQLite, or services.",
+        "operationId": "post_panel_api_cascade_dry_run",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "bundle": {
+                    "type": "object",
+                    "description": "cascade-bundle-v1 JSON object or JSON string."
+                  },
+                  "ipFamily": {
+                    "type": "string",
+                    "default": "ipv4",
+                    "enum": [
+                      "ipv4",
+                      "ipv6",
+                      "auto"
+                    ],
+                    "description": ""
+                  },
+                  "ttPreset": {
+                    "type": "string",
+                    "default": "ru-direct",
+                    "enum": [
+                      "ru-direct",
+                      "full",
+                      "all-tunnel"
+                    ],
+                    "description": ""
+                  }
+                },
+                "required": [
+                  "bundle"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "obj": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/panel/api/cascade/set-exit": {
+      "post": {
+        "tags": [
+          "Cascade Relay (RU -> DE)"
+        ],
+        "summary": "Apply or switch the DE exit bundle on an RU entry node (max 256 KiB) with in-process TrustTunnel/OpenVPN reconcile and Xray reload.",
+        "operationId": "post_panel_api_cascade_set_exit",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "bundle": {
+                    "type": "object",
+                    "description": "cascade-bundle-v1 JSON object or JSON string."
+                  },
+                  "ipFamily": {
+                    "type": "string",
+                    "default": "ipv4",
+                    "enum": [
+                      "ipv4",
+                      "ipv6",
+                      "auto"
+                    ],
+                    "description": ""
+                  },
+                  "ttPreset": {
+                    "type": "string",
+                    "default": "ru-direct",
+                    "enum": [
+                      "ru-direct",
+                      "full",
+                      "all-tunnel"
+                    ],
+                    "description": ""
+                  }
+                },
+                "required": [
+                  "bundle"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "obj": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/panel/api/cascade/mode": {
+      "post": {
+        "tags": [
+          "Cascade Relay (RU -> DE)"
+        ],
+        "summary": "Toggle RU cascade routing mode between cascade (DE exit) and direct (RU bypass).",
+        "operationId": "post_panel_api_cascade_mode",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": [
+                      "cascade",
+                      "direct"
+                    ],
+                    "description": ""
+                  }
+                },
+                "required": [
+                  "mode"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "obj": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/panel/api/cascade/disable": {
+      "post": {
+        "tags": [
+          "Cascade Relay (RU -> DE)"
+        ],
+        "summary": "Disable RU -> DE cascade, restore local RU services, and optionally purge saved DE state.",
+        "operationId": "post_panel_api_cascade_disable",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "purgeState": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": ""
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "obj": {}
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     }
   }
