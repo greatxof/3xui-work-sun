@@ -422,6 +422,22 @@ def publish(domain, port, html, sandbox=None, subscriptions=None, transports=Fal
         transport.check_nginx()
         additions = transport.new_files(domain, sandbox, public_address, test_origin, layout,
                                         address6=address6, expose_legacy_ports=expose_legacy_ports)
+        if public_address:
+            try:
+                import cascade_relay
+                cascade_spec = cascade_relay._load_active_cascade_stream_spec(
+                    ru_ipv4=public_address,
+                    ru_ipv6=address6,
+                )
+                if cascade_spec:
+                    additions['stream'] = transport.stream_config(
+                        domain, public_address, layout,
+                        address6=address6,
+                        expose_legacy_ports=expose_legacy_ports,
+                        cascade_stream_spec=cascade_spec,
+                    )
+            except ImportError:
+                pass
     if sandbox and not transports and not (state and state.get('sandbox')):
         sandbox_listener_available()
     newconfig = (nginx_config(domain, port, sandbox, subscriptions, transports=transports,

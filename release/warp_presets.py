@@ -23,6 +23,7 @@ DEFAULT_XRAY_BIN = Path('/opt/3xui-pro-fork/panel/bin/xray-linux-amd64')
 DEFAULT_PANEL_SERVICE = '3xui-pro-fork.service'
 WARP_MASQUE_OUTBOUND_TAG = 'warp-masque'
 MANAGED_COMMENT_PREFIX = '3xui-work-sun:warp-preset:'
+CASCADE_COMMENT_PREFIX = '3xui-work-sun:cascade:'
 
 PRESET_CATALOG = (
     {
@@ -221,6 +222,7 @@ def apply_presets_to_config(cfg: dict, preset_name: str) -> dict:
     blocked_rules = []
     preserved_managed = {}
     other_rules = []
+    cascade_rules = []
 
     for rule in existing_rules:
         if not isinstance(rule, dict):
@@ -230,6 +232,10 @@ def apply_presets_to_config(cfg: dict, preset_name: str) -> dict:
         if pid:
             if pid not in target_map:
                 preserved_managed[pid] = rule
+            continue
+        comment = rule.get('comment')
+        if isinstance(comment, str) and comment.startswith(CASCADE_COMMENT_PREFIX):
+            cascade_rules.append(rule)
             continue
         out_tag = rule.get('outboundTag')
         if out_tag == 'api':
@@ -247,7 +253,7 @@ def apply_presets_to_config(cfg: dict, preset_name: str) -> dict:
         elif pid in preserved_managed:
             managed_ordered.append(preserved_managed[pid])
 
-    routing['rules'] = [*api_rules, *blocked_rules, *managed_ordered, *other_rules]
+    routing['rules'] = [*api_rules, *blocked_rules, *managed_ordered, *other_rules, *cascade_rules]
     return next_cfg
 
 

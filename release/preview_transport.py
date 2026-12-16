@@ -1,11 +1,24 @@
 """Owned loopback Xray and TCP 443 routing for the Debian preview sandbox."""
+import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import secrets
 import socket
 import subprocess
+import tempfile
 import uuid
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover
+    fcntl = None
+
+try:
+    import path_safety
+except ImportError:  # pragma: no cover
+    from release import path_safety
 
 from preview_profiles import VERSION, render_pair
 from xhttp_hardening import apply_anti_16kb
@@ -26,6 +39,8 @@ TRUSTTUNNEL_MUX443_PORT = 19445
 ORIGIN_PORT = 18099
 XHTTP_PATH = '/xhttp/'
 _SNI_HOST_RE = re.compile(r'^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$')
+_NGINX_ENDPOINT_RE = re.compile(r'^(?:\[[0-9a-fA-F:]+\]|[0-9.]+|[A-Za-z0-9.-]+):[0-9]{1,5}$')
+_NGINX_TIMEOUT_RE = re.compile(r'^[0-9]{1,5}[smh]$')
 
 SERVICE = b'''[Unit]
 Description=3xui preview sandbox Xray transports
@@ -55,6 +70,71 @@ def names(domain, subscription_domain=None):
     return (domain, 'panel.' + domain, 'p0.' + domain, 'p3.' + domain)
 
 
+def _validate_nginx_endpoint(value: str, label: str) -> str:
+    val = str(value or '').strip()
+    if not val or not _NGINX_ENDPOINT_RE.fullmatch(val):
+        raise RuntimeError(f'invalid Nginx stream {label}: {value!r}')
+    port_str = val.rsplit(':', 1)[-1]
+    port = int(port_str)
+    if not 1 <= port <= 65535:
+        raise RuntimeError(f'invalid Nginx stream {label} port: {port}')
+    return val
+
+
+def _render_cascade_stream_extras(
+    cascade_stream_spec,
+    *,
+    forbidden_snis: set[str],
+) -> tuple[str, str]:
+    """Validate and render optional cascade TrustTunnel SNI map line and L4 TCP/UDP server blocks."""
+    if not cascade_stream_spec:
+        return '', ''
+    if not isinstance(cascade_stream_spec, dict):
+        raise RuntimeError('cascade_stream_spec must be a dict')
+
+    map_line = ''
+    mux_sni = str(cascade_stream_spec.get('mux443_sni') or '').strip().lower()
+    mux_target = str(cascade_stream_spec.get('mux443_target') or '').strip()
+    if mux_sni or mux_target:
+        if not mux_sni or not mux_target:
+            raise RuntimeError('cascade mux443 requires both mux443_sni and mux443_target')
+        if not _SNI_HOST_RE.fullmatch(mux_sni):
+            raise RuntimeError(f'invalid cascade TrustTunnel mux443 SNI: {mux_sni!r}')
+        if mux_sni in forbidden_snis:
+            raise RuntimeError(f'cascade TrustTunnel mux443 SNI {mux_sni!r} collides with local domain/SNI')
+        safe_target = _validate_nginx_endpoint(mux_target, 'mux443_target')
+        map_line = f'\n        {mux_sni} {safe_target};'
+
+    extra_servers: list[str] = []
+    seen_listeners: set[tuple[str, str]] = set()
+    for entry in cascade_stream_spec.get('tcp_forwards') or ():
+        listen_ep = _validate_nginx_endpoint(entry.get('listen'), 'tcp listen')
+        target_ep = _validate_nginx_endpoint(entry.get('target'), 'tcp target')
+        key = ('tcp', listen_ep)
+        if key in seen_listeners:
+            continue
+        seen_listeners.add(key)
+        extra_servers.append(
+            f'\n    server {{ listen {listen_ep}; proxy_pass {target_ep}; '
+            'proxy_connect_timeout 10s; proxy_timeout 300s; }'
+        )
+    for entry in cascade_stream_spec.get('udp_forwards') or ():
+        listen_ep = _validate_nginx_endpoint(entry.get('listen'), 'udp listen')
+        target_ep = _validate_nginx_endpoint(entry.get('target'), 'udp target')
+        timeout = str(entry.get('timeout') or '180s').strip()
+        if not _NGINX_TIMEOUT_RE.fullmatch(timeout):
+            raise RuntimeError(f'invalid Nginx stream UDP timeout: {timeout!r}')
+        key = ('udp', listen_ep)
+        if key in seen_listeners:
+            continue
+        seen_listeners.add(key)
+        extra_servers.append(
+            f'\n    server {{ listen {listen_ep} udp; proxy_pass {target_ep}; '
+            f'proxy_timeout {timeout}; }}'
+        )
+    return map_line, ''.join(extra_servers)
+
+
 def stream_config(
     domain,
     address=None,
@@ -62,6 +142,7 @@ def stream_config(
     address6=None,
     expose_legacy_ports=True,
     trusttunnel_mux443_sni=None,
+    cascade_stream_spec=None,
 ):
     if layout:
         # Dual-stack: a dedicated [<public ipv6>]:443 listener bound to the
@@ -79,20 +160,26 @@ def stream_config(
             or ''
         ).strip().lower()
         tt_mux_line = ''
+        forbidden_snis = {str(domain).strip().lower(), str(layout['subscription_domain']).strip().lower()}
         if mux_sni:
             if not _SNI_HOST_RE.fullmatch(mux_sni):
                 raise RuntimeError(f'invalid TrustTunnel mux443 SNI: {mux_sni!r}')
-            if mux_sni in {str(domain).strip().lower(), str(layout['subscription_domain']).strip().lower()}:
+            if mux_sni in forbidden_snis:
                 raise RuntimeError(f'TrustTunnel mux443 SNI {mux_sni!r} collides with main or subscription domain')
             tt_mux_line = f"\n        {mux_sni} 127.0.0.1:{TRUSTTUNNEL_MUX443_PORT};"
+            forbidden_snis.add(mux_sni)
+        cascade_map_line, cascade_servers = _render_cascade_stream_extras(
+            cascade_stream_spec,
+            forbidden_snis=forbidden_snis,
+        )
         return f"""# Managed by 3xui-pro-fork preview; strict two-domain ingress.
 stream {{
     map $ssl_preread_server_name $preview_backend {{
         {domain} {domain_backend};
-        {layout['subscription_domain']} 127.0.0.1:{HTTPS_PORT};{tt_mux_line}
+        {layout['subscription_domain']} 127.0.0.1:{HTTPS_PORT};{tt_mux_line}{cascade_map_line}
         default 127.0.0.1:{HTTPS_PORT};
     }}
-    server {{ listen {address}:443; ssl_preread on; proxy_pass $preview_backend; }}{listen6}
+    server {{ listen {address}:443; ssl_preread on; proxy_pass $preview_backend; }}{listen6}{cascade_servers}
 }}
 """.encode()
     site, panel, p0, p3 = names(domain)
@@ -200,7 +287,7 @@ def check_nginx():
 
 
 def new_files(domain, certificate, address=None, test_origin=None, layout=None, address6=None,
-              expose_legacy_ports=True):
+              expose_legacy_ports=True, cascade_stream_spec=None):
     if layout:
         p0 = p3 = domain
     else:
@@ -268,5 +355,102 @@ def new_files(domain, certificate, address=None, test_origin=None, layout=None, 
     def encode(value):
         return (json.dumps(value, indent=2) + '\n').encode()
     return {'stream': stream_config(domain, address, layout, address6=address6,
-                                    expose_legacy_ports=expose_legacy_ports),
+                                    expose_legacy_ports=expose_legacy_ports,
+                                    cascade_stream_spec=cascade_stream_spec),
             'unit': SERVICE, 'xray': encode(config), 'clients': encode(clients)}
+
+
+def _atomic_write_bytes(path: Path, data: bytes, mode: int) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f'.{path.name}.tmp-', dir=str(path.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, 'wb') as handle:
+            if os.name == 'posix':
+                os.fchmod(handle.fileno(), mode)
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
+
+
+def update_managed_stream_config(
+    stream_bytes: bytes,
+    *,
+    stream_path: Path = STREAM,
+    state_path: Path = STATE_DIR / 'preview-web.json',
+    lock_path: Path = STATE_DIR / 'preview-web.lock',
+    run_cmd_fn=None,
+    reload_nginx: bool = True,
+) -> dict:
+    """Atomically update 99-3xui-preview-stream.conf, verify nginx -t, and sync preview-web.json SHA-256."""
+    safe_stream = path_safety.safe_confined_path(stream_path)
+    safe_state = path_safety.safe_confined_path(state_path)
+    safe_lock = path_safety.safe_confined_path(lock_path)
+    if safe_stream.is_symlink():
+        raise RuntimeError(f'refusing symlink Nginx stream config: {safe_stream}')
+    if safe_state.is_symlink():
+        raise RuntimeError(f'refusing symlink preview-web state: {safe_state}')
+
+    runner = run_cmd_fn or (
+        lambda argv: subprocess.run(list(argv), capture_output=True, text=True, timeout=20, check=False)
+    )
+    new_digest = hashlib.sha256(stream_bytes).hexdigest()
+
+    def _apply() -> dict:
+        previous = safe_stream.read_bytes() if safe_stream.is_file() else None
+        if previous == stream_bytes:
+            state_updated = _sync_stream_digest_in_state(safe_state, new_digest)
+            return {
+                'status': 'UNCHANGED',
+                'path': str(safe_stream),
+                'sha256': new_digest,
+                'stateUpdated': state_updated,
+            }
+        _atomic_write_bytes(safe_stream, stream_bytes, 0o644)
+        try:
+            test_res = runner(['nginx', '-t'])
+            if test_res.returncode != 0:
+                detail = (test_res.stderr or test_res.stdout or '').strip()
+                raise RuntimeError(f'nginx -t failed for managed stream config: {detail}')
+            if reload_nginx:
+                rel_res = runner(['systemctl', 'reload', 'nginx'])
+                if rel_res.returncode != 0:
+                    detail = (rel_res.stderr or rel_res.stdout or '').strip()
+                    raise RuntimeError(f'systemctl reload nginx failed: {detail}')
+        except Exception:
+            if previous is not None:
+                _atomic_write_bytes(safe_stream, previous, 0o644)
+            else:
+                safe_stream.unlink(missing_ok=True)
+            raise
+        state_updated = _sync_stream_digest_in_state(safe_state, new_digest)
+        return {
+            'status': 'UPDATED',
+            'path': str(safe_stream),
+            'sha256': new_digest,
+            'stateUpdated': state_updated,
+        }
+
+    if fcntl is not None and safe_lock.parent.is_dir():
+        fd = os.open(safe_lock, os.O_CREAT | os.O_RDWR | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+        with os.fdopen(fd, 'r+') as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            return _apply()
+    return _apply()
+
+
+def _sync_stream_digest_in_state(state_path: Path, stream_sha256: str) -> bool:
+    if not state_path.is_file():
+        return False
+    state = json.loads(state_path.read_text(encoding='utf-8'))
+    transport_meta = state.get('transport')
+    if not isinstance(transport_meta, dict):
+        return False
+    if transport_meta.get('stream') == stream_sha256:
+        return False
+    transport_meta['stream'] = stream_sha256
+    _atomic_write_bytes(state_path, (json.dumps(state) + '\n').encode('utf-8'), 0o600)
+    return True
