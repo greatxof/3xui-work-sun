@@ -1423,6 +1423,33 @@ def _generate_x25519_pair(xray_bin: Path | None, db_path: Path, run_cmd_fn=_defa
     return priv_b64, pub_b64
 
 
+def _resolve_acme_cert_key(domain: str) -> tuple[str, str]:
+    for base_dir in (
+        Path('/var/lib/3xui-preview-acme/config/live/3xui-preview'),
+        Path(f'/var/lib/3xui-preview-acme/live/{domain}'),
+        Path(f'/var/lib/3xui-preview-acme/{domain}'),
+    ):
+        c_p, k_p = base_dir / 'fullchain.pem', base_dir / 'privkey.pem'
+        if c_p.is_file() and k_p.is_file():
+            return str(c_p), str(k_p)
+    return (
+        '/var/lib/3xui-preview-acme/config/live/3xui-preview/fullchain.pem',
+        '/var/lib/3xui-preview-acme/config/live/3xui-preview/privkey.pem',
+    )
+
+
+def _to_std_b64_key(key: str) -> str:
+    raw_k = key.strip()
+    pad = '=' * ((4 - len(raw_k) % 4) % 4)
+    try:
+        decoded = base64.urlsafe_b64decode(raw_k + pad)
+        if len(decoded) == 32:
+            return base64.b64encode(decoded).decode('ascii')
+    except Exception:
+        pass
+    return raw_k
+
+
 def _ensure_cascade_inbounds_in_db(
     db_path: Path,
     *,
@@ -1486,8 +1513,7 @@ def _ensure_cascade_inbounds_in_db(
 
         sniff_json = json.dumps(_CASCADE_SNIFFING_CFG, separators=(',', ':'))
         priv_key, pub_key = _generate_x25519_pair(xray_bin, db_path, run_cmd_fn=run_cmd_fn)
-        acme_cert = f'/var/lib/3xui-preview-acme/{entry_domain}/fullchain.pem'
-        acme_key = f'/var/lib/3xui-preview-acme/{entry_domain}/privkey.pem'
+        acme_cert, acme_key = _resolve_acme_cert_key(entry_domain)
 
         specs: list[dict[str, Any]] = [
             {
@@ -1653,8 +1679,10 @@ def _ensure_cascade_inbounds_in_db(
             })
 
         if enable_amneziawg:
-            awg_priv, awg_pub = _generate_x25519_pair(xray_bin, db_path, run_cmd_fn=run_cmd_fn)
-            peer_priv, peer_pub = _generate_x25519_pair(xray_bin, db_path, run_cmd_fn=run_cmd_fn)
+            awg_priv_u, awg_pub_u = _generate_x25519_pair(xray_bin, db_path, run_cmd_fn=run_cmd_fn)
+            peer_priv_u, peer_pub_u = _generate_x25519_pair(xray_bin, db_path, run_cmd_fn=run_cmd_fn)
+            awg_priv, awg_pub = _to_std_b64_key(awg_priv_u), _to_std_b64_key(awg_pub_u)
+            peer_priv, peer_pub = _to_std_b64_key(peer_priv_u), _to_std_b64_key(peer_pub_u)
             specs.append({
                 'tag': CASCADE_TAG_AMNEZIAWG,
                 'remark': 'Cascade AmneziaWG 3.1',
@@ -1809,20 +1837,7 @@ def _rebuild_entry_http_conf(
     elif isinstance(web_state.get('sandbox'), (list, tuple)) and len(web_state['sandbox']) == 2:
         sandbox = (str(web_state['sandbox'][0]), str(web_state['sandbox'][1]))
     elif web_state.get('sandbox'):
-        for base_dir in (
-            Path('/var/lib/3xui-preview-acme/config/live/3xui-preview'),
-            Path(f'/var/lib/3xui-preview-acme/live/{domain}'),
-            Path(f'/var/lib/3xui-preview-acme/{domain}'),
-        ):
-            c_p, k_p = base_dir / 'fullchain.pem', base_dir / 'privkey.pem'
-            if c_p.is_file() and k_p.is_file():
-                sandbox = (str(c_p), str(k_p))
-                break
-        if sandbox is None:
-            sandbox = (
-                '/var/lib/3xui-preview-acme/config/live/3xui-preview/fullchain.pem',
-                '/var/lib/3xui-preview-acme/config/live/3xui-preview/privkey.pem',
-            )
+        sandbox = _resolve_acme_cert_key(domain)
     subscriptions = web_state.get('subscriptions') if isinstance(web_state.get('subscriptions'), dict) else None
     port = int(web_state.get('port') or 80)
     ipv6_enabled = bool(_read_dualstack_ipv6(dualstack_state_file))
