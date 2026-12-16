@@ -17,11 +17,12 @@ except ImportError:  # pragma: no cover
 
 try:
     import path_safety
+    from preview_profiles import VERSION, render_pair
+    from xhttp_hardening import apply_anti_16kb
 except ImportError:  # pragma: no cover
     from release import path_safety
-
-from preview_profiles import VERSION, render_pair
-from xhttp_hardening import apply_anti_16kb
+    from release.preview_profiles import VERSION, render_pair
+    from release.xhttp_hardening import apply_anti_16kb
 
 XRAY = Path('/opt/3xui-pro-fork/panel/bin/xray-linux-amd64')
 UNIT = Path('/etc/systemd/system/3xui-preview-xray.service')

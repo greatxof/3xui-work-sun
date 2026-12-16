@@ -4,8 +4,9 @@ from pathlib import Path
 import sys
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
+for _p in (str(REPO_ROOT), str(REPO_ROOT / 'release')):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 
 def _print_top_help() -> None:
@@ -13,6 +14,7 @@ def _print_top_help() -> None:
         'usage: 3xui-work-sun <section> ...\n\n'
         'sections:\n'
         '  web        Manage multi-site web placeholders\n'
+        '  cascade    Manage native RU -> DE cascade relay (Xray L7 + TrustTunnel L4)\n'
         '  core       Manage Xray core profiles (upstream vs Jolymmiles h2Flow)\n'
         '  inbound    Create and export xhttp-reality-encryption-xtls-h2Flow inbounds\n'
         '  preflight  Validate Xray v26.11.9+ configs, probe REALITY targets, and safer-apply\n'
@@ -34,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
     if section == 'web':
         from web.manager.cli import main as web_main
         return web_main(args)
-    if section in ('core', 'inbound', 'preflight', 'rollback', 'routing', 'router', 'security', 'sub-agg'):
+    if section in ('cascade', 'core', 'inbound', 'preflight', 'rollback', 'routing', 'router', 'security', 'sub-agg'):
         from release.work_sun_cli import main as release_main
         return release_main(args)
 
