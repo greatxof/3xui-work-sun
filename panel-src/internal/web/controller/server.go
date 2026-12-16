@@ -168,6 +168,10 @@ func (a *ServerController) getXrayMetricsHistoryBucket(c *gin.Context) {
 	jsonObj(c, a.xrayMetricsService.AggregateMetric(metric, bucket, 60), nil)
 }
 
+func (a *ServerController) ObservatorySnapshot() []service.ObsTagSnapshot {
+	return a.xrayMetricsService.ObservatorySnapshot()
+}
+
 func (a *ServerController) getXrayObservatory(c *gin.Context) {
 	jsonObj(c, a.xrayMetricsService.ObservatorySnapshot(), nil)
 }

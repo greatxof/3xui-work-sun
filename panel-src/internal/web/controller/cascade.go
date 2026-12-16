@@ -1,0 +1,190 @@
+package controller
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+
+	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
+
+	"github.com/gin-gonic/gin"
+)
+
+const cascadeSmallBodyLimit = 4 * 1024
+
+// CascadeController handles RU -> DE native cascade management endpoints under /panel/api/cascade.
+type CascadeController struct {
+	cascadeService *service.CascadeService
+}
+
+// NewCascadeController registers /cascade routes on the authenticated admin API group.
+func NewCascadeController(g *gin.RouterGroup, observatoryFn func() []service.ObsTagSnapshot) *CascadeController {
+	return NewCascadeControllerWithService(g, service.NewCascadeService(observatoryFn))
+}
+
+// NewCascadeControllerWithService constructs a CascadeController with an explicit service (used in tests).
+func NewCascadeControllerWithService(g *gin.RouterGroup, svc *service.CascadeService) *CascadeController {
+	a := &CascadeController{cascadeService: svc}
+	a.initRouter(g)
+	return a
+}
+
+func (a *CascadeController) initRouter(g *gin.RouterGroup) {
+	c := g.Group("/cascade")
+	c.GET("/status", a.getStatus)
+	c.POST("/export-bundle", a.exportBundle)
+	c.POST("/dry-run", a.dryRun)
+	c.POST("/set-exit", a.setExit)
+	c.POST("/mode", a.switchMode)
+	c.POST("/disable", a.disable)
+}
+
+func (a *CascadeController) writeCascadeError(c *gin.Context, msg string, err error) {
+	if errors.Is(err, service.ErrCascadeBusy) {
+		pureJsonMsg(c, http.StatusConflict, false, err.Error())
+		return
+	}
+	if errors.Is(err, service.ErrCascadeInvalidInput) {
+		pureJsonMsg(c, http.StatusBadRequest, false, err.Error())
+		return
+	}
+	var maxBytesErr *http.MaxBytesError
+	if errors.As(err, &maxBytesErr) {
+		pureJsonMsg(c, http.StatusRequestEntityTooLarge, false, "request body exceeds maximum allowed size")
+		return
+	}
+	jsonMsg(c, msg, err)
+}
+
+func readLimitedJSON(c *gin.Context, limit int64, dst any) error {
+	reader := http.MaxBytesReader(c.Writer, c.Request.Body, limit)
+	data, err := io.ReadAll(reader)
+	if err != nil {
+		return err
+	}
+	if len(data) == 0 {
+		return nil
+	}
+	if err := json.Unmarshal(data, dst); err != nil {
+		return errors.Join(service.ErrCascadeInvalidInput, err)
+	}
+	return nil
+}
+
+type cascadeSetExitRequest struct {
+	Bundle   json.RawMessage `json:"bundle"`
+	IPFamily string          `json:"ipFamily"`
+	TTPreset string          `json:"ttPreset"`
+}
+
+func extractRawBundle(raw json.RawMessage) ([]byte, error) {
+	if len(raw) == 0 {
+		return nil, errors.Join(service.ErrCascadeInvalidInput, errors.New("bundle is required"))
+	}
+	// Support both embedded JSON object and JSON-encoded string (from paste textarea).
+	var asString string
+	if err := json.Unmarshal(raw, &asString); err == nil {
+		return []byte(asString), nil
+	}
+	return raw, nil
+}
+
+func (a *CascadeController) getStatus(c *gin.Context) {
+	st, err := a.cascadeService.GetStatus(c.Request.Context())
+	if err != nil {
+		a.writeCascadeError(c, I18nWeb(c, "pages.cascade.errors.statusFailed"), err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	jsonObj(c, st, nil)
+}
+
+func (a *CascadeController) exportBundle(c *gin.Context) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, cascadeSmallBodyLimit)
+	data, err := a.cascadeService.ExportDEBundle(c.Request.Context())
+	if err != nil {
+		a.writeCascadeError(c, I18nWeb(c, "pages.cascade.errors.exportFailed"), err)
+		return
+	}
+	c.Header("Content-Type", "application/json; charset=utf-8")
+	c.Header("Content-Disposition", `attachment; filename="de-cascade-bundle.json"`)
+	c.Header("Cache-Control", "no-store, no-cache, must-revalidate")
+	c.Header("Pragma", "no-cache")
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Data(http.StatusOK, "application/json; charset=utf-8", data)
+}
+
+func (a *CascadeController) dryRun(c *gin.Context) {
+	var req cascadeSetExitRequest
+	if err := readLimitedJSON(c, service.CascadeMaxBundleBytes+4096, &req); err != nil {
+		a.writeCascadeError(c, I18nWeb(c, "pages.cascade.errors.dryRunFailed"), err)
+		return
+	}
+	rawBundle, err := extractRawBundle(req.Bundle)
+	if err != nil {
+		a.writeCascadeError(c, I18nWeb(c, "pages.cascade.errors.dryRunFailed"), err)
+		return
+	}
+	res, err := a.cascadeService.DryRun(c.Request.Context(), rawBundle, req.IPFamily, req.TTPreset)
+	if err != nil {
+		a.writeCascadeError(c, I18nWeb(c, "pages.cascade.errors.dryRunFailed"), err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	jsonObj(c, res, nil)
+}
+
+func (a *CascadeController) setExit(c *gin.Context) {
+	var req cascadeSetExitRequest
+	if err := readLimitedJSON(c, service.CascadeMaxBundleBytes+4096, &req); err != nil {
+		a.writeCascadeError(c, I18nWeb(c, "pages.cascade.errors.applyFailed"), err)
+		return
+	}
+	rawBundle, err := extractRawBundle(req.Bundle)
+	if err != nil {
+		a.writeCascadeError(c, I18nWeb(c, "pages.cascade.errors.applyFailed"), err)
+		return
+	}
+	st, err := a.cascadeService.SetExit(c.Request.Context(), rawBundle, req.IPFamily, req.TTPreset)
+	if err != nil {
+		a.writeCascadeError(c, I18nWeb(c, "pages.cascade.errors.applyFailed"), err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	jsonObj(c, st, nil)
+}
+
+func (a *CascadeController) switchMode(c *gin.Context) {
+	var req struct {
+		Mode string `json:"mode"`
+	}
+	if err := readLimitedJSON(c, cascadeSmallBodyLimit, &req); err != nil {
+		a.writeCascadeError(c, I18nWeb(c, "pages.cascade.errors.modeFailed"), err)
+		return
+	}
+	st, err := a.cascadeService.SwitchMode(c.Request.Context(), req.Mode)
+	if err != nil {
+		a.writeCascadeError(c, I18nWeb(c, "pages.cascade.errors.modeFailed"), err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	jsonObj(c, st, nil)
+}
+
+func (a *CascadeController) disable(c *gin.Context) {
+	var req struct {
+		PurgeState bool `json:"purgeState"`
+	}
+	if err := readLimitedJSON(c, cascadeSmallBodyLimit, &req); err != nil {
+		a.writeCascadeError(c, I18nWeb(c, "pages.cascade.errors.disableFailed"), err)
+		return
+	}
+	st, err := a.cascadeService.Disable(c.Request.Context(), req.PurgeState)
+	if err != nil {
+		a.writeCascadeError(c, I18nWeb(c, "pages.cascade.errors.disableFailed"), err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	jsonObj(c, st, nil)
+}

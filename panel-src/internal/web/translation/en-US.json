@@ -120,6 +120,7 @@
     "xray": "Xray Configs",
     "routing": "Routing",
     "outbounds": "Outbounds",
+    "cascade": "Cascade (RU -> DE)",
     "apiDocs": "API Docs",
     "docs": "Documentation",
     "openMenu": "Open menu",
@@ -2549,6 +2550,114 @@
         "applied": "WARP MASQUE preset applied",
         "removed": "WARP MASQUE preset removed",
         "googleTooltip": "Routes all Google traffic via WARP to prevent IP mismatch on Google checks; enable only if Gemini is unavailable from the direct VPS IP"
+      }
+    },
+    "cascade": {
+      "title": "Cascade Relay (RU -> DE)",
+      "subtitle": "Manage native Client -> RU VPS -> DE VPS routing (Xray L7 split-routing + TrustTunnel L4 relay)",
+      "refresh": "Refresh",
+      "statusCard": "Node Role & Path Health",
+      "roles": {
+        "standalone": "Standalone Server",
+        "cascade": "Cascade Active (RU -> DE)",
+        "direct": "Direct Bypass (RU Direct)"
+      },
+      "fields": {
+        "role": "Current Role",
+        "exitNode": "DE Exit Node",
+        "ipFamily": "RU -> DE IP Family",
+        "ttPreset": "TrustTunnel Preset",
+        "updatedAt": "Updated At",
+        "failClosed": "Non-RU Traffic Policy",
+        "failClosedValue": "Fail-Closed via DE",
+        "nginxStream": "Nginx Stream L4",
+        "nftables": "nftables UDP/QUIC Relay",
+        "ttProfiles": "Rewritten TrustTunnel Profiles"
+      },
+      "health": {
+        "synced": "Synced",
+        "drift": "Drift",
+        "active": "Active",
+        "inactive": "Inactive",
+        "notRequired": "Not required (TCP-only)",
+        "online": "Online",
+        "offline": "Offline",
+        "probing": "Probing",
+        "unknown": "Unknown"
+      },
+      "mode": {
+        "label": "Routing Mode",
+        "cascade": "Cascade (RU -> DE)",
+        "direct": "Direct (RU Bypass)",
+        "switched": "Cascade mode updated"
+      },
+      "disable": {
+        "button": "Disable Cascade",
+        "modalTitle": "Disable RU -> DE Cascade?",
+        "modalDesc": "This will remove Xray DE exit routing, clean Nginx stream L4 forwarding and nftables relay rules, and restore previously paused local RU TrustTunnel/OpenVPN inbounds.",
+        "purgeState": "Also delete saved DE exit profile (/etc/3xui-work-sun/cascade-exit.json)",
+        "confirm": "Disable Cascade",
+        "success": "Cascade disabled; server returned to standalone mode"
+      },
+      "deCard": {
+        "title": "Role: Foreign Exit Node (DE VPS)",
+        "desc": "Generate a pairing bundle on the DE server to connect an RU entry node. Reuses existing cascade-ru-trunk service clients so active RU nodes are not interrupted.",
+        "button": "Generate & Download DE Bundle",
+        "blockedOnActiveRu": "This server is currently running as an active RU cascade entry node. Disable cascade first if you intend to export it as a DE exit.",
+        "modalTitle": "Download Secret DE Pairing Bundle?",
+        "modalWarning": "The downloaded de-cascade-bundle.json contains private trunk UUIDs and TrustTunnel credentials for this DE server. Transfer it only over a trusted encrypted channel and delete local copies after applying it on the RU node.",
+        "confirm": "Download de-cascade-bundle.json",
+        "success": "DE pairing bundle downloaded"
+      },
+      "ruCard": {
+        "title": "Role: Russian Entry Node (RU VPS)",
+        "desc": "Upload or paste a de-cascade-bundle.json exported from your DE VPS to configure fail-closed L7 routing and transparent L4 TrustTunnel forwarding.",
+        "inputFile": "Upload .json File",
+        "inputPaste": "Paste JSON",
+        "dragText": "Click or drag de-cascade-bundle.json here (max 256 KiB)",
+        "fileLoaded": "Loaded: {name} ({size} bytes)",
+        "pastePlaceholder": "Paste cascade-bundle-v1 JSON here (cleared automatically after submit)...",
+        "ipFamilyLabel": "IP Family (RU -> DE)",
+        "ttPresetLabel": "TrustTunnel Client Preset",
+        "presetRuDirect": "RU Bypass (ru-direct)",
+        "presetAllTunnel": "All Traffic via Tunnel (all-tunnel)",
+        "dryRunButton": "Validate Bundle (Dry-Run)",
+        "applyButton": "Apply Cascade",
+        "dryRunOk": "Dry-run passed: DE {domain} ({ip}), {trunks} Xray trunk(s), {tt} TrustTunnel profile(s).",
+        "applied": "Cascade applied successfully"
+      },
+      "trunks": {
+        "title": "Xray L7 Trunks to DE",
+        "id": "Trunk",
+        "kind": "Transport",
+        "sni": "SNI",
+        "health": "Observatory"
+      },
+      "bypassCard": {
+        "title": "TrustTunnel Relay & RU Bypass List (RU -> direct)",
+        "subNotice": "Rewritten TrustTunnel profiles (.toml and tt://? TLV v2) are served automatically to active RU panel subscription links (subId). Raw credentials are never exposed on this page.",
+        "domainsTitle": "RU Direct Domains",
+        "cidrsTitle": "Local & CGNAT Exclusions",
+        "copyLines": "Copy Domain List",
+        "copyToml": "Copy TOML Exclusions",
+        "copied": "Copied to clipboard",
+        "ttTable": {
+          "tag": "Tag",
+          "port": "Port",
+          "sni": "Custom SNI",
+          "protocol": "Protocol",
+          "tls": "TLS Profile"
+        }
+      },
+      "errors": {
+        "statusFailed": "Failed to load cascade status",
+        "exportFailed": "Failed to export DE bundle",
+        "dryRunFailed": "Bundle validation failed",
+        "applyFailed": "Failed to apply cascade",
+        "modeFailed": "Failed to switch cascade mode",
+        "disableFailed": "Failed to disable cascade",
+        "fileTooLarge": "Bundle file exceeds the 256 KiB limit",
+        "emptyBundle": "Please upload or paste a valid de-cascade-bundle.json first"
       }
     }
   },
