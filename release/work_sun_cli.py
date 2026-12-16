@@ -81,9 +81,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_cexp.add_argument('--json', action='store_true')
 
     p_cset = cas_sub.add_parser('set-exit', help='Configure or switch DE exit on RU VPS from pairing bundle')
-    p_cset.add_argument('--bundle', type=Path, required=True, help='Path to DE cascade-bundle-v1 JSON file')
+    p_cset.add_argument('--bundle', type=str, required=True, help='Path to DE cascade-bundle-v1 JSON file or "-" for stdin')
     p_cset.add_argument('--ip-family', default='ipv4', choices=('ipv4', 'ipv6', 'auto'), help='RU -> DE IP family (default: ipv4)')
-    p_cset.add_argument('--tt-preset', default='ru-direct', choices=('ru-direct', 'full'), help='TrustTunnel client .toml preset')
+    p_cset.add_argument('--tt-preset', default='ru-direct', choices=('ru-direct', 'full', 'all-tunnel'), help='TrustTunnel client .toml preset')
     p_cset.add_argument('--out-dir', type=Path, default=cascade_mod.DEFAULT_TT_OUT_DIR, help='Directory for rewritten TrustTunnel .toml files')
     p_cset.add_argument('--state-file', type=Path, default=cascade_mod.DEFAULT_CASCADE_STATE_FILE)
     p_cset.add_argument('--db-path', type=Path, default=cascade_mod.DEFAULT_DB_FILE)
@@ -110,11 +110,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_cstatus = cas_sub.add_parser('status', help='Show redacted RU -> DE cascade status (never prints secrets)')
     p_cstatus.add_argument('--state-file', type=Path, default=cascade_mod.DEFAULT_CASCADE_STATE_FILE)
+    p_cstatus.add_argument('--web-state-file', type=Path, default=cascade_mod.DEFAULT_WEB_STATE_FILE)
+    p_cstatus.add_argument('--stream-conf', type=Path, default=cascade_mod.DEFAULT_STREAM_CONF)
+    p_cstatus.add_argument('--db-path', type=Path, default=cascade_mod.DEFAULT_DB_FILE)
     p_cstatus.add_argument('--json', action='store_true')
 
     p_cexptt = cas_sub.add_parser('export-trusttunnel', help='Re-export rewritten TrustTunnel .toml profiles on RU')
     p_cexptt.add_argument('--out-dir', type=Path, default=cascade_mod.DEFAULT_TT_OUT_DIR)
-    p_cexptt.add_argument('--tt-preset', choices=('ru-direct', 'full'), default=None)
+    p_cexptt.add_argument('--tt-preset', choices=('ru-direct', 'full', 'all-tunnel'), default=None)
     p_cexptt.add_argument('--state-file', type=Path, default=cascade_mod.DEFAULT_CASCADE_STATE_FILE)
     p_cexptt.add_argument('--web-state-file', type=Path, default=cascade_mod.DEFAULT_WEB_STATE_FILE)
     p_cexptt.add_argument('--dualstack-state-file', type=Path, default=cascade_mod.DEFAULT_DUALSTACK_STATE_FILE)
@@ -953,8 +956,23 @@ def main(argv: list[str] | None = None) -> int:
                     dualstack_state_file=args.dualstack_state_file,
                 )
             elif args.action == 'set-exit':
+                bundle_path = None
+                bundle_data = None
+                if str(args.bundle).strip() == '-':
+                    raw_stdin = sys.stdin.buffer.read(cascade_mod.MAX_BUNDLE_STDIN_BYTES + 1)
+                    if len(raw_stdin) > cascade_mod.MAX_BUNDLE_STDIN_BYTES:
+                        raise cascade_mod.CascadeRelayError('cascade bundle exceeds 256 KiB limit')
+                    if not raw_stdin.strip():
+                        raise cascade_mod.CascadeRelayError('cascade bundle stdin is empty')
+                    try:
+                        bundle_data = json.loads(raw_stdin.decode('utf-8'))
+                    except (UnicodeDecodeError, ValueError) as exc:
+                        raise cascade_mod.CascadeRelayError(f'invalid JSON bundle on stdin: {exc}') from exc
+                else:
+                    bundle_path = path_safety.safe_confined_path(Path(args.bundle))
                 res = cascade_mod.set_exit(
-                    bundle_path=args.bundle,
+                    bundle_path=bundle_path,
+                    bundle_data=bundle_data,
                     ip_family=args.ip_family,
                     tt_preset=args.tt_preset,
                     out_dir=args.out_dir,
@@ -981,7 +999,12 @@ def main(argv: list[str] | None = None) -> int:
                     restart=not args.no_restart,
                 )
             elif args.action == 'status':
-                res = cascade_mod.get_cascade_status(state_file=args.state_file)
+                res = cascade_mod.get_cascade_status(
+                    state_file=args.state_file,
+                    web_state_file=args.web_state_file,
+                    stream_conf_path=args.stream_conf,
+                    db_path=args.db_path,
+                )
             elif args.action == 'export-trusttunnel':
                 res = cascade_mod.export_trusttunnel_profiles(
                     out_dir=args.out_dir,
