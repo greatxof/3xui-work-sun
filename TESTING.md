@@ -137,6 +137,11 @@ python3 scripts/verify_release_consistency.py --local --require-signature
 for s in tests/security tests/web tests/recovery tests/protocols tests/release tests/integration; do
   python3 -m unittest discover -s "$s" -p "test_*.py"
 done
-(cd panel-src && CGO_ENABLED=0 go vet ./... && CGO_ENABLED=0 go test -count=1 ./internal/config/... ./internal/database/... ./internal/amneziawgnet/... ./internal/openvpn/... ./internal/sub/...)
+(cd panel-src && CGO_ENABLED=0 go vet ./... && CGO_ENABLED=0 go test -count=1 ./internal/config/... ./internal/database/... ./internal/amneziawgnet/... ./internal/openvpn/... ./internal/trusttunnel/... ./internal/sub/... ./internal/web/controller/... ./internal/web/service/...)
 (cd panel-src/frontend && npm run typecheck && npm run lint && npm test)
 ```
+
+### Дополнительные регрессионные проверки `v1.10.0` (`ADR-022`)
+- **Go:** `panel-src/internal/trusttunnel/config_test.go` (`[forward_protocol.socks5]`), `panel-src/internal/web/service/trusttunnel_socks_test.go` (`auth: password` + `udp: true` + `sniffing routeOnly`), `panel-src/internal/web/controller/cascade_test.go` (`/resync`, `/delete`, `exit-cascade-bundle.json`, OpenAPI contract).
+- **Frontend (`Vitest`):** `panel-src/frontend/src/test/cascade-page.test.tsx` (рендер `<AppSidebar />` на `/cascade`, кнопки `Restore Sync` и `Delete Cascade` при drift/ошибке, инвалидация `keys.inbounds.options()`).
+- **Python & POSIX shell:** `tests/release/test_cascade_relay.py` (11 тестов, включая `CascadeTransaction` rollback), `tests/release/test_uninstall_and_version_pin.py` (`uninstall --full --dry-run`, `bash -n`, `quick-install.sh --version` и `--uninstall --dry-run`), `tests/recovery/test_installer_and_nginx.py` (синхронизация `Nginx stream`/`http` SHA-256).

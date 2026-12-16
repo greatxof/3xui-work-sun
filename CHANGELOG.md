@@ -2,6 +2,25 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [v1.10.0] — 2026-12-16
+
+### Added
+- **Выделенные каскадные инбаунды `CASCADE-*` и нативный мост `CASCADE-TRUSTTUNNEL` (TT-B, `ADR-022`):**
+  - Локальные инбаунды входного узла (включая локальные `TrustTunnel` и `OpenVPN`) больше никогда не отключаются и продолжают работать напрямую (`direct`).
+  - Каскад создаёт отдельные инбаунды с тегами `CASCADE-*` (`SubSortIndex` `18..22`), доступные для выбора в разделах «Входящие» и «Клиенты»: `CASCADE-VLESS-XHTTP-TLS` (`:443` за Nginx TLS на рандомизированном пути `/assets/cascade-<12hex>/` → `127.0.0.1:19446`), `CASCADE-VLESS-REALITY-VISION` (`:20445/tcp`), нативный `CASCADE-TRUSTTUNNEL` (`:29443` TCP+UDP с `[forward_protocol.socks5]` → Xray loopback SOCKS5 `127.0.0.1:(62900+id)` с `auth: "password"`, `udp: true` и `sniffing routeOnly: true`), плюс опциональные `CASCADE-HYSTERIA2` (`:24444/udp`) и `CASCADE-AMNEZIAWG-3.1` (`:29178/udp`, `10.88.33.0/24`).
+  - Правила маршрутизации каскада привязаны строго к `inboundTag: ["CASCADE-*"]` → `exit-balancer` (fail-closed) с опциональным серверным пресетом `Bypass РФ (ru-direct)`.
+- **Транзакционный откат (`CascadeTransaction`), `resync` и всегда доступное удаление (`delete`):**
+  - Все мутации каскада (`set-exit`, `mode`, `resync`, `disable`, `delete`) выполняются в all-or-nothing транзакции под `cascade.lock` с резервной копией SQLite (Backup API), конфигов Nginx/Xray и `SIGTERM`-ожиданием (`CascadeCommandTimeout = 60s`).
+  - Добавлены эндпоинты `POST /panel/api/cascade/resync` и `POST /panel/api/cascade/delete`, команды CLI `3xui-work-sun cascade resync` (`rollback`) и `cascade delete`, а также кнопки **«Восстановить синхронизацию»** и всегда доступная **«Удалить каскад»** в шапке `/panel/cascade` (включая состояния ошибки и рассинхронизации).
+- **Полное удаление стека (`--uninstall` / `uninstall --full`) и fail-closed пиннинг версий (`--version <tag>`):**
+  - `quick-install.sh --uninstall` (`--purge-all`, `--yes`, `--purge-acme`, `--purge-backups`) и `3xui-work-sun uninstall --full` вызывают единый `uninstall.sh` (копируется в `/opt/3xui-work-sun/uninstall.sh`, самоудаление через временный файл `0700`); расширена зачистка `/usr/local/sbin/{openvpn-errorfree,trusttunnel-endpoint}`, `/etc/sysctl.d/99-3xui-work-sun-ipv6.conf`, `/etc/nftables.d/3xui-work-sun.nft` и стартовых выгрузок `/root/starter-*`; `/var/lib/3xui-preview-acme` сохраняется по умолчанию.
+  - `quick-install.sh [--upgrade] --version <tag>` полностью устраняет split-brain: код скачивается строго с `refs/tags/<tag>.tar.gz`, проверяются Ed25519-подпись `release-manifest.json.sig`, `releaseTag == <tag>`, `releaseStatus == "RELEASED"` и SHA-256 всех `releaseFiles` и бинарников; добавлен защитный барьер даунгрейда (`--allow-downgrade` + проверка `SCHEMA_CONTRACT_VERSION` и активного каскада/TrustTunnel).
+
+### Fixed
+- **Левое меню и тема на `/panel/cascade`:** `CascadePage.tsx` обёрнут в стандартный каркас `<ConfigProvider theme={antdThemeConfig}><Layout><AppSidebar /><Layout className="content-shell">...</Layout></Layout></ConfigProvider>` с автоматической инвалидацией кеша TanStack Query (`keys.inbounds.options()`, `keys.inbounds.root()`, `keys.clients.root()`, `keys.xray.root()`).
+- **Нейтральная терминология UI (`ru-RU` / `en-US`) и OpenAPI:** раздел и заголовки переименованы в «Каскад» / «Cascade», роли — в «Входной узел (Entry / Relay)» и «Выходной узел (Exit)»; упоминание РФ оставлено только в опциональном пресете `Bypass РФ (ru-direct)`.
+- **Устранена ложная рассинхронизация `Nginx stream`:** `release/preview_trusttunnel.py` (`ensure_nginx_trusttunnel_mux443`) переведён на единый `preview_transport.update_managed_stream_config()` с сохранением `trusttunnel_mux443_sni` в `preview-web.json`; в `_probe_live_health()` исправлена проверка `'http2_and_quic'` → `'both'`, а в `_rebuild_entry_http_conf()` и `CASCADE-HYSTERIA2` — единый резолвер ACME-сертификатов `live/3xui-preview`.
+
 ## [v1.9.0] — 2026-12-16
 
 ### Added

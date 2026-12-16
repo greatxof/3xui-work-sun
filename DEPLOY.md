@@ -207,6 +207,9 @@ sudo 3xui-work-sun web rollback --reload-nginx
 
 | Версия | Дата | Ключевые изменения деплоя и решённые эксплуатационные проблемы |
 |---|---|---|
+| **`v1.10.0`** *(CANDIDATE)* | `2026-12-16` | Каскад v2 (`ADR-022`): выделенные `CASCADE-*` инбаунды и нативный `CASCADE-TRUSTTUNNEL` (TT-B `[forward_protocol.socks5]` → Xray loopback `auth=password`) без отключения локальных сервисов, `CascadeTransaction` + `resync`/`delete`, `<AppSidebar />` на `/panel/cascade`, полный деинсталлятор (`quick-install.sh --uninstall`, `3xui-work-sun uninstall --full`, ACME сохраняется по умолчанию) и fail-closed `--version <tag>` (`refs/tags/<tag>.tar.gz`, проверка всех `releaseFiles` SHA-256, `--allow-downgrade`). |
+| **`v1.9.0`** | `2026-12-16` | Веб-интерфейс управления каскадом `/panel/cascade` и REST API `/panel/api/cascade/*` (`ADR-021`) с in-process `Reconcile()` без рестарта `MainPID`. |
+| **`v1.8.0`** | `2026-12-16` | Нативный каскад Xray L7 + TrustTunnel L4 (`ADR-020`), CLI `3xui-work-sun cascade` и синхронизация `uninstall.sh`. |
 | **`v1.7.0`** | `2026-12-07` | Выпущен подписанный релиз 4-профильной ТСПУ-матрицы `TrustTunnel v1.3.1` (`--trusttunnel-profile suite\|single`, `TT-H2-STEALTH`, `TT-QUIC-MOBILE`, `TT-DECOY-SNI`, `TT-MUX443-H2` за `Nginx :443 ssl_preread -> 127.0.0.1:19445`, self-signed `CA:TRUE` пининг `0x08`, `client_random_auth_key` `0x0F`, селективный `nftables` `inet xui_trusttunnel`) и клиентские офлайн-утилиты импорта `tools/trusttunnel-import/`. |
 | **`v1.6.0`** | `2026-12-07` | Базовая интеграция `TrustTunnel` (`v1.3.1`, `x-ui-trusttunnel@.service`, `TRUSTTUNNEL-IPV6` `:28444`, Pure-Go `tt://?`, CI-верификация GPG/SHA-256). |
 | **`v1.5.5`** | `2026-12-05` | Закрыты замечания SonarCloud `S8705`/`S5332` в `preview_transport.py` и `preview_acme.py`; актуализирована post-install документация и подписан `RELEASED` манифест. |
