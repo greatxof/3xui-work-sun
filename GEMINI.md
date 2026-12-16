@@ -46,13 +46,13 @@
 
 ---
 
-## 3. Текущее состояние проекта (Handoff — смена `2026-12-16` / ветка `feat/cascade-web-ui` поверх `v1.8.0`)
+## 3. Текущее состояние проекта (Handoff — смена `2026-12-16` / релиз `v1.9.0` в `main`)
 
-- **Актуальная ветка:** `feat/cascade-web-ui` (ответвлена от чистого `main` / подписанного `v1.8.0` @ `980d887`).
-- **Последний опубликованный и подписанный релиз в `main`:** `v1.8.0` (`releaseStatus: "RELEASED"`, подпись `release-manifest.json.sig` валидна, стенд `h126` работает на `v1.8.0` в чистом `standalone`-режиме). Ветка `feat/cascade-web-ui` содержит полную реализацию веб-интерфейса управления нативным каскадом `RU → DE` (`ADR-021`, целевой релиз `v1.9.0`).
+- **Актуальная ветка:** `main` (подписанный релиз `v1.9.0`, `ADR-021`).
+- **Последний опубликованный и подписанный релиз в `main`:** `v1.9.0` (`releaseStatus: "RELEASED"`, подпись `release-manifest.json.sig` валидна, GitHub Release `v1.9.0` опубликован с мультиархитектурными артефактами `amd64`/`arm64`).
 - **Статус проверок:**
-  - Python-тесты (`test_cascade_relay.py` 10/10, `tests/web` 18/18, `tests/security` 7/7, `tests/protocols` 76/76), Go-тесты (`CGO_ENABLED=0`, `service/cascade_test.go`, `controller/cascade_test.go`, `TestRouteRegistryContract`), Frontend (`tsc --noEmit`, `oxlint` 0 errors/warnings, `vitest` `cascade-page.test.tsx` 2/2) и `secret_scan.py --root .` (`0 findings`) — **OK / PASS**.
-  - Живая E2E-приёмка на Debian 13 (`ssh h126`, `v1.9.0-rc1`) — **8/8 PASS** (включая `0` ошибок `502 Bad Gateway`, неизменный `MainPID` на всех операциях `set-exit` / `mode` / `disable`, `nginx -t`, `Cache-Control: no-store`, `anti-hairpin`, `413` на `> 256 KiB` и `0` остаточных temp-файлов), после чего стенд возвращён в чистый `v1.8.0` `standalone` (`panel=active`, `nginx=active`, `8` VPN-юнитов).
+  - PR #7 (`feat/cascade-web-ui` → `main`) прошёл все 4 джоба CI (`PASS`), `Build Release Artifacts` (`run 49757666549`) прошёл все 6 джобов (`PASS`), `secret_scan.py --root .` (`0 findings`) и `verify_release_consistency.py --local --require-signature` (`CONSISTENT`).
+  - Живая E2E-приёмка на Debian 13 (`ssh h126`) — **8/8 PASS** (включая `0` ошибок `502 Bad Gateway`, неизменный `MainPID` на всех операциях `set-exit` / `mode` / `disable`, `nginx -t`, `Cache-Control: no-store`, `anti-hairpin`, `413` на `> 256 KiB` и `0` остаточных temp-файлов); стенд `h126` обновлён до официального `v1.9.0`.
 
 ### 3.1. Что сделано в этой смене (конкретно)
 1. **Спроектирован и реализован веб-интерфейс управления каскадом `Клиент → RU VPS → DE VPS` (`ADR-021`, `v1.9.0`):**
@@ -61,7 +61,7 @@
    - **React Frontend + OpenAPI (`panel-src/frontend/src/pages/cascade/CascadePage.tsx`, `panelRoutes.tsx`, `api-docs/endpoints.ts`, `public/openapi.json`, `ru-RU.json`, `en-US.json`):** добавлена страница `/panel/cascade` в едином реестре навигации, модальные подтверждения экспорта и отключения, автоочистка буфера JSON, копирование списка `Bypass РФ`, Vitest-тесты `cascade-page.test.tsx` и обновление матрицы CI (`.github/workflows/core-ci.yml`).
 
 ### 3.2. Что незавершено / в работе
-- Ветка `feat/cascade-web-ui` готова к Фазе 1 выпуска `v1.9.0`: локальная генерация и подпись `CANDIDATE`-манифеста внешним ключом `Ed25519` (`DEPLOY.md` §3A), пуш и открытие PR в `main` с ожиданием зелёного CI и подтверждения оператора на Фазу 2.
+- Релиз `v1.9.0` полностью опубликован и развёрнут; активных незавершённых задач нет.
 
 ### 3.3. Известные баги, ограничения и техдолг
 1. **Ложные срабатывания `S1313` (Hardcoded IP) в New Code (`8` замечаний `MINOR` / `LOW`):** В `panel-src/internal/openvpn/types.go` и `release/preview_ipv6_inbounds.py` анализатор отмечает дефолтные RFC 1918 / ULA подсети туннелей (`10.8.11.0`, `10.8.12.0`) и публичные DNS-резолверы (`1.1.1.1`, `8.8.8.8`, `2606:4700:4700::1111`, `2001:4860:4860::8888`). На прохождение Quality Gate не влияют, но требуют либо вынесения в именованные константы/конфиг, либо статуса `Accepted` в UI SonarCloud.
