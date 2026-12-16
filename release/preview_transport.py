@@ -27,6 +27,7 @@ except ImportError:  # pragma: no cover
 XRAY = Path('/opt/3xui-pro-fork/panel/bin/xray-linux-amd64')
 UNIT = Path('/etc/systemd/system/3xui-preview-xray.service')
 STREAM = Path('/etc/nginx/modules-enabled/99-3xui-preview-stream.conf')
+HTTP_CONF = Path('/etc/nginx/conf.d/3xui-pro-fork-preview.conf')
 MODULE = Path('/etc/nginx/modules-enabled/50-mod-stream.conf')
 STATE_DIR = Path('/var/lib/3xui-pro-fork')
 CONFIG = STATE_DIR / 'preview-xray.json'
@@ -37,6 +38,7 @@ HTTPS_PORT = 18443
 PORTS = {'P0': 19440, 'P1': 19441, 'P3': 19443}
 COVER_PORT = 19444
 TRUSTTUNNEL_MUX443_PORT = 19445
+CASCADE_XHTTP_PORT = 19446
 ORIGIN_PORT = 18099
 XHTTP_PATH = '/xhttp/'
 _SNI_HOST_RE = re.compile(r'^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$')
@@ -383,6 +385,7 @@ def update_managed_stream_config(
     stream_path: Path = STREAM,
     state_path: Path = STATE_DIR / 'preview-web.json',
     lock_path: Path = STATE_DIR / 'preview-web.lock',
+    trusttunnel_mux443_sni: str | None = None,
     run_cmd_fn=None,
     reload_nginx: bool = True,
 ) -> dict:
@@ -403,7 +406,11 @@ def update_managed_stream_config(
     def _apply() -> dict:
         previous = safe_stream.read_bytes() if safe_stream.is_file() else None
         if previous == stream_bytes:
-            state_updated = _sync_stream_digest_in_state(safe_state, new_digest)
+            state_updated = _sync_stream_digest_in_state(
+                safe_state,
+                new_digest,
+                trusttunnel_mux443_sni=trusttunnel_mux443_sni,
+            )
             return {
                 'status': 'UNCHANGED',
                 'path': str(safe_stream),
@@ -427,7 +434,11 @@ def update_managed_stream_config(
             else:
                 safe_stream.unlink(missing_ok=True)
             raise
-        state_updated = _sync_stream_digest_in_state(safe_state, new_digest)
+        state_updated = _sync_stream_digest_in_state(
+            safe_state,
+            new_digest,
+            trusttunnel_mux443_sni=trusttunnel_mux443_sni,
+        )
         return {
             'status': 'UPDATED',
             'path': str(safe_stream),
@@ -443,15 +454,127 @@ def update_managed_stream_config(
     return _apply()
 
 
-def _sync_stream_digest_in_state(state_path: Path, stream_sha256: str) -> bool:
+def _sync_stream_digest_in_state(
+    state_path: Path,
+    stream_sha256: str,
+    *,
+    trusttunnel_mux443_sni: str | None = None,
+) -> bool:
     if not state_path.is_file():
         return False
     state = json.loads(state_path.read_text(encoding='utf-8'))
+    if not isinstance(state, dict):
+        return False
+    changed = False
     transport_meta = state.get('transport')
-    if not isinstance(transport_meta, dict):
+    if isinstance(transport_meta, dict) and transport_meta.get('stream') != stream_sha256:
+        transport_meta['stream'] = stream_sha256
+        changed = True
+    if trusttunnel_mux443_sni is not None:
+        clean_sni = str(trusttunnel_mux443_sni).strip().lower()
+        layout = state.get('layout')
+        if isinstance(layout, dict):
+            if clean_sni and layout.get('trusttunnel_mux443_sni') != clean_sni:
+                layout['trusttunnel_mux443_sni'] = clean_sni
+                changed = True
+            elif not clean_sni and 'trusttunnel_mux443_sni' in layout:
+                layout.pop('trusttunnel_mux443_sni', None)
+                changed = True
+    if not changed:
         return False
-    if transport_meta.get('stream') == stream_sha256:
-        return False
-    transport_meta['stream'] = stream_sha256
     _atomic_write_bytes(state_path, (json.dumps(state) + '\n').encode('utf-8'), 0o600)
     return True
+
+
+def update_managed_http_config(
+    http_bytes: bytes,
+    *,
+    http_path: Path = HTTP_CONF,
+    state_path: Path = STATE_DIR / 'preview-web.json',
+    lock_path: Path = STATE_DIR / 'preview-web.lock',
+    cascade_xhttp_path: str | None = None,
+    clear_cascade_xhttp_path: bool = False,
+    run_cmd_fn=None,
+    reload_nginx: bool = True,
+) -> dict:
+    """Atomically update 3xui-pro-fork-preview.conf, verify nginx -t, and sync preview-web.json SHA-256."""
+    safe_http = path_safety.safe_confined_path(http_path)
+    safe_state = path_safety.safe_confined_path(state_path)
+    safe_lock = path_safety.safe_confined_path(lock_path)
+    if safe_http.is_symlink():
+        raise RuntimeError(f'refusing symlink Nginx HTTP config: {safe_http}')
+    if safe_state.is_symlink():
+        raise RuntimeError(f'refusing symlink preview-web state: {safe_state}')
+
+    runner = run_cmd_fn or (
+        lambda argv: subprocess.run(list(argv), capture_output=True, text=True, timeout=20, check=False)
+    )
+    new_digest = hashlib.sha256(http_bytes).hexdigest()
+
+    def _sync_http_state() -> bool:
+        if not safe_state.is_file():
+            return False
+        state = json.loads(safe_state.read_text(encoding='utf-8'))
+        if not isinstance(state, dict):
+            return False
+        changed = False
+        if state.get('nginx') != new_digest:
+            state['nginx'] = new_digest
+            changed = True
+        layout = state.get('layout')
+        if isinstance(layout, dict):
+            if clear_cascade_xhttp_path:
+                if 'cascade_xhttp_path' in layout:
+                    layout.pop('cascade_xhttp_path', None)
+                    changed = True
+            elif cascade_xhttp_path is not None:
+                clean_path = str(cascade_xhttp_path).strip()
+                if clean_path and layout.get('cascade_xhttp_path') != clean_path:
+                    layout['cascade_xhttp_path'] = clean_path
+                    changed = True
+        if not changed:
+            return False
+        _atomic_write_bytes(safe_state, (json.dumps(state) + '\n').encode('utf-8'), 0o600)
+        return True
+
+    def _apply() -> dict:
+        previous = safe_http.read_bytes() if safe_http.is_file() else None
+        if previous == http_bytes:
+            state_updated = _sync_http_state()
+            return {
+                'status': 'UNCHANGED',
+                'path': str(safe_http),
+                'sha256': new_digest,
+                'stateUpdated': state_updated,
+            }
+        _atomic_write_bytes(safe_http, http_bytes, 0o644)
+        try:
+            test_res = runner(['nginx', '-t'])
+            if test_res.returncode != 0:
+                detail = (test_res.stderr or test_res.stdout or '').strip()
+                raise RuntimeError(f'nginx -t failed for managed HTTP config: {detail}')
+            if reload_nginx:
+                rel_res = runner(['systemctl', 'reload', 'nginx'])
+                if rel_res.returncode != 0:
+                    detail = (rel_res.stderr or rel_res.stdout or '').strip()
+                    raise RuntimeError(f'systemctl reload nginx failed: {detail}')
+        except Exception:
+            if previous is not None:
+                _atomic_write_bytes(safe_http, previous, 0o644)
+            else:
+                safe_http.unlink(missing_ok=True)
+            raise
+        state_updated = _sync_http_state()
+        return {
+            'status': 'UPDATED',
+            'path': str(safe_http),
+            'sha256': new_digest,
+            'stateUpdated': state_updated,
+        }
+
+    if fcntl is not None and safe_lock.parent.is_dir():
+        fd = os.open(safe_lock, os.O_CREAT | os.O_RDWR | getattr(os, 'O_NOFOLLOW', 0), 0o600)
+        with os.fdopen(fd, 'r+') as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            return _apply()
+    return _apply()

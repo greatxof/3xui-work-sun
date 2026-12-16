@@ -17,12 +17,14 @@ import urllib.request
 try:
     import path_safety
     import preview_panel_api
+    import preview_transport
     import recovery_journal
     import sub_sort_order
     import vps_geo_remark
 except ImportError:  # pragma: no cover
     from release import path_safety
     from release import preview_panel_api
+    from release import preview_transport
     from release import recovery_journal
     from release import sub_sort_order
     from release import vps_geo_remark
@@ -42,6 +44,8 @@ TRUSTTUNNEL_DEFAULT_DNS = [
 ]
 _LOOPBACK_IPV4 = str(ipaddress.IPv4Address(bytes((127, 0, 0, 1))))
 DEFAULT_PANEL_STATE_FILE = Path('/var/lib/3xui-pro-fork/preview-panel.json')
+DEFAULT_WEB_STATE_FILE = Path('/var/lib/3xui-pro-fork/preview-web.json')
+DEFAULT_WEB_LOCK_FILE = Path('/var/lib/3xui-pro-fork/preview-web.lock')
 DEFAULT_NGINX_STREAM_CONF = Path('/etc/nginx/modules-enabled/99-3xui-preview-stream.conf')
 
 TRUSTTUNNEL_SUITE_TAG_H2_STEALTH = 'TT-H2-STEALTH'
@@ -577,10 +581,12 @@ def ensure_nginx_trusttunnel_mux443(
     mux_sni: str,
     *,
     stream_conf_path: Path = DEFAULT_NGINX_STREAM_CONF,
+    web_state_path: Path = DEFAULT_WEB_STATE_FILE,
+    web_lock_path: Path = DEFAULT_WEB_LOCK_FILE,
     mux_port: int = TRUSTTUNNEL_MUX443_PORT,
     run_cmd_fn=None,
 ) -> dict:
-    """Idempotently add `<mux_sni> 127.0.0.1:<mux_port>;` to Nginx stream ssl_preread map."""
+    """Idempotently add `<mux_sni> 127.0.0.1:<mux_port>;` to Nginx stream ssl_preread map and sync preview-web.json."""
     clean_sni = str(mux_sni or '').strip().lower()
     if not _is_dns_fqdn(clean_sni):
         raise TrustTunnelProvisionError(f'invalid TrustTunnel mux443 SNI: {mux_sni!r}')
@@ -590,38 +596,44 @@ def ensure_nginx_trusttunnel_mux443(
 
     original = safe_path.read_text(encoding='utf-8')
     route_line = f'        {clean_sni} {_LOOPBACK_IPV4}:{int(mux_port)};'
-    if re.search(rf'^\s*{re.escape(clean_sni)}\s+{re.escape(_LOOPBACK_IPV4)}:{int(mux_port)};\s*$', original, re.M):
-        return {'status': 'UNCHANGED', 'path': str(safe_path), 'sni': clean_sni, 'port': int(mux_port)}
+    already_present = bool(
+        re.search(rf'^\s*{re.escape(clean_sni)}\s+{re.escape(_LOOPBACK_IPV4)}:{int(mux_port)};\s*$', original, re.M)
+    )
+    if already_present:
+        updated_bytes = original.encode('utf-8')
+    else:
+        # Guard against colliding with an existing SNI entry in the map block.
+        if re.search(rf'^\s*{re.escape(clean_sni)}\s+\S+;\s*$', original, re.M):
+            raise TrustTunnelProvisionError(
+                f'TrustTunnel mux443 SNI {clean_sni!r} already mapped in {safe_path}; refusing overwrite'
+            )
 
-    # Guard against colliding with an existing SNI entry in the map block.
-    if re.search(rf'^\s*{re.escape(clean_sni)}\s+\S+;\s*$', original, re.M):
-        raise TrustTunnelProvisionError(
-            f'TrustTunnel mux443 SNI {clean_sni!r} already mapped in {safe_path}; refusing overwrite'
-        )
-
-    anchor = re.search(r'^(\s*default\s+\S+;\s*)$', original, re.M)
-    if not anchor:
-        raise TrustTunnelProvisionError(f'cannot locate `default` backend in {safe_path}')
-
-    updated = original[:anchor.start()] + route_line + '\n' + original[anchor.start():]
-    _atomic_write_text(safe_path, updated, mode=0o644)
+        anchor = re.search(r'^(\s*default\s+\S+;\s*)$', original, re.M)
+        if not anchor:
+            raise TrustTunnelProvisionError(f'cannot locate `default` backend in {safe_path}')
+        updated_bytes = (original[:anchor.start()] + route_line + '\n' + original[anchor.start():]).encode('utf-8')
 
     runner = run_cmd_fn or (
         lambda args: subprocess.run(list(args), capture_output=True, text=True, timeout=15)
     )
-    test_res = runner(['nginx', '-t'])
-    if test_res.returncode != 0:
-        _atomic_write_text(safe_path, original, mode=0o644)
-        raise TrustTunnelProvisionError(
-            f'nginx -t failed after adding TrustTunnel mux443 SNI {clean_sni}: {(test_res.stderr or test_res.stdout).strip()}'
+    try:
+        res = preview_transport.update_managed_stream_config(
+            updated_bytes,
+            stream_path=safe_path,
+            state_path=web_state_path,
+            lock_path=web_lock_path,
+            trusttunnel_mux443_sni=clean_sni,
+            run_cmd_fn=runner,
         )
-    reload_res = runner(['systemctl', 'reload', 'nginx'])
-    if reload_res.returncode != 0:
-        _atomic_write_text(safe_path, original, mode=0o644)
-        raise TrustTunnelProvisionError(
-            f'systemctl reload nginx failed for TrustTunnel mux443: {(reload_res.stderr or reload_res.stdout).strip()}'
-        )
-    return {'status': 'UPDATED', 'path': str(safe_path), 'sni': clean_sni, 'port': int(mux_port)}
+    except RuntimeError as exc:
+        raise TrustTunnelProvisionError(str(exc)) from exc
+    return {
+        'status': res['status'],
+        'path': str(safe_path),
+        'sni': clean_sni,
+        'port': int(mux_port),
+        'stateUpdated': bool(res.get('stateUpdated')),
+    }
 
 
 def provision_trusttunnel_suite(

@@ -19,11 +19,16 @@ PANEL_STATE = DATA / 'preview-panel.json'
 WORK_SUN_WEB_ROOT = Path('/var/www/3xui-work-sun/active')
 LEGACY_WEB_ROOT = Path('/var/www/3xui-pro-fork/decoy')
 DEFAULT_XHTTP_PATH = '/xhttp/'
+CASCADE_XHTTP_PORT = 19446
 _XHTTP_PATH_RE = re.compile(r'^/[A-Za-z0-9/_-]+/$')
 
 
 def generate_random_xhttp_path():
     return f'/assets/stream-{secrets.token_hex(6)}/'
+
+
+def generate_random_cascade_xhttp_path():
+    return f'/assets/cascade-{secrets.token_hex(6)}/'
 
 
 def resolve_web_root(use_work_sun_web=None):
@@ -201,11 +206,18 @@ def panel_setup(domain, spec, fresh, atomic, regular, inspect):
 
 
 def nginx(domain, port, sandbox, subscriptions, address, spec, use_work_sun_web=None,
-          ipv6_enabled=False, xhttp_path=None, alt_svc_h3=True):
+          ipv6_enabled=False, xhttp_path=None, alt_svc_h3=True, cascade_xhttp_path=None):
     sub = spec['subscription_domain']
     eff_xhttp_path = xhttp_path or spec.get('xhttp_path') or DEFAULT_XHTTP_PATH
     if not _XHTTP_PATH_RE.fullmatch(eff_xhttp_path):
         raise RuntimeError(f'invalid XHTTP path: {eff_xhttp_path!r}')
+    eff_cascade_xhttp_path = cascade_xhttp_path if cascade_xhttp_path is not None else spec.get('cascade_xhttp_path')
+    if eff_cascade_xhttp_path:
+        eff_cascade_xhttp_path = str(eff_cascade_xhttp_path).strip()
+        if not _XHTTP_PATH_RE.fullmatch(eff_cascade_xhttp_path):
+            raise RuntimeError(f'invalid cascade XHTTP path: {eff_cascade_xhttp_path!r}')
+        if eff_cascade_xhttp_path == eff_xhttp_path:
+            raise RuntimeError('cascade XHTTP path collides with primary XHTTP path')
     challenge = "location ^~ /.well-known/acme-challenge/ { root /var/www/3xui-pro-fork/decoy; try_files $uri =404; }"
     private_logs = 'access_log off; error_log /dev/null crit;'
     site_root = site_root_locations(use_work_sun_web, alt_svc_h3=alt_svc_h3)
@@ -237,6 +249,12 @@ def nginx(domain, port, sandbox, subscriptions, address, spec, use_work_sun_web=
         f"        grpc_set_header Host {domain}; client_max_body_size 0;\n"
         "        grpc_read_timeout 600s; grpc_send_timeout 600s; grpc_socket_keepalive on; }"
     )
+    if eff_cascade_xhttp_path:
+        xhttp_location += (
+            f"\n    location ^~ {eff_cascade_xhttp_path} {{ access_log off; grpc_pass grpc://127.0.0.1:{CASCADE_XHTTP_PORT};\n"
+            f"        grpc_set_header Host {domain}; client_max_body_size 0;\n"
+            "        grpc_read_timeout 600s; grpc_send_timeout 600s; grpc_socket_keepalive on; }"
+        )
     panel_locations = f"""location = {panel.rstrip('/')} {{ return 308 {panel}; }}
     location ^~ {panel} {{
         proxy_pass http://127.0.0.1:{web_port};

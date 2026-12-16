@@ -64,6 +64,37 @@ func TestRenderVPNTOMLIPv6Bind(t *testing.T) {
 	}
 }
 
+func TestRenderVPNTOMLSocks5ForwardMode(t *testing.T) {
+	inst := Instance{
+		Id:     21,
+		Tag:    "CASCADE-TRUSTTUNNEL",
+		Listen: "",
+		Port:   29443,
+		Enable: true,
+		Settings: InboundSettings{
+			Hostname:            "entry.example.com",
+			ListenProtocolsMode: ListenProtocolsBoth,
+			ForwardMode:         ForwardModeSocks5,
+		},
+	}
+	out, err := RenderVPNTOML(inst, "/etc/x-ui/trusttunnel/instance-21")
+	if err != nil {
+		t.Fatalf("RenderVPNTOML socks5: %v", err)
+	}
+	for _, want := range []string{
+		"[forward_protocol.socks5]",
+		`address = "127.0.0.1:62921"`,
+		"extended_auth = false",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("socks5 vpn.toml missing %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "direct = {}") {
+		t.Fatalf("socks5 vpn.toml must not emit direct forward_protocol:\n%s", out)
+	}
+}
+
 func TestRenderCredentialsTOMLPreventsInjection(t *testing.T) {
 	malicious := ClientSettings{
 		Email:    "evil",

@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
   Button,
   Card,
   Checkbox,
   Col,
+  ConfigProvider,
   Descriptions,
   Input,
+  Layout,
   Modal,
   Row,
   Segmented,
@@ -31,13 +34,19 @@ import {
   ReloadOutlined,
   SafetyCertificateOutlined,
   SwapOutlined,
+  SyncOutlined,
 } from '@ant-design/icons';
 
 import { httpRequest } from '@/api/http-init';
+import { keys } from '@/api/queryKeys';
+import { useTheme } from '@/hooks/useTheme';
+import AppSidebar from '@/layouts/AppSidebar';
 import { FileManager, HttpUtil } from '@/utils';
 import type {
   CascadeDryRunResult,
   CascadeIPFamily,
+  CascadeInboundItem,
+  CascadeRoutingPreset,
   CascadeStatus,
   CascadeTrunkStatus,
   CascadeTrustTunnelItem,
@@ -60,6 +69,8 @@ function buildTomlExclusions(domains: string[], cidrs: string[]): string {
 
 export default function CascadePage() {
   const { t } = useTranslation();
+  const { isDark, isUltra, antdThemeConfig } = useTheme();
+  const queryClient = useQueryClient();
   const [messageApi, messageContextHolder] = message.useMessage();
 
   const [status, setStatus] = useState<CascadeStatus | null>(null);
@@ -67,20 +78,31 @@ export default function CascadePage() {
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
-  // DE export modal
+  // Exit bundle export modal
   const [exportModalOpen, setExportModalOpen] = useState(false);
 
-  // RU setup form state
+  // Entry setup form state
   const [inputMode, setInputMode] = useState<'file' | 'paste'>('file');
   const [bundleText, setBundleText] = useState('');
   const [bundleFileMeta, setBundleFileMeta] = useState<{ name: string; size: number } | null>(null);
   const [ipFamily, setIpFamily] = useState<CascadeIPFamily>('ipv4');
-  const [ttPreset, setTtPreset] = useState<'ru-direct' | 'all-tunnel'>('ru-direct');
+  const [routingPreset, setRoutingPreset] = useState<CascadeRoutingPreset>('ru-direct');
+  const [enableTrustTunnel, setEnableTrustTunnel] = useState(true);
+  const [enableHysteria2, setEnableHysteria2] = useState(false);
+  const [enableAmneziaWG, setEnableAmneziaWG] = useState(false);
   const [dryRunResult, setDryRunResult] = useState<CascadeDryRunResult | null>(null);
 
-  // Disable modal
+  // Disable & Delete modals
   const [disableModalOpen, setDisableModalOpen] = useState(false);
   const [purgeState, setPurgeState] = useState(false);
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+
+  const invalidatePanelQueries = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: keys.inbounds.root() });
+    void queryClient.invalidateQueries({ queryKey: keys.inbounds.options() });
+    void queryClient.invalidateQueries({ queryKey: keys.clients.root() });
+    void queryClient.invalidateQueries({ queryKey: keys.xray.root() });
+  }, [queryClient]);
 
   const loadStatus = useCallback(async () => {
     setLoading(true);
@@ -126,7 +148,7 @@ export default function CascadePage() {
     setBundleFileMeta(null);
   }, []);
 
-  const handleExportDEBundle = async () => {
+  const handleExportExitBundle = async () => {
     setBusyAction('export');
     try {
       const resp = await httpRequest(
@@ -151,7 +173,7 @@ export default function CascadePage() {
         typeof payload === 'string'
           ? payload
           : `${JSON.stringify(payload, null, 2)}\n`;
-      FileManager.downloadTextFile(serialized, 'de-cascade-bundle.json', {
+      FileManager.downloadTextFile(serialized, 'exit-cascade-bundle.json', {
         type: 'application/json',
       });
       setExportModalOpen(false);
@@ -177,7 +199,15 @@ export default function CascadePage() {
     try {
       const res = await HttpUtil.post<CascadeDryRunResult>(
         '/panel/api/cascade/dry-run',
-        { bundle: trimmed, ipFamily, ttPreset },
+        {
+          bundle: trimmed,
+          ipFamily,
+          ttPreset: routingPreset,
+          routingPreset,
+          enableTrustTunnel,
+          enableHysteria2,
+          enableAmneziaWG,
+        },
         { headers: JSON_HEADERS, silent: true },
       );
       if (!res.success || !res.obj) {
@@ -192,7 +222,6 @@ export default function CascadePage() {
           domain: res.obj.exitDomain,
           ip: res.obj.resolvedExitAddress,
           trunks: String(res.obj.xrayTrunks.length),
-          tt: String(res.obj.trustTunnelRelayed.length),
         }),
       );
     } finally {
@@ -211,7 +240,15 @@ export default function CascadePage() {
     try {
       const res = await HttpUtil.post<CascadeStatus>(
         '/panel/api/cascade/set-exit',
-        { bundle: trimmed, ipFamily, ttPreset },
+        {
+          bundle: trimmed,
+          ipFamily,
+          ttPreset: routingPreset,
+          routingPreset,
+          enableTrustTunnel,
+          enableHysteria2,
+          enableAmneziaWG,
+        },
         { headers: JSON_HEADERS, silent: true },
       );
       // Clear secret bundle buffer immediately after submission regardless of outcome.
@@ -221,9 +258,11 @@ export default function CascadePage() {
         const msg = res.msg || t('pages.cascade.errors.applyFailed');
         setErrorBanner(msg);
         messageApi.error(msg);
+        invalidatePanelQueries();
         return;
       }
       setStatus(res.obj);
+      invalidatePanelQueries();
       messageApi.success(t('pages.cascade.ruCard.applied'));
     } finally {
       setBusyAction(null);
@@ -247,7 +286,31 @@ export default function CascadePage() {
         return;
       }
       setStatus(res.obj);
+      invalidatePanelQueries();
       messageApi.success(t('pages.cascade.mode.switched'));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleResync = async () => {
+    setBusyAction('resync');
+    setErrorBanner(null);
+    try {
+      const res = await HttpUtil.post<CascadeStatus>(
+        '/panel/api/cascade/resync',
+        {},
+        { headers: JSON_HEADERS, silent: true },
+      );
+      if (!res.success || !res.obj) {
+        const msg = res.msg || t('pages.cascade.errors.resyncFailed');
+        setErrorBanner(msg);
+        messageApi.error(msg);
+        return;
+      }
+      setStatus(res.obj);
+      invalidatePanelQueries();
+      messageApi.success(t('pages.cascade.resync.success'));
     } finally {
       setBusyAction(null);
     }
@@ -271,7 +334,34 @@ export default function CascadePage() {
       setStatus(res.obj);
       setDisableModalOpen(false);
       setPurgeState(false);
+      invalidatePanelQueries();
       messageApi.success(t('pages.cascade.disable.success'));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleDeleteCascade = async () => {
+    setBusyAction('delete');
+    setErrorBanner(null);
+    try {
+      const res = await HttpUtil.post<CascadeStatus>(
+        '/panel/api/cascade/delete',
+        {},
+        { headers: JSON_HEADERS, silent: true },
+      );
+      if (!res.success || !res.obj) {
+        const msg = res.msg || t('pages.cascade.errors.deleteFailed');
+        setErrorBanner(msg);
+        messageApi.error(msg);
+        return;
+      }
+      setStatus(res.obj);
+      setDeleteModalOpen(false);
+      clearBundleBuffer();
+      setDryRunResult(null);
+      invalidatePanelQueries();
+      messageApi.success(t('pages.cascade.delete.success'));
     } finally {
       setBusyAction(null);
     }
@@ -292,6 +382,39 @@ export default function CascadePage() {
     if (status.mode === 'direct') return t('pages.cascade.roles.direct');
     return t('pages.cascade.roles.standalone');
   }, [status, t]);
+
+  const showResyncButton = Boolean(
+    status?.canResync ||
+      status?.nginxStreamSynced === false ||
+      status?.nginxHttpSynced === false ||
+      errorBanner,
+  );
+
+  const cascadeInboundColumns = useMemo(
+    () => [
+      { title: t('pages.cascade.inbounds.tag'), dataIndex: 'tag', key: 'tag' },
+      { title: t('pages.cascade.inbounds.remark'), dataIndex: 'remark', key: 'remark' },
+      {
+        title: t('pages.cascade.inbounds.protocol'),
+        dataIndex: 'protocol',
+        key: 'protocol',
+        render: (val: string) => <Tag>{val.toUpperCase()}</Tag>,
+      },
+      { title: t('pages.cascade.inbounds.port'), dataIndex: 'port', key: 'port' },
+      {
+        title: t('pages.cascade.inbounds.status'),
+        dataIndex: 'enable',
+        key: 'enable',
+        render: (enabled: boolean) =>
+          enabled ? (
+            <Tag color="green">{t('pages.cascade.health.active')}</Tag>
+          ) : (
+            <Tag>{t('pages.cascade.health.inactive')}</Tag>
+          ),
+      },
+    ],
+    [t],
+  );
 
   const trunkColumns = useMemo(
     () => [
@@ -374,401 +497,496 @@ export default function CascadePage() {
 
   const ruDomains = status?.ruDirectDomains ?? [];
   const ruCidrs = status?.ruDirectCidrs ?? [];
+  const cascadeInbounds = status?.cascadeInbounds ?? [];
 
   return (
-    <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+    <ConfigProvider theme={antdThemeConfig}>
       {messageContextHolder}
-
-      <Card
-        loading={loading && !status}
-        title={
-          <Space size="small">
-            <DeploymentUnitOutlined aria-hidden />
-            <span>{t('pages.cascade.statusCard')}</span>
-            <Tag color={formatRoleColor(status?.mode)}>{roleLabel}</Tag>
-          </Space>
-        }
-        extra={
-          <Space wrap size="small">
-            {status?.enabled && (
-              <>
-                <Segmented
-                  value={status.mode === 'direct' ? 'direct' : 'cascade'}
-                  disabled={busyAction !== null}
-                  options={[
-                    { label: t('pages.cascade.mode.cascade'), value: 'cascade' },
-                    { label: t('pages.cascade.mode.direct'), value: 'direct' },
-                  ]}
-                  onChange={(val) => void handleModeSwitch(val as 'cascade' | 'direct')}
-                />
-                <Button
-                  danger
-                  icon={<DeleteOutlined aria-hidden />}
-                  disabled={busyAction !== null}
-                  onClick={() => setDisableModalOpen(true)}
-                >
-                  {t('pages.cascade.disable.button')}
-                </Button>
-              </>
-            )}
-            <Button
-              icon={<ReloadOutlined aria-hidden />}
-              loading={loading}
-              disabled={busyAction !== null}
-              onClick={() => void loadStatus()}
-            >
-              {t('pages.cascade.refresh')}
-            </Button>
-          </Space>
-        }
-      >
-        <Typography.Paragraph type="secondary" style={{ marginTop: 0 }}>
-          {t('pages.cascade.subtitle')}
-        </Typography.Paragraph>
-
-        {errorBanner && (
-          <Alert
-            type="error"
-            showIcon
-            closable
-            onClose={() => setErrorBanner(null)}
-            title={errorBanner}
-            style={{ marginBottom: 16 }}
-          />
-        )}
-
-        <Descriptions bordered size="small" column={{ xs: 1, sm: 2, lg: 3 }}>
-          <Descriptions.Item label={t('pages.cascade.fields.role')}>
-            <Tag color={formatRoleColor(status?.mode)}>{roleLabel}</Tag>
-          </Descriptions.Item>
-          <Descriptions.Item label={t('pages.cascade.fields.exitNode')}>
-            {status?.exitDomain ? (
-              <span>
-                {status.exitDomain} ({status.resolvedExitAddress || '—'})
-              </span>
-            ) : (
-              '—'
-            )}
-          </Descriptions.Item>
-          <Descriptions.Item label={t('pages.cascade.fields.ipFamily')}>
-            {status?.ipFamily ? status.ipFamily.toUpperCase() : '—'}
-          </Descriptions.Item>
-          <Descriptions.Item label={t('pages.cascade.fields.nginxStream')}>
-            {status?.nginxStreamSynced === true ? (
-              <Tag color="green">{t('pages.cascade.health.synced')}</Tag>
-            ) : status?.nginxStreamSynced === false ? (
-              <Tag color="red">{t('pages.cascade.health.drift')}</Tag>
-            ) : (
-              <Tag>{t('pages.cascade.health.unknown')}</Tag>
-            )}
-          </Descriptions.Item>
-          <Descriptions.Item label={t('pages.cascade.fields.nftables')}>
-            {!status?.nftablesRequired ? (
-              <Tag>{t('pages.cascade.health.notRequired')}</Tag>
-            ) : status.nftablesActive ? (
-              <Tag color="green">{t('pages.cascade.health.active')}</Tag>
-            ) : (
-              <Tag color="red">{t('pages.cascade.health.inactive')}</Tag>
-            )}
-          </Descriptions.Item>
-          <Descriptions.Item label={t('pages.cascade.fields.ttProfiles')}>
-            <Space size="small">
-              <Typography.Text strong>{status?.trustTunnelProfileCount ?? 0}</Typography.Text>
-              {status?.ttPreset && <Tag>{status.ttPreset}</Tag>}
-            </Space>
-          </Descriptions.Item>
-        </Descriptions>
-
-        {status?.enabled && status.xrayTrunks.length > 0 && (
-          <div style={{ marginTop: 16 }}>
-            <Typography.Text strong style={{ display: 'block', marginBottom: 8 }}>
-              {t('pages.cascade.trunks.title')}
-            </Typography.Text>
-            <Table<CascadeTrunkStatus>
-              size="small"
-              pagination={false}
-              rowKey={(row) => row.id}
-              dataSource={status.xrayTrunks}
-              columns={trunkColumns}
-            />
-          </div>
-        )}
-      </Card>
-
-      <Row gutter={[16, 16]}>
-        <Col xs={24} lg={10}>
-          <Card
-            style={{ height: '100%' }}
-            title={
-              <Space size="small">
-                <CloudDownloadOutlined aria-hidden />
-                <span>{t('pages.cascade.deCard.title')}</span>
-              </Space>
-            }
-          >
-            <Typography.Paragraph type="secondary">
-              {t('pages.cascade.deCard.desc')}
-            </Typography.Paragraph>
-
-            {status?.enabled && (
-              <Alert
-                type="warning"
-                showIcon
-                style={{ marginBottom: 16 }}
-                title={t('pages.cascade.deCard.blockedOnActiveRu')}
-              />
-            )}
-
-            <Button
-              type="primary"
-              icon={<CloudDownloadOutlined aria-hidden />}
-              disabled={Boolean(status?.enabled) || busyAction !== null}
-              loading={busyAction === 'export'}
-              onClick={() => setExportModalOpen(true)}
-            >
-              {t('pages.cascade.deCard.button')}
-            </Button>
-          </Card>
-        </Col>
-
-        <Col xs={24} lg={14}>
-          <Card
-            style={{ height: '100%' }}
-            title={
-              <Space size="small">
-                <CloudUploadOutlined aria-hidden />
-                <span>{t('pages.cascade.ruCard.title')}</span>
-              </Space>
-            }
-          >
-            <Typography.Paragraph type="secondary">
-              {t('pages.cascade.ruCard.desc')}
-            </Typography.Paragraph>
-
+      <Layout className={`cascade-page${isDark ? ' is-dark' : ''}${isUltra ? ' is-ultra' : ''}`}>
+        <AppSidebar />
+        <Layout className="content-shell">
+          <Layout.Content id="content-layout" className="content-area">
             <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-              <Segmented
-                value={inputMode}
-                disabled={busyAction !== null}
-                options={[
-                  { label: t('pages.cascade.ruCard.inputFile'), value: 'file' },
-                  { label: t('pages.cascade.ruCard.inputPaste'), value: 'paste' },
-                ]}
-                onChange={(v) => setInputMode(v as 'file' | 'paste')}
-              />
+              <Card
+                loading={loading && !status}
+                title={
+                  <Space size="small">
+                    <DeploymentUnitOutlined aria-hidden />
+                    <span>{t('pages.cascade.statusCard')}</span>
+                    <Tag color={formatRoleColor(status?.mode)}>{roleLabel}</Tag>
+                  </Space>
+                }
+                extra={
+                  <Space wrap size="small">
+                    {status?.enabled && (
+                      <>
+                        <Segmented
+                          value={status.mode === 'direct' ? 'direct' : 'cascade'}
+                          disabled={busyAction !== null}
+                          options={[
+                            { label: t('pages.cascade.mode.cascade'), value: 'cascade' },
+                            { label: t('pages.cascade.mode.direct'), value: 'direct' },
+                          ]}
+                          onChange={(val) => void handleModeSwitch(val as 'cascade' | 'direct')}
+                        />
+                        <Button
+                          disabled={busyAction !== null}
+                          onClick={() => setDisableModalOpen(true)}
+                        >
+                          {t('pages.cascade.disable.button')}
+                        </Button>
+                      </>
+                    )}
+                    {showResyncButton && (
+                      <Button
+                        icon={<SyncOutlined aria-hidden />}
+                        loading={busyAction === 'resync'}
+                        disabled={busyAction !== null}
+                        onClick={() => void handleResync()}
+                      >
+                        {t('pages.cascade.resync.button')}
+                      </Button>
+                    )}
+                    <Button
+                      danger
+                      icon={<DeleteOutlined aria-hidden />}
+                      loading={busyAction === 'delete'}
+                      disabled={busyAction !== null}
+                      onClick={() => setDeleteModalOpen(true)}
+                    >
+                      {t('pages.cascade.delete.button')}
+                    </Button>
+                    <Button
+                      icon={<ReloadOutlined aria-hidden />}
+                      loading={loading}
+                      disabled={busyAction !== null}
+                      onClick={() => void loadStatus()}
+                    >
+                      {t('pages.cascade.refresh')}
+                    </Button>
+                  </Space>
+                }
+              >
+                <Typography.Paragraph type="secondary" style={{ marginTop: 0 }}>
+                  {t('pages.cascade.subtitle')}
+                </Typography.Paragraph>
 
-              {inputMode === 'file' ? (
-                <Upload.Dragger
-                  accept=".json,application/json"
-                  maxCount={1}
-                  showUploadList={false}
-                  disabled={busyAction !== null}
-                  beforeUpload={(file) => {
-                    if (file.size > MAX_BUNDLE_BYTES) {
-                      messageApi.error(t('pages.cascade.errors.fileTooLarge'));
-                      return Upload.LIST_IGNORE;
+                {errorBanner && (
+                  <Alert
+                    type="error"
+                    showIcon
+                    closable
+                    onClose={() => setErrorBanner(null)}
+                    title={errorBanner}
+                    style={{ marginBottom: 16 }}
+                  />
+                )}
+
+                <Descriptions bordered size="small" column={{ xs: 1, sm: 2, lg: 3 }}>
+                  <Descriptions.Item label={t('pages.cascade.fields.role')}>
+                    <Tag color={formatRoleColor(status?.mode)}>{roleLabel}</Tag>
+                  </Descriptions.Item>
+                  <Descriptions.Item label={t('pages.cascade.fields.exitNode')}>
+                    {status?.exitDomain ? (
+                      <span>
+                        {status.exitDomain} ({status.resolvedExitAddress || '—'})
+                      </span>
+                    ) : (
+                      '—'
+                    )}
+                  </Descriptions.Item>
+                  <Descriptions.Item label={t('pages.cascade.fields.ipFamily')}>
+                    {status?.ipFamily ? status.ipFamily.toUpperCase() : '—'}
+                  </Descriptions.Item>
+                  <Descriptions.Item label={t('pages.cascade.fields.nginxStream')}>
+                    {status?.nginxStreamSynced === true ? (
+                      <Tag color="green">{t('pages.cascade.health.synced')}</Tag>
+                    ) : status?.nginxStreamSynced === false ? (
+                      <Tag color="red">{t('pages.cascade.health.drift')}</Tag>
+                    ) : (
+                      <Tag>{t('pages.cascade.health.unknown')}</Tag>
+                    )}
+                  </Descriptions.Item>
+                  <Descriptions.Item label={t('pages.cascade.fields.nginxHttp')}>
+                    {status?.nginxHttpSynced === true ? (
+                      <Tag color="green">{t('pages.cascade.health.synced')}</Tag>
+                    ) : status?.nginxHttpSynced === false ? (
+                      <Tag color="red">{t('pages.cascade.health.drift')}</Tag>
+                    ) : (
+                      <Tag>{t('pages.cascade.health.unknown')}</Tag>
+                    )}
+                  </Descriptions.Item>
+                  <Descriptions.Item label={t('pages.cascade.fields.ttProfiles')}>
+                    <Space size="small">
+                      <Typography.Text strong>{cascadeInbounds.length}</Typography.Text>
+                      {(status?.routingPreset || status?.ttPreset) && (
+                        <Tag>{status?.routingPreset || status?.ttPreset}</Tag>
+                      )}
+                    </Space>
+                  </Descriptions.Item>
+                </Descriptions>
+
+                {cascadeInbounds.length > 0 && (
+                  <div style={{ marginTop: 16 }}>
+                    <Typography.Text strong style={{ display: 'block', marginBottom: 8 }}>
+                      {t('pages.cascade.inbounds.title')}
+                    </Typography.Text>
+                    <Table<CascadeInboundItem>
+                      size="small"
+                      pagination={false}
+                      rowKey={(row) => `${row.id}-${row.tag}`}
+                      dataSource={cascadeInbounds}
+                      columns={cascadeInboundColumns}
+                    />
+                  </div>
+                )}
+
+                {status?.enabled && (status.xrayTrunks?.length ?? 0) > 0 && (
+                  <div style={{ marginTop: 16 }}>
+                    <Typography.Text strong style={{ display: 'block', marginBottom: 8 }}>
+                      {t('pages.cascade.trunks.title')}
+                    </Typography.Text>
+                    <Table<CascadeTrunkStatus>
+                      size="small"
+                      pagination={false}
+                      rowKey={(row) => row.id}
+                      dataSource={status.xrayTrunks}
+                      columns={trunkColumns}
+                    />
+                  </div>
+                )}
+              </Card>
+
+              <Row gutter={[16, 16]}>
+                <Col xs={24} lg={10}>
+                  <Card
+                    style={{ height: '100%' }}
+                    title={
+                      <Space size="small">
+                        <CloudDownloadOutlined aria-hidden />
+                        <span>{t('pages.cascade.deCard.title')}</span>
+                      </Space>
                     }
-                    void file.text().then((txt) => {
-                      setBundleText(txt);
-                      setBundleFileMeta({ name: file.name, size: file.size });
-                      setDryRunResult(null);
-                    });
-                    return false;
-                  }}
-                >
-                  <p className="ant-upload-drag-icon">
-                    <InboxOutlined aria-hidden />
-                  </p>
-                  <p className="ant-upload-text">{t('pages.cascade.ruCard.dragText')}</p>
-                  {bundleFileMeta && (
-                    <Tag color="blue">
-                      {t('pages.cascade.ruCard.fileLoaded', {
-                        name: bundleFileMeta.name,
-                        size: String(bundleFileMeta.size),
-                      })}
-                    </Tag>
-                  )}
-                </Upload.Dragger>
-              ) : (
-                <Input.TextArea
-                  rows={5}
-                  aria-label={t('pages.cascade.ruCard.inputPaste')}
-                  value={bundleText}
-                  disabled={busyAction !== null}
-                  placeholder={t('pages.cascade.ruCard.pastePlaceholder')}
-                  onChange={(e) => {
-                    setBundleText(e.target.value);
-                    setDryRunResult(null);
-                  }}
-                />
-              )}
+                  >
+                    <Typography.Paragraph type="secondary">
+                      {t('pages.cascade.deCard.desc')}
+                    </Typography.Paragraph>
 
-              <Row gutter={12}>
-                <Col xs={24} sm={12}>
-                  <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 4 }}>
-                    {t('pages.cascade.ruCard.ipFamilyLabel')}
-                  </Typography.Text>
-                  <Select<CascadeIPFamily>
-                    aria-label={t('pages.cascade.ruCard.ipFamilyLabel')}
-                    style={{ width: '100%' }}
-                    value={ipFamily}
-                    disabled={busyAction !== null}
-                    onChange={setIpFamily}
-                    options={[
-                      { value: 'ipv4', label: 'IPv4' },
-                      { value: 'ipv6', label: 'IPv6' },
-                      { value: 'auto', label: 'Auto (IPv4 / IPv6)' },
-                    ]}
-                  />
+                    {status?.enabled && (
+                      <Alert
+                        type="warning"
+                        showIcon
+                        style={{ marginBottom: 16 }}
+                        title={t('pages.cascade.deCard.blockedOnActiveRu')}
+                      />
+                    )}
+
+                    <Button
+                      type="primary"
+                      icon={<CloudDownloadOutlined aria-hidden />}
+                      disabled={Boolean(status?.enabled) || busyAction !== null}
+                      loading={busyAction === 'export'}
+                      onClick={() => setExportModalOpen(true)}
+                    >
+                      {t('pages.cascade.deCard.button')}
+                    </Button>
+                  </Card>
                 </Col>
-                <Col xs={24} sm={12}>
-                  <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 4 }}>
-                    {t('pages.cascade.ruCard.ttPresetLabel')}
-                  </Typography.Text>
-                  <Select<'ru-direct' | 'all-tunnel'>
-                    aria-label={t('pages.cascade.ruCard.ttPresetLabel')}
-                    style={{ width: '100%' }}
-                    value={ttPreset}
-                    disabled={busyAction !== null}
-                    onChange={setTtPreset}
-                    options={[
-                      { value: 'ru-direct', label: t('pages.cascade.ruCard.presetRuDirect') },
-                      { value: 'all-tunnel', label: t('pages.cascade.ruCard.presetAllTunnel') },
-                    ]}
-                  />
+
+                <Col xs={24} lg={14}>
+                  <Card
+                    style={{ height: '100%' }}
+                    title={
+                      <Space size="small">
+                        <CloudUploadOutlined aria-hidden />
+                        <span>{t('pages.cascade.ruCard.title')}</span>
+                      </Space>
+                    }
+                  >
+                    <Typography.Paragraph type="secondary">
+                      {t('pages.cascade.ruCard.desc')}
+                    </Typography.Paragraph>
+
+                    <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+                      <Segmented
+                        value={inputMode}
+                        disabled={busyAction !== null}
+                        options={[
+                          { label: t('pages.cascade.ruCard.inputFile'), value: 'file' },
+                          { label: t('pages.cascade.ruCard.inputPaste'), value: 'paste' },
+                        ]}
+                        onChange={(v) => setInputMode(v as 'file' | 'paste')}
+                      />
+
+                      {inputMode === 'file' ? (
+                        <Upload.Dragger
+                          accept=".json,application/json"
+                          maxCount={1}
+                          showUploadList={false}
+                          disabled={busyAction !== null}
+                          beforeUpload={(file) => {
+                            if (file.size > MAX_BUNDLE_BYTES) {
+                              messageApi.error(t('pages.cascade.errors.fileTooLarge'));
+                              return Upload.LIST_IGNORE;
+                            }
+                            void file.text().then((txt) => {
+                              setBundleText(txt);
+                              setBundleFileMeta({ name: file.name, size: file.size });
+                              setDryRunResult(null);
+                            });
+                            return false;
+                          }}
+                        >
+                          <p className="ant-upload-drag-icon">
+                            <InboxOutlined aria-hidden />
+                          </p>
+                          <p className="ant-upload-text">{t('pages.cascade.ruCard.dragText')}</p>
+                          {bundleFileMeta && (
+                            <Tag color="blue">
+                              {t('pages.cascade.ruCard.fileLoaded', {
+                                name: bundleFileMeta.name,
+                                size: String(bundleFileMeta.size),
+                              })}
+                            </Tag>
+                          )}
+                        </Upload.Dragger>
+                      ) : (
+                        <Input.TextArea
+                          rows={5}
+                          aria-label={t('pages.cascade.ruCard.inputPaste')}
+                          value={bundleText}
+                          disabled={busyAction !== null}
+                          placeholder={t('pages.cascade.ruCard.pastePlaceholder')}
+                          onChange={(e) => {
+                            setBundleText(e.target.value);
+                            setDryRunResult(null);
+                          }}
+                        />
+                      )}
+
+                      <Row gutter={12}>
+                        <Col xs={24} sm={12}>
+                          <Typography.Text
+                            type="secondary"
+                            style={{ display: 'block', marginBottom: 4 }}
+                          >
+                            {t('pages.cascade.ruCard.ipFamilyLabel')}
+                          </Typography.Text>
+                          <Select<CascadeIPFamily>
+                            aria-label={t('pages.cascade.ruCard.ipFamilyLabel')}
+                            style={{ width: '100%' }}
+                            value={ipFamily}
+                            disabled={busyAction !== null}
+                            onChange={setIpFamily}
+                            options={[
+                              { value: 'ipv4', label: 'IPv4' },
+                              { value: 'ipv6', label: 'IPv6' },
+                              { value: 'auto', label: 'Auto (IPv4 / IPv6)' },
+                            ]}
+                          />
+                        </Col>
+                        <Col xs={24} sm={12}>
+                          <Typography.Text
+                            type="secondary"
+                            style={{ display: 'block', marginBottom: 4 }}
+                          >
+                            {t('pages.cascade.ruCard.ttPresetLabel')}
+                          </Typography.Text>
+                          <Select<CascadeRoutingPreset>
+                            aria-label={t('pages.cascade.ruCard.ttPresetLabel')}
+                            style={{ width: '100%' }}
+                            value={routingPreset}
+                            disabled={busyAction !== null}
+                            onChange={setRoutingPreset}
+                            options={[
+                              { value: 'ru-direct', label: t('pages.cascade.ruCard.presetRuDirect') },
+                              { value: 'full', label: t('pages.cascade.ruCard.presetFull') },
+                            ]}
+                          />
+                        </Col>
+                      </Row>
+
+                      <div>
+                        <Typography.Text
+                          type="secondary"
+                          style={{ display: 'block', marginBottom: 6 }}
+                        >
+                          {t('pages.cascade.ruCard.protocolsLabel')}
+                        </Typography.Text>
+                        <Space wrap>
+                          <Checkbox
+                            checked={enableTrustTunnel}
+                            disabled={busyAction !== null}
+                            onChange={(e) => setEnableTrustTunnel(e.target.checked)}
+                          >
+                            {t('pages.cascade.ruCard.enableTrustTunnel')}
+                          </Checkbox>
+                          <Checkbox
+                            checked={enableHysteria2}
+                            disabled={busyAction !== null}
+                            onChange={(e) => setEnableHysteria2(e.target.checked)}
+                          >
+                            {t('pages.cascade.ruCard.enableHysteria2')}
+                          </Checkbox>
+                          <Checkbox
+                            checked={enableAmneziaWG}
+                            disabled={busyAction !== null}
+                            onChange={(e) => setEnableAmneziaWG(e.target.checked)}
+                          >
+                            {t('pages.cascade.ruCard.enableAmneziaWG')}
+                          </Checkbox>
+                        </Space>
+                      </div>
+
+                      {dryRunResult && (
+                        <Alert
+                          type="success"
+                          showIcon
+                          title={t('pages.cascade.ruCard.dryRunOk', {
+                            domain: dryRunResult.exitDomain,
+                            ip: dryRunResult.resolvedExitAddress,
+                            trunks: String(dryRunResult.xrayTrunks.length),
+                          })}
+                        />
+                      )}
+
+                      <Space wrap>
+                        <Button
+                          icon={<SafetyCertificateOutlined aria-hidden />}
+                          loading={busyAction === 'dry-run'}
+                          disabled={!bundleText.trim() || busyAction !== null}
+                          onClick={() => void handleDryRun()}
+                        >
+                          {t('pages.cascade.ruCard.dryRunButton')}
+                        </Button>
+                        <Button
+                          type="primary"
+                          icon={<SwapOutlined aria-hidden />}
+                          loading={busyAction === 'apply'}
+                          disabled={!bundleText.trim() || busyAction !== null}
+                          onClick={() => void handleApplyCascade()}
+                        >
+                          {t('pages.cascade.ruCard.applyButton')}
+                        </Button>
+                      </Space>
+                    </Space>
+                  </Card>
                 </Col>
               </Row>
 
-              {dryRunResult && (
+              <Card
+                title={t('pages.cascade.bypassCard.title')}
+                extra={
+                  <Space wrap size="small">
+                    <Button
+                      size="small"
+                      icon={<CopyOutlined aria-hidden />}
+                      disabled={ruDomains.length === 0}
+                      onClick={() => void copyText(ruDomains.join('\n'))}
+                    >
+                      {t('pages.cascade.bypassCard.copyLines')}
+                    </Button>
+                    <Button
+                      size="small"
+                      icon={<CopyOutlined aria-hidden />}
+                      disabled={ruDomains.length === 0}
+                      onClick={() => void copyText(buildTomlExclusions(ruDomains, ruCidrs))}
+                    >
+                      {t('pages.cascade.bypassCard.copyToml')}
+                    </Button>
+                  </Space>
+                }
+              >
                 <Alert
-                  type="success"
+                  type="info"
                   showIcon
-                  title={t('pages.cascade.ruCard.dryRunOk', {
-                    domain: dryRunResult.exitDomain,
-                    ip: dryRunResult.resolvedExitAddress,
-                    trunks: String(dryRunResult.xrayTrunks.length),
-                    tt: String(dryRunResult.trustTunnelRelayed.length),
-                  })}
+                  style={{ marginBottom: 16 }}
+                  title={t('pages.cascade.bypassCard.subNotice')}
                 />
-              )}
 
-              <Space wrap>
-                <Button
-                  icon={<SafetyCertificateOutlined aria-hidden />}
-                  loading={busyAction === 'dry-run'}
-                  disabled={!bundleText.trim() || busyAction !== null}
-                  onClick={() => void handleDryRun()}
-                >
-                  {t('pages.cascade.ruCard.dryRunButton')}
-                </Button>
-                <Button
-                  type="primary"
-                  icon={<SwapOutlined aria-hidden />}
-                  loading={busyAction === 'apply'}
-                  disabled={!bundleText.trim() || busyAction !== null}
-                  onClick={() => void handleApplyCascade()}
-                >
-                  {t('pages.cascade.ruCard.applyButton')}
-                </Button>
-              </Space>
+                {status && (status.trustTunnelSuite?.length ?? 0) > 0 && (
+                  <Table<CascadeTrustTunnelItem>
+                    size="small"
+                    pagination={false}
+                    style={{ marginBottom: 16 }}
+                    rowKey={(row) => `${row.tag}-${row.listenPort}`}
+                    dataSource={status.trustTunnelSuite}
+                    columns={ttColumns}
+                  />
+                )}
+
+                <Space orientation="vertical" size="small" style={{ width: '100%' }}>
+                  <Typography.Text strong>
+                    {t('pages.cascade.bypassCard.domainsTitle')}
+                  </Typography.Text>
+                  <Space wrap size={[6, 6]}>
+                    {ruDomains.map((dom) => (
+                      <Tag key={dom}>{dom}</Tag>
+                    ))}
+                  </Space>
+                  {ruCidrs.length > 0 && (
+                    <>
+                      <Typography.Text strong style={{ marginTop: 8 }}>
+                        {t('pages.cascade.bypassCard.cidrsTitle')}
+                      </Typography.Text>
+                      <Space wrap size={[6, 6]}>
+                        {ruCidrs.map((cidr) => (
+                          <Tag key={cidr}>{cidr}</Tag>
+                        ))}
+                      </Space>
+                    </>
+                  )}
+                </Space>
+              </Card>
+
+              <Modal
+                open={exportModalOpen}
+                title={t('pages.cascade.deCard.modalTitle')}
+                okText={t('pages.cascade.deCard.confirm')}
+                cancelText={t('cancel')}
+                confirmLoading={busyAction === 'export'}
+                onOk={() => void handleExportExitBundle()}
+                onCancel={() => setExportModalOpen(false)}
+              >
+                <Alert
+                  type="warning"
+                  showIcon
+                  title={t('pages.cascade.deCard.modalWarning')}
+                />
+              </Modal>
+
+              <Modal
+                open={disableModalOpen}
+                title={t('pages.cascade.disable.modalTitle')}
+                okText={t('pages.cascade.disable.confirm')}
+                okButtonProps={{ danger: true }}
+                cancelText={t('cancel')}
+                confirmLoading={busyAction === 'disable'}
+                onOk={() => void handleDisable()}
+                onCancel={() => setDisableModalOpen(false)}
+              >
+                <Typography.Paragraph>{t('pages.cascade.disable.modalDesc')}</Typography.Paragraph>
+                <Checkbox checked={purgeState} onChange={(e) => setPurgeState(e.target.checked)}>
+                  {t('pages.cascade.disable.purgeState')}
+                </Checkbox>
+              </Modal>
+
+              <Modal
+                open={deleteModalOpen}
+                title={t('pages.cascade.delete.modalTitle')}
+                okText={t('pages.cascade.delete.confirm')}
+                okButtonProps={{ danger: true }}
+                cancelText={t('cancel')}
+                confirmLoading={busyAction === 'delete'}
+                onOk={() => void handleDeleteCascade()}
+                onCancel={() => setDeleteModalOpen(false)}
+              >
+                <Typography.Paragraph>{t('pages.cascade.delete.modalDesc')}</Typography.Paragraph>
+              </Modal>
             </Space>
-          </Card>
-        </Col>
-      </Row>
-
-      <Card
-        title={t('pages.cascade.bypassCard.title')}
-        extra={
-          <Space wrap size="small">
-            <Button
-              size="small"
-              icon={<CopyOutlined aria-hidden />}
-              disabled={ruDomains.length === 0}
-              onClick={() => void copyText(ruDomains.join('\n'))}
-            >
-              {t('pages.cascade.bypassCard.copyLines')}
-            </Button>
-            <Button
-              size="small"
-              icon={<CopyOutlined aria-hidden />}
-              disabled={ruDomains.length === 0}
-              onClick={() => void copyText(buildTomlExclusions(ruDomains, ruCidrs))}
-            >
-              {t('pages.cascade.bypassCard.copyToml')}
-            </Button>
-          </Space>
-        }
-      >
-        <Alert
-          type="info"
-          showIcon
-          style={{ marginBottom: 16 }}
-          title={t('pages.cascade.bypassCard.subNotice')}
-        />
-
-        {status && status.trustTunnelSuite.length > 0 && (
-          <Table<CascadeTrustTunnelItem>
-            size="small"
-            pagination={false}
-            style={{ marginBottom: 16 }}
-            rowKey={(row) => `${row.tag}-${row.listenPort}`}
-            dataSource={status.trustTunnelSuite}
-            columns={ttColumns}
-          />
-        )}
-
-        <Space orientation="vertical" size="small" style={{ width: '100%' }}>
-          <Typography.Text strong>{t('pages.cascade.bypassCard.domainsTitle')}</Typography.Text>
-          <Space wrap size={[6, 6]}>
-            {ruDomains.map((dom) => (
-              <Tag key={dom}>{dom}</Tag>
-            ))}
-          </Space>
-          {ruCidrs.length > 0 && (
-            <>
-              <Typography.Text strong style={{ marginTop: 8 }}>
-                {t('pages.cascade.bypassCard.cidrsTitle')}
-              </Typography.Text>
-              <Space wrap size={[6, 6]}>
-                {ruCidrs.map((cidr) => (
-                  <Tag key={cidr}>{cidr}</Tag>
-                ))}
-              </Space>
-            </>
-          )}
-        </Space>
-      </Card>
-
-      <Modal
-        open={exportModalOpen}
-        title={t('pages.cascade.deCard.modalTitle')}
-        okText={t('pages.cascade.deCard.confirm')}
-        cancelText={t('cancel')}
-        confirmLoading={busyAction === 'export'}
-        onOk={() => void handleExportDEBundle()}
-        onCancel={() => setExportModalOpen(false)}
-      >
-        <Alert
-          type="warning"
-          showIcon
-          title={t('pages.cascade.deCard.modalWarning')}
-        />
-      </Modal>
-
-      <Modal
-        open={disableModalOpen}
-        title={t('pages.cascade.disable.modalTitle')}
-        okText={t('pages.cascade.disable.confirm')}
-        okButtonProps={{ danger: true }}
-        cancelText={t('cancel')}
-        confirmLoading={busyAction === 'disable'}
-        onOk={() => void handleDisable()}
-        onCancel={() => setDisableModalOpen(false)}
-      >
-        <Typography.Paragraph>{t('pages.cascade.disable.modalDesc')}</Typography.Paragraph>
-        <Checkbox checked={purgeState} onChange={(e) => setPurgeState(e.target.checked)}>
-          {t('pages.cascade.disable.purgeState')}
-        </Checkbox>
-      </Modal>
-    </Space>
+          </Layout.Content>
+        </Layout>
+      </Layout>
+    </ConfigProvider>
   );
 }

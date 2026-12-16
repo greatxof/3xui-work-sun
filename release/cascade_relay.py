@@ -23,6 +23,7 @@ from pathlib import Path
 import re
 import secrets
 import shutil
+import signal
 import socket
 import sqlite3
 import struct
@@ -40,16 +41,21 @@ try:
     import path_safety
     import preview_panel_api
     import preview_transport
+    import preview_two_domain
+    import sub_sort_order
     import xray_preflight as preflight
 except ImportError:  # pragma: no cover
     from release import path_safety
     from release import preview_panel_api
     from release import preview_transport
+    from release import preview_two_domain
+    from release import sub_sort_order
     from release import xray_preflight as preflight
 
 
 BUNDLE_SCHEMA_VERSION = 'cascade-bundle-v1'
-STATE_SCHEMA_VERSION = 'cascade-state-v1'
+STATE_SCHEMA_VERSION = 'cascade-state-v2'
+LEGACY_STATE_SCHEMA_VERSION = 'cascade-state-v1'
 
 DEFAULT_CASCADE_DIR = Path('/etc/3xui-work-sun')
 DEFAULT_CASCADE_STATE_FILE = DEFAULT_CASCADE_DIR / 'cascade-exit.json'
@@ -64,6 +70,7 @@ DEFAULT_WEB_LOCK_FILE = Path('/var/lib/3xui-pro-fork/preview-web.lock')
 DEFAULT_CASCADE_LOCK_FILE = Path('/var/lib/3xui-pro-fork/cascade.lock')
 DEFAULT_DUALSTACK_STATE_FILE = Path('/var/lib/3xui-work-sun/dualstack-state.json')
 DEFAULT_STREAM_CONF = preview_transport.STREAM
+DEFAULT_HTTP_CONF = preview_transport.HTTP_CONF
 DEFAULT_TT_OUT_DIR = Path('/root/cascade-trusttunnel')
 DEFAULT_WEB_TT_OUT_DIR = Path('/var/lib/3xui-work-sun/cascade-trusttunnel')
 DEFAULT_PANEL_SERVICE = '3xui-pro-fork.service'
@@ -75,10 +82,24 @@ NFT_TABLE_FAMILY = 'inet'
 NFT_TABLE_NAME = 'xui_trusttunnel_relay'
 
 CASCADE_SETTING_TT_PROFILES = 'cascadeTrustTunnelProfiles'
-CASCADE_OUTBOUND_PREFIX = 'de-exit-'
-CASCADE_OUTBOUND_XHTTP = 'de-exit-xhttp'
-CASCADE_OUTBOUND_VISION = 'de-exit-vision'
-CASCADE_BALANCER_TAG = 'de-exit-balancer'
+CASCADE_OUTBOUND_PREFIX = 'exit-'
+LEGACY_CASCADE_OUTBOUND_PREFIX = 'de-exit-'
+CASCADE_OUTBOUND_XHTTP = 'exit-xhttp'
+CASCADE_OUTBOUND_VISION = 'exit-vision'
+CASCADE_BALANCER_TAG = 'exit-balancer'
+LEGACY_CASCADE_BALANCER_TAG = 'de-exit-balancer'
+CASCADE_INBOUND_TAG_PREFIX = 'CASCADE-'
+CASCADE_TAG_XHTTP_TLS = 'CASCADE-VLESS-XHTTP-TLS'
+CASCADE_TAG_REALITY_VISION = 'CASCADE-VLESS-REALITY-VISION'
+CASCADE_TAG_TRUSTTUNNEL = 'CASCADE-TRUSTTUNNEL'
+CASCADE_TAG_HYSTERIA2 = 'CASCADE-HYSTERIA2'
+CASCADE_TAG_AMNEZIAWG = 'CASCADE-AMNEZIAWG-3.1'
+CASCADE_XHTTP_LOOPBACK_PORT = preview_transport.CASCADE_XHTTP_PORT
+CASCADE_VISION_DEFAULT_PORT = 20445
+CASCADE_TT_DEFAULT_PORT = 29443
+CASCADE_HY2_DEFAULT_PORT = 24444
+CASCADE_AWG_DEFAULT_PORT = 29178
+CASCADE_AWG_SUBNET = str(ipaddress.IPv4Network((int.from_bytes((10, 88, 33, 0), 'big'), 24)))
 CASCADE_OBSERVATORY_DESTINATION = 'https://www.gstatic.com/generate_204'
 CASCADE_OBSERVATORY_INTERVAL = '3m'
 CASCADE_OBSERVATORY_SAMPLING = 2
@@ -92,6 +113,7 @@ CASCADE_RULE_EXIT_CATCHALL = f'{CASCADE_COMMENT_PREFIX}exit-catchall'
 VALID_MODES = frozenset({'cascade', 'direct'})
 VALID_IP_FAMILIES = frozenset({'ipv4', 'ipv6', 'auto'})
 VALID_TT_PRESETS = frozenset({'ru-direct', 'full'})
+VALID_ROUTING_PRESETS = frozenset({'full', 'ru-direct'})
 _TT_PRESET_ALIASES = {'all-tunnel': 'full'}
 VALID_TRUNK_KINDS = frozenset({'vless-reality-xhttp', 'vless-reality-vision'})
 
@@ -180,6 +202,107 @@ def normalize_tt_preset(value: str | None) -> str:
     if preset not in VALID_TT_PRESETS:
         raise CascadeRelayError(f'invalid TrustTunnel client preset: {value!r}')
     return preset
+
+
+def normalize_routing_preset(value: str | None) -> str:
+    """Normalize cascade Xray routing preset ('full' | 'ru-direct', aliasing 'all-tunnel' -> 'full')."""
+    raw = str(value or 'full').strip().lower()
+    preset = _TT_PRESET_ALIASES.get(raw, raw)
+    if preset not in VALID_ROUTING_PRESETS:
+        raise CascadeRelayError(f'invalid cascade routing preset: {value!r}')
+    return preset
+
+
+def _sqlite_backup_file(src_db: Path, dst_db: Path) -> None:
+    """Create a consistent SQLite snapshot via the online Backup API."""
+    with closing(sqlite3.connect(f'file:{src_db}?mode=ro', uri=True, timeout=SQLITE_TIMEOUT_SECONDS)) as src:
+        with closing(sqlite3.connect(str(dst_db), timeout=SQLITE_TIMEOUT_SECONDS)) as dst:
+            src.backup(dst)
+            chk = dst.execute('PRAGMA integrity_check').fetchone()
+            if chk != ('ok',):
+                raise CascadeRelayError(f'cascade snapshot SQLite integrity_check failed: {chk}')
+    if os.name == 'posix':
+        os.chmod(dst_db, 0o600)
+
+
+class CascadeTransaction:
+    """All-or-nothing transactional guard for mutating cascade operations.
+
+    Snapshots SQLite DB (online backup) and managed config/state files before mutation.
+    On any exception or SIGTERM, restores every snapshotted artifact and reloads Nginx.
+    """
+
+    def __init__(
+        self,
+        *,
+        db_path: Path,
+        tracked_files: list[tuple[Path, int]],
+        run_cmd_fn=None,
+        which_fn=shutil.which,
+    ) -> None:
+        self.db_path = path_safety.safe_confined_path(db_path)
+        self.tracked_files = [(path_safety.safe_confined_path(p), mode) for p, mode in tracked_files]
+        self.run_cmd_fn = run_cmd_fn or _default_run
+        self.which_fn = which_fn
+        self.tx_dir: Path | None = None
+        self.db_backup: Path | None = None
+        self.file_backups: list[tuple[Path, int, bytes | None]] = []
+        self._prev_sigterm = None
+        self.rolled_back = False
+
+    def __enter__(self) -> 'CascadeTransaction':
+        base_parent = self.db_path.parent if self.db_path.parent.is_dir() else Path(tempfile.gettempdir())
+        self.tx_dir = base_parent / f'.cascade-tx-{secrets.token_hex(8)}'
+        self.tx_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if self.db_path.is_file() and not self.db_path.is_symlink():
+            self.db_backup = self.tx_dir / 'x-ui.db'
+            _sqlite_backup_file(self.db_path, self.db_backup)
+        for fpath, mode in self.tracked_files:
+            if fpath.is_file() and not fpath.is_symlink():
+                self.file_backups.append((fpath, mode, fpath.read_bytes()))
+            else:
+                self.file_backups.append((fpath, mode, None))
+        if hasattr(signal, 'SIGTERM'):
+            try:
+                def _on_sigterm(_signum, _frame):
+                    raise CascadeRelayError('cascade operation interrupted by SIGTERM; rolled back')
+                self._prev_sigterm = signal.signal(signal.SIGTERM, _on_sigterm)
+            except (ValueError, OSError):
+                self._prev_sigterm = None
+        return self
+
+    def _restore_all(self) -> None:
+        if self.db_backup is not None and self.db_backup.is_file():
+            for suffix in ('-wal', '-shm'):
+                Path(str(self.db_path) + suffix).unlink(missing_ok=True)
+            _atomic_write_bytes(self.db_path, self.db_backup.read_bytes(), mode=0o600)
+        nginx_touched = False
+        for fpath, mode, old_bytes in self.file_backups:
+            if 'nginx' in str(fpath).lower():
+                nginx_touched = True
+            if old_bytes is None:
+                fpath.unlink(missing_ok=True)
+            else:
+                _atomic_write_bytes(fpath, old_bytes, mode=mode)
+        if nginx_touched and self.which_fn and self.which_fn('nginx'):
+            test_res = self.run_cmd_fn(['nginx', '-t'])
+            if test_res.returncode == 0 and self.which_fn('systemctl'):
+                self.run_cmd_fn(['systemctl', 'reload', 'nginx'])
+        self.rolled_back = True
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> bool:
+        try:
+            if self._prev_sigterm is not None and hasattr(signal, 'SIGTERM'):
+                try:
+                    signal.signal(signal.SIGTERM, self._prev_sigterm)
+                except (ValueError, OSError):
+                    pass
+            if exc_type is not None:
+                self._restore_all()
+        finally:
+            if self.tx_dir is not None:
+                shutil.rmtree(self.tx_dir, ignore_errors=True)
+        return False
 
 
 @contextmanager
@@ -578,11 +701,19 @@ def _build_vless_outbound(trunk: dict[str, Any], exit_ip: str, tag: str) -> dict
     }
 
 
+def _is_cascade_outbound_tag(tag: str) -> bool:
+    return tag.startswith(CASCADE_OUTBOUND_PREFIX) or tag.startswith(LEGACY_CASCADE_OUTBOUND_PREFIX)
+
+
+def _is_cascade_balancer_tag(tag: str) -> bool:
+    return tag in (CASCADE_BALANCER_TAG, LEGACY_CASCADE_BALANCER_TAG)
+
+
 def _strip_cascade_from_xray_config(cfg: dict[str, Any]) -> dict[str, Any]:
     next_cfg = copy.deepcopy(cfg)
     outbounds = [
         ob for ob in (next_cfg.get('outbounds') or [])
-        if not (isinstance(ob, dict) and str(ob.get('tag') or '').startswith(CASCADE_OUTBOUND_PREFIX))
+        if not (isinstance(ob, dict) and _is_cascade_outbound_tag(str(ob.get('tag') or '')))
     ]
     next_cfg['outbounds'] = outbounds
 
@@ -596,21 +727,24 @@ def _strip_cascade_from_xray_config(cfg: dict[str, Any]) -> dict[str, Any]:
                     isinstance(r, dict)
                     and (
                         str(r.get('comment') or '').startswith(CASCADE_COMMENT_PREFIX)
-                        or r.get('balancerTag') == CASCADE_BALANCER_TAG
-                        or str(r.get('outboundTag') or '').startswith(CASCADE_OUTBOUND_PREFIX)
+                        or _is_cascade_balancer_tag(str(r.get('balancerTag') or ''))
+                        or _is_cascade_outbound_tag(str(r.get('outboundTag') or ''))
                     )
                 )
             ]
         balancers = routing.get('balancers')
         if isinstance(balancers, list):
-            kept_b = [b for b in balancers if not (isinstance(b, dict) and b.get('tag') == CASCADE_BALANCER_TAG)]
+            kept_b = [b for b in balancers if not (isinstance(b, dict) and _is_cascade_balancer_tag(str(b.get('tag') or '')))]
             if kept_b:
                 routing['balancers'] = kept_b
             else:
                 routing.pop('balancers', None)
 
     burst = next_cfg.get('burstObservatory')
-    if isinstance(burst, dict) and burst.get('subjectSelector') == [CASCADE_OUTBOUND_PREFIX]:
+    if isinstance(burst, dict) and burst.get('subjectSelector') in (
+        [CASCADE_OUTBOUND_PREFIX],
+        [LEGACY_CASCADE_OUTBOUND_PREFIX],
+    ):
         next_cfg.pop('burstObservatory', None)
     return next_cfg
 
@@ -621,11 +755,14 @@ def apply_cascade_to_xray_config(
     *,
     exit_ip: str,
     mode: str = 'cascade',
+    routing_preset: str = 'full',
+    cascade_inbound_tags: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Idempotently inject fail-closed RU -> DE outbounds, balancer, and split-routing into Xray config."""
+    """Idempotently inject fail-closed Entry -> Exit outbounds, balancer, and inboundTag-scoped routing into Xray config."""
     norm_mode = str(mode or 'cascade').strip().lower()
     if norm_mode not in VALID_MODES:
         raise CascadeRelayError(f'invalid cascade mode: {mode!r}')
+    norm_preset = normalize_routing_preset(routing_preset)
 
     next_cfg = _strip_cascade_from_xray_config(cfg)
     outbounds = next_cfg.get('outbounds')
@@ -652,7 +789,7 @@ def apply_cascade_to_xray_config(
     if not isinstance(routing, dict):
         routing = {}
         next_cfg['routing'] = routing
-    # Always keep AsIs on RU VPS to prevent RU ISP DNS leaks & TSPU DNS-poisoning into geoip:ru.
+    # Keep AsIs on Entry VPS to prevent local ISP DNS leaks & DNS-poisoning into geoip:ru.
     routing['domainStrategy'] = 'AsIs'
 
     use_balancer = len(built_tags) > 1
@@ -661,7 +798,7 @@ def apply_cascade_to_xray_config(
         if not isinstance(balancers, list):
             balancers = []
             routing['balancers'] = balancers
-        # Strict fail-closed: NO fallbackTag="direct" so foreign traffic never leaks via RU IP.
+        # Strict fail-closed: NO fallbackTag="direct" so cascade traffic never leaks via Entry IP.
         balancers.append({
             'tag': CASCADE_BALANCER_TAG,
             'selector': [CASCADE_OUTBOUND_PREFIX],
@@ -682,60 +819,72 @@ def apply_cascade_to_xray_config(
     if not isinstance(existing_rules, list):
         existing_rules = []
 
-    has_private_block = any(
+    scoped_tags = [str(t).strip() for t in (cascade_inbound_tags or ()) if str(t).strip()]
+
+    def _scope(rule: dict[str, Any]) -> dict[str, Any]:
+        if scoped_tags:
+            rule['inboundTag'] = list(scoped_tags)
+        return rule
+
+    cascade_rules: list[dict[str, Any]] = []
+    has_private_block = (not scoped_tags) and any(
         isinstance(r, dict)
         and r.get('outboundTag') in ('blocked', 'block')
         and 'geoip:private' in (r.get('ip') or ())
         for r in existing_rules
     )
-
-    cascade_rules: list[dict[str, Any]] = []
     if not has_private_block:
-        cascade_rules.append({
+        cascade_rules.append(_scope({
             'type': 'field',
             'ip': ['geoip:private'],
             'outboundTag': 'blocked',
             'comment': CASCADE_RULE_PRIVATE_BLOCK,
             'enabled': True,
-        })
+        }))
 
-    cascade_rules.append({
-        'type': 'field',
-        'domain': ['geosite:category-ru', 'geosite:tld-ru', r'regexp:\.xn--p1ai$'],
-        'outboundTag': 'direct',
-        'comment': CASCADE_RULE_RU_DOMAIN,
-        'enabled': True,
-    })
-    cascade_rules.append({
-        'type': 'field',
-        'ip': ['geoip:ru'],
-        'outboundTag': 'direct',
-        'comment': CASCADE_RULE_RU_IP,
-        'enabled': True,
-    })
+    if norm_preset == 'ru-direct':
+        cascade_rules.append(_scope({
+            'type': 'field',
+            'domain': ['geosite:category-ru', 'geosite:tld-ru', r'regexp:\.xn--p1ai$'],
+            'outboundTag': 'direct',
+            'comment': CASCADE_RULE_RU_DOMAIN,
+            'enabled': True,
+        }))
+        cascade_rules.append(_scope({
+            'type': 'field',
+            'ip': ['geoip:ru'],
+            'outboundTag': 'direct',
+            'comment': CASCADE_RULE_RU_IP,
+            'enabled': True,
+        }))
 
     if norm_mode == 'cascade':
-        catchall: dict[str, Any] = {
+        catchall: dict[str, Any] = _scope({
             'type': 'field',
             'network': 'tcp,udp',
             'comment': CASCADE_RULE_EXIT_CATCHALL,
             'enabled': True,
-        }
+        })
         if use_balancer:
             catchall['balancerTag'] = CASCADE_BALANCER_TAG
         else:
             catchall['outboundTag'] = built_tags[0]
         cascade_rules.append(catchall)
     else:
-        cascade_rules.append({
+        cascade_rules.append(_scope({
             'type': 'field',
             'network': 'tcp,udp',
             'outboundTag': 'direct',
             'comment': CASCADE_RULE_EXIT_CATCHALL,
             'enabled': True,
-        })
+        }))
 
-    routing['rules'] = [*existing_rules, *cascade_rules]
+    if scoped_tags:
+        api_rules = [r for r in existing_rules if isinstance(r, dict) and r.get('outboundTag') == 'api']
+        other_rules = [r for r in existing_rules if not (isinstance(r, dict) and r.get('outboundTag') == 'api')]
+        routing['rules'] = [*api_rules, *cascade_rules, *other_rules]
+    else:
+        routing['rules'] = [*existing_rules, *cascade_rules]
     return next_cfg
 
 
@@ -1148,6 +1297,571 @@ def _disable_conflicting_local_services(
     return disabled_tt, disabled_ovpn
 
 
+def _detect_local_tt_mux443_sni(db_path: Path, web_state: dict[str, Any] | None = None) -> str:
+    """Discover local TT-MUX443-H2 customSni from SQLite inbounds or preview-web.json layout."""
+    if db_path.is_file():
+        try:
+            with closing(_connect_sqlite(db_path)) as conn:
+                cols = {row[1] for row in conn.execute('PRAGMA table_info(inbounds)').fetchall()}
+                if {'tag', 'protocol', 'settings', 'enable'}.issubset(cols):
+                    rows = conn.execute(
+                        "SELECT tag, settings FROM inbounds WHERE protocol = 'trusttunnel' AND enable = 1 AND node_id IS NULL"
+                    ).fetchall()
+                    for tag, raw_settings in rows:
+                        if str(tag or '').startswith(CASCADE_INBOUND_TAG_PREFIX):
+                            continue
+                        try:
+                            st = json.loads(raw_settings or '{}')
+                        except ValueError:
+                            continue
+                        if int(st.get('externalPort') or 0) == 443 and st.get('customSni'):
+                            return str(st['customSni']).strip().lower()
+        except sqlite3.Error:
+            pass
+    layout = (web_state or {}).get('layout') if isinstance(web_state, dict) else None
+    if isinstance(layout, dict) and layout.get('trusttunnel_mux443_sni'):
+        return str(layout['trusttunnel_mux443_sni']).strip().lower()
+    return ''
+
+
+def _list_cascade_inbounds_from_db(db_path: Path) -> list[dict[str, Any]]:
+    """Return metadata for all dedicated CASCADE-* inbounds currently stored in SQLite."""
+    if not db_path.is_file():
+        return []
+    try:
+        with closing(_connect_sqlite(db_path)) as conn:
+            cols = {row[1] for row in conn.execute('PRAGMA table_info(inbounds)').fetchall()}
+            if not {'id', 'tag', 'protocol', 'port', 'enable'}.issubset(cols):
+                return []
+            has_remark = 'remark' in cols
+            has_node = 'node_id' in cols
+            sel = 'SELECT id, tag, protocol, port, enable' + (', remark' if has_remark else ", ''")
+            where = " WHERE tag LIKE 'CASCADE-%'" + (' AND node_id IS NULL' if has_node else '')
+            rows = conn.execute(sel + ' FROM inbounds' + where + ' ORDER BY id ASC').fetchall()
+            return [
+                {
+                    'id': int(r[0]),
+                    'tag': str(r[1]),
+                    'protocol': str(r[2]),
+                    'port': int(r[3]),
+                    'enable': bool(r[4]),
+                    'remark': str(r[5] or r[1]),
+                }
+                for r in rows
+            ]
+    except sqlite3.Error:
+        return []
+
+
+def _extract_existing_cascade_xhttp_path(db_path: Path, web_state: dict[str, Any] | None = None) -> str:
+    if db_path.is_file():
+        try:
+            with closing(_connect_sqlite(db_path)) as conn:
+                cols = {row[1] for row in conn.execute('PRAGMA table_info(inbounds)').fetchall()}
+                if {'tag', 'stream_settings'}.issubset(cols):
+                    row = conn.execute(
+                        'SELECT stream_settings FROM inbounds WHERE tag = ? LIMIT 1',
+                        (CASCADE_TAG_XHTTP_TLS,),
+                    ).fetchone()
+                    if row and row[0]:
+                        st = json.loads(row[0])
+                        p = str((st.get('xhttpSettings') or {}).get('path') or '').strip()
+                        if p:
+                            return p
+        except (sqlite3.Error, ValueError):
+            pass
+    layout = (web_state or {}).get('layout') if isinstance(web_state, dict) else None
+    if isinstance(layout, dict) and layout.get('cascade_xhttp_path'):
+        return str(layout['cascade_xhttp_path']).strip()
+    return ''
+
+
+def _pick_free_db_port(preferred: int, used_ports: set[int]) -> int:
+    cand = int(preferred)
+    while cand in used_ports and cand < 65000:
+        cand += 1
+    used_ports.add(cand)
+    return cand
+
+
+def _generate_x25519_pair(xray_bin: Path | None, db_path: Path, run_cmd_fn=_default_run) -> tuple[str, str]:
+    if xray_bin is not None and xray_bin.is_file():
+        try:
+            safe_bin = path_safety.safe_xray_binary_path(xray_bin)
+            proc = run_cmd_fn([str(safe_bin), 'x25519'])
+            if proc.returncode == 0:
+                vals = {}
+                for line in (proc.stdout or '').splitlines():
+                    if ': ' in line:
+                        k, v = line.split(': ', 1)
+                        vals[k.strip()] = v.strip()
+                priv = vals.get('PrivateKey', '')
+                pub = next((vals[k] for k in ('Password (PublicKey)', 'Password', 'PublicKey') if vals.get(k)), '')
+                if priv and pub:
+                    return priv, pub
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass
+    if db_path.is_file():
+        try:
+            with closing(_connect_sqlite(db_path)) as conn:
+                cols = {row[1] for row in conn.execute('PRAGMA table_info(inbounds)').fetchall()}
+                if 'stream_settings' in cols:
+                    for (raw_ss,) in conn.execute('SELECT stream_settings FROM inbounds').fetchall():
+                        try:
+                            ss = json.loads(raw_ss or '{}')
+                        except ValueError:
+                            continue
+                        rs = ss.get('realitySettings') or {}
+                        priv = str(rs.get('privateKey') or '').strip()
+                        pub = str((rs.get('settings') or {}).get('publicKey') or '').strip()
+                        if priv and pub:
+                            return priv, pub
+        except sqlite3.Error:
+            pass
+    priv_b64 = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode('ascii').rstrip('=')
+    pub_b64 = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode('ascii').rstrip('=')
+    return priv_b64, pub_b64
+
+
+def _resolve_acme_cert_key(domain: str) -> tuple[str, str]:
+    for base_dir in (
+        Path('/var/lib/3xui-preview-acme/config/live/3xui-preview'),
+        Path(f'/var/lib/3xui-preview-acme/live/{domain}'),
+        Path(f'/var/lib/3xui-preview-acme/{domain}'),
+    ):
+        c_p, k_p = base_dir / 'fullchain.pem', base_dir / 'privkey.pem'
+        if c_p.is_file() and k_p.is_file():
+            return str(c_p), str(k_p)
+    return (
+        '/var/lib/3xui-preview-acme/config/live/3xui-preview/fullchain.pem',
+        '/var/lib/3xui-preview-acme/config/live/3xui-preview/privkey.pem',
+    )
+
+
+def _to_std_b64_key(key: str) -> str:
+    raw_k = key.strip()
+    pad = '=' * ((4 - len(raw_k) % 4) % 4)
+    try:
+        decoded = base64.urlsafe_b64decode(raw_k + pad)
+        if len(decoded) == 32:
+            return base64.b64encode(decoded).decode('ascii')
+    except Exception:
+        pass
+    return raw_k
+
+
+def _ensure_cascade_inbounds_in_db(
+    db_path: Path,
+    *,
+    entry_domain: str,
+    cascade_xhttp_path: str,
+    enable_trusttunnel: bool = True,
+    enable_hysteria2: bool = False,
+    enable_amneziawg: bool = False,
+    xray_bin: Path | None = None,
+    run_cmd_fn=_default_run,
+) -> list[dict[str, Any]]:
+    """Idempotently create/update dedicated CASCADE-* inbounds in SQLite without touching local inbounds."""
+    if not db_path.is_file():
+        return []
+    with closing(_connect_sqlite(db_path)) as conn:
+        cols = {row[1] for row in conn.execute('PRAGMA table_info(inbounds)').fetchall()}
+        required_cols = {'id', 'tag', 'protocol', 'port', 'enable', 'settings'}
+        if not required_cols.issubset(cols):
+            return []
+
+        existing_rows = conn.execute(
+            'SELECT id, tag, port, protocol, enable FROM inbounds' + (' WHERE node_id IS NULL' if 'node_id' in cols else '')
+        ).fetchall()
+        existing_by_tag: dict[str, tuple[int, int, str, int]] = {}
+        used_ports: set[int] = set()
+        for r_id, r_tag, r_port, r_proto, r_en in existing_rows:
+            tag_s = str(r_tag or '')
+            if tag_s.startswith(CASCADE_INBOUND_TAG_PREFIX):
+                existing_by_tag[tag_s] = (int(r_id), int(r_port), str(r_proto), int(r_en))
+            else:
+                used_ports.add(int(r_port))
+
+        desired_tags: list[str] = [CASCADE_TAG_XHTTP_TLS, CASCADE_TAG_REALITY_VISION]
+        if enable_trusttunnel:
+            desired_tags.append(CASCADE_TAG_TRUSTTUNNEL)
+        if enable_hysteria2:
+            desired_tags.append(CASCADE_TAG_HYSTERIA2)
+        if enable_amneziawg:
+            desired_tags.append(CASCADE_TAG_AMNEZIAWG)
+
+        # Remove optional CASCADE-* inbounds that were unchecked.
+        for old_tag, (old_id, _old_port, _old_proto, _old_en) in list(existing_by_tag.items()):
+            if old_tag not in desired_tags:
+                conn.execute('DELETE FROM inbounds WHERE id = ?', (old_id,))
+                existing_by_tag.pop(old_tag, None)
+
+        def _insert_inbound(row_data: dict[str, Any]) -> int:
+            filtered = {k: v for k, v in row_data.items() if k in cols}
+            col_names = ', '.join(filtered.keys())
+            placeholders = ', '.join('?' for _ in filtered)
+            cur = conn.execute(f'INSERT INTO inbounds ({col_names}) VALUES ({placeholders})', tuple(filtered.values()))
+            return int(cur.lastrowid)
+
+        user_id = 1
+        try:
+            u_row = conn.execute('SELECT id FROM users ORDER BY id ASC LIMIT 1').fetchone()
+            if u_row and u_row[0]:
+                user_id = int(u_row[0])
+        except sqlite3.Error:
+            pass
+
+        sniff_json = json.dumps(_CASCADE_SNIFFING_CFG, separators=(',', ':'))
+        priv_key, pub_key = _generate_x25519_pair(xray_bin, db_path, run_cmd_fn=run_cmd_fn)
+        acme_cert, acme_key = _resolve_acme_cert_key(entry_domain)
+
+        specs: list[dict[str, Any]] = [
+            {
+                'tag': CASCADE_TAG_XHTTP_TLS,
+                'remark': 'Cascade VLESS XHTTP TLS',
+                'protocol': 'vless',
+                'listen': '127.0.0.1',
+                'port': CASCADE_XHTTP_LOOPBACK_PORT,
+                'sub_sort_index': sub_sort_order.DEFAULT_TAG_ORDER.get(CASCADE_TAG_XHTTP_TLS, 18),
+                'share_addr_strategy': 'custom',
+                'share_addr': entry_domain,
+                'sniffing': sniff_json,
+                'settings': json.dumps({
+                    'clients': [{
+                        'id': str(uuid_mod.uuid4()),
+                        'email': 'cascade-xhttp-starter',
+                        'enable': True,
+                        'flow': '',
+                        'subId': secrets.token_hex(8),
+                        'totalGB': 0,
+                        'expiryTime': 0,
+                        'limitIp': 0,
+                    }],
+                    'decryption': 'none',
+                    'fallbacks': [],
+                }, ensure_ascii=False),
+                'stream_settings': json.dumps({
+                    'network': 'xhttp',
+                    'security': 'none',
+                    'xhttpSettings': {
+                        'path': cascade_xhttp_path,
+                        'mode': 'auto',
+                        'host': entry_domain,
+                    },
+                    'externalProxy': [{
+                        'forceTls': 'tls',
+                        'dest': entry_domain,
+                        'port': 443,
+                        'remark': '',
+                    }],
+                }, ensure_ascii=False),
+            },
+            {
+                'tag': CASCADE_TAG_REALITY_VISION,
+                'remark': 'Cascade VLESS REALITY Vision',
+                'protocol': 'vless',
+                'listen': '',
+                'port': _pick_free_db_port(CASCADE_VISION_DEFAULT_PORT, used_ports),
+                'sub_sort_index': sub_sort_order.DEFAULT_TAG_ORDER.get(CASCADE_TAG_REALITY_VISION, 19),
+                'share_addr_strategy': 'custom',
+                'share_addr': entry_domain,
+                'sniffing': sniff_json,
+                'settings': json.dumps({
+                    'clients': [{
+                        'id': str(uuid_mod.uuid4()),
+                        'email': 'cascade-vision-starter',
+                        'enable': True,
+                        'flow': 'xtls-rprx-vision',
+                        'subId': secrets.token_hex(8),
+                        'totalGB': 0,
+                        'expiryTime': 0,
+                        'limitIp': 0,
+                    }],
+                    'decryption': 'none',
+                    'fallbacks': [],
+                }, ensure_ascii=False),
+                'stream_settings': json.dumps({
+                    'network': 'tcp',
+                    'security': 'reality',
+                    'realitySettings': {
+                        'show': False,
+                        'xver': 1,
+                        'target': f'127.0.0.1:{preview_transport.COVER_PORT}',
+                        'serverNames': [entry_domain],
+                        'privateKey': priv_key,
+                        'shortIds': [secrets.token_hex(8)],
+                        'settings': {
+                            'publicKey': pub_key,
+                            'fingerprint': 'chrome',
+                            'spiderX': '/',
+                        },
+                    },
+                }, ensure_ascii=False),
+            },
+        ]
+
+        if enable_trusttunnel:
+            specs.append({
+                'tag': CASCADE_TAG_TRUSTTUNNEL,
+                'remark': 'Cascade TrustTunnel',
+                'protocol': 'trusttunnel',
+                'listen': '',
+                'port': _pick_free_db_port(CASCADE_TT_DEFAULT_PORT, used_ports),
+                'sub_sort_index': sub_sort_order.DEFAULT_TAG_ORDER.get(CASCADE_TAG_TRUSTTUNNEL, 20),
+                'share_addr_strategy': 'custom',
+                'share_addr': entry_domain,
+                'sniffing': '{}',
+                'settings': json.dumps({
+                    'hostname': entry_domain,
+                    'upstreamProtocol': 'http2',
+                    'listenProtocolsMode': 'both',
+                    'forwardMode': 'socks5',
+                    'tlsProfile': 'chrome',
+                    'antiDpi': True,
+                    'tlsAuthType': 'client_random_auth_key',
+                    'clientRandomAuthKey': secrets.token_hex(16),
+                    'quicUdpPayloadSize': 1350,
+                    'quicEnableEarlyData': True,
+                    'quicAllowActiveMigration': False,
+                    'dns': list(DEFAULT_DNS_UPSTREAMS),
+                    'hasIpv6': True,
+                    'tlsMode': 'auto',
+                    'clients': [{
+                        'id': 'cascade-tt-starter',
+                        'email': 'cascade-tt-starter',
+                        'username': 'cascade-tt-starter',
+                        'password': secrets.token_urlsafe(24),
+                        'enable': True,
+                        'subId': secrets.token_hex(8),
+                        'totalGB': 0,
+                        'expiryTime': 0,
+                        'limitIp': 0,
+                    }],
+                }, ensure_ascii=False),
+                'stream_settings': '',
+            })
+
+        if enable_hysteria2:
+            specs.append({
+                'tag': CASCADE_TAG_HYSTERIA2,
+                'remark': 'Cascade Hysteria2',
+                'protocol': 'hysteria',
+                'listen': '',
+                'port': _pick_free_db_port(CASCADE_HY2_DEFAULT_PORT, used_ports),
+                'sub_sort_index': sub_sort_order.DEFAULT_TAG_ORDER.get(CASCADE_TAG_HYSTERIA2, 21),
+                'share_addr_strategy': 'custom',
+                'share_addr': entry_domain,
+                'sniffing': sniff_json,
+                'settings': json.dumps({
+                    'version': 2,
+                    'clients': [{
+                        'email': 'cascade-hy2-starter',
+                        'auth': secrets.token_urlsafe(20),
+                        'enable': True,
+                        'subId': secrets.token_hex(8),
+                        'totalGB': 0,
+                        'expiryTime': 0,
+                        'limitIp': 0,
+                    }],
+                }, ensure_ascii=False),
+                'stream_settings': json.dumps({
+                    'network': 'hysteria',
+                    'security': 'tls',
+                    'hysteriaSettings': {'version': 2},
+                    'tlsSettings': {
+                        'serverName': entry_domain,
+                        'certificates': [{
+                            'certificateFile': acme_cert,
+                            'keyFile': acme_key,
+                        }],
+                    },
+                }, ensure_ascii=False),
+            })
+
+        if enable_amneziawg:
+            awg_priv_u, awg_pub_u = _generate_x25519_pair(xray_bin, db_path, run_cmd_fn=run_cmd_fn)
+            peer_priv_u, peer_pub_u = _generate_x25519_pair(xray_bin, db_path, run_cmd_fn=run_cmd_fn)
+            awg_priv, awg_pub = _to_std_b64_key(awg_priv_u), _to_std_b64_key(awg_pub_u)
+            peer_priv, peer_pub = _to_std_b64_key(peer_priv_u), _to_std_b64_key(peer_pub_u)
+            specs.append({
+                'tag': CASCADE_TAG_AMNEZIAWG,
+                'remark': 'Cascade AmneziaWG 3.1',
+                'protocol': 'amneziawg',
+                'listen': '',
+                'port': _pick_free_db_port(CASCADE_AWG_DEFAULT_PORT, used_ports),
+                'sub_sort_index': sub_sort_order.DEFAULT_TAG_ORDER.get(CASCADE_TAG_AMNEZIAWG, 22),
+                'share_addr_strategy': 'custom',
+                'share_addr': entry_domain,
+                'sniffing': sniff_json,
+                'settings': json.dumps({
+                    'kernelMode': False,
+                    'mtu': 1420,
+                    'secretKey': awg_priv,
+                    'publicKey': awg_pub,
+                    'subnet': CASCADE_AWG_SUBNET,
+                    'dns': ','.join(DEFAULT_DNS_UPSTREAMS),
+                    'jc': 4,
+                    'jmin': 40,
+                    'jmax': 70,
+                    's1': 32,
+                    's2': 48,
+                    'h1': 114021,
+                    'h2': 224022,
+                    'h3': 334023,
+                    'h4': 444024,
+                    'peers': [{
+                        'email': 'cascade-awg-starter',
+                        'privateKey': peer_priv,
+                        'publicKey': peer_pub,
+                        'allowedIPs': [CASCADE_AWG_SUBNET.replace('.0/24', '.2/32')],
+                        'enable': True,
+                        'subId': secrets.token_hex(8),
+                        'totalGB': 0,
+                        'expiryTime': 0,
+                    }],
+                }, ensure_ascii=False),
+                'stream_settings': '',
+            })
+
+        result: list[dict[str, Any]] = []
+        for spec in specs:
+            tag = spec['tag']
+            if tag in existing_by_tag:
+                ib_id, cur_port, cur_proto, _cur_en = existing_by_tag[tag]
+                if tag == CASCADE_TAG_XHTTP_TLS and 'stream_settings' in cols:
+                    conn.execute(
+                        'UPDATE inbounds SET enable = 1, stream_settings = ? WHERE id = ?',
+                        (spec['stream_settings'], ib_id),
+                    )
+                else:
+                    conn.execute('UPDATE inbounds SET enable = 1 WHERE id = ?', (ib_id,))
+                result.append({
+                    'id': ib_id,
+                    'tag': tag,
+                    'remark': spec['remark'],
+                    'protocol': cur_proto,
+                    'port': cur_port,
+                    'enable': True,
+                })
+                continue
+
+            row_payload = {
+                'user_id': user_id,
+                'up': 0,
+                'down': 0,
+                'total': 0,
+                'remark': spec['remark'],
+                'enable': 1,
+                'expiry_time': 0,
+                'traffic_reset': 'never',
+                'traffic_reset_day': 1,
+                'last_traffic_reset_time': 0,
+                'listen': spec['listen'],
+                'port': spec['port'],
+                'protocol': spec['protocol'],
+                'settings': spec['settings'],
+                'stream_settings': spec['stream_settings'],
+                'tag': tag,
+                'sniffing': spec['sniffing'],
+                'sub_sort_index': spec['sub_sort_index'],
+                'exclude_from_sub': 0,
+                'share_addr_strategy': spec['share_addr_strategy'],
+                'share_addr': spec['share_addr'],
+                'disable_flow': 0,
+            }
+            new_id = _insert_inbound(row_payload)
+            result.append({
+                'id': new_id,
+                'tag': tag,
+                'remark': spec['remark'],
+                'protocol': spec['protocol'],
+                'port': spec['port'],
+                'enable': True,
+            })
+
+        conn.commit()
+        return result
+
+
+def _delete_cascade_inbounds_from_db(
+    db_path: Path,
+    *,
+    run_cmd_fn=_default_run,
+    which_fn=shutil.which,
+) -> list[dict[str, Any]]:
+    """Delete all CASCADE-* inbounds from SQLite and stop any cascade TrustTunnel systemd units."""
+    removed: list[dict[str, Any]] = []
+    if not db_path.is_file():
+        return removed
+    with closing(_connect_sqlite(db_path)) as conn:
+        cols = {row[1] for row in conn.execute('PRAGMA table_info(inbounds)').fetchall()}
+        if not {'id', 'tag', 'protocol', 'port'}.issubset(cols):
+            return removed
+        where = "WHERE tag LIKE 'CASCADE-%'" + (' AND node_id IS NULL' if 'node_id' in cols else '')
+        rows = conn.execute(f'SELECT id, tag, protocol, port FROM inbounds {where}').fetchall()
+        for ib_id, tag, proto, port in rows:
+            removed.append({'id': int(ib_id), 'tag': str(tag), 'protocol': str(proto), 'port': int(port)})
+            conn.execute('DELETE FROM inbounds WHERE id = ?', (int(ib_id),))
+        conn.commit()
+    if which_fn and which_fn('systemctl'):
+        for item in removed:
+            if item['protocol'].lower() == 'trusttunnel':
+                run_cmd_fn(['systemctl', 'disable', '--now', f'x-ui-trusttunnel@{item["id"]}.service'])
+    return removed
+
+
+def _rebuild_entry_http_conf(
+    web_state: dict[str, Any],
+    *,
+    cascade_xhttp_path: str | None,
+    http_conf_path: Path,
+    web_state_file: Path,
+    web_lock_file: Path,
+    dualstack_state_file: Path,
+    run_cmd_fn,
+) -> dict[str, Any] | None:
+    """Re-render /etc/nginx/conf.d/3xui-pro-fork-preview.conf with or without cascade XHTTP route and sync SHA-256."""
+    domain = str(web_state.get('domain') or '').strip()
+    layout = web_state.get('layout') if isinstance(web_state.get('layout'), dict) else None
+    public_addr = str(web_state.get('public_address') or '').strip()
+    if not domain or not layout or not public_addr:
+        return None
+    if not http_conf_path.is_file():
+        return None
+    existing_http = http_conf_path.read_text(encoding='utf-8', errors='replace')
+    cert_match = re.search(r'\bssl_certificate\s+([^;\s]+)\s*;', existing_http)
+    key_match = re.search(r'\bssl_certificate_key\s+([^;\s]+)\s*;', existing_http)
+    sandbox: tuple[str, str] | None = None
+    if cert_match and key_match:
+        sandbox = (cert_match.group(1), key_match.group(1))
+    elif isinstance(web_state.get('sandbox'), (list, tuple)) and len(web_state['sandbox']) == 2:
+        sandbox = (str(web_state['sandbox'][0]), str(web_state['sandbox'][1]))
+    elif web_state.get('sandbox'):
+        sandbox = _resolve_acme_cert_key(domain)
+    subscriptions = web_state.get('subscriptions') if isinstance(web_state.get('subscriptions'), dict) else None
+    port = int(web_state.get('port') or 80)
+    ipv6_enabled = bool(_read_dualstack_ipv6(dualstack_state_file))
+    http_bytes = preview_two_domain.nginx(
+        domain,
+        port,
+        sandbox,
+        subscriptions,
+        public_addr,
+        layout,
+        ipv6_enabled=ipv6_enabled,
+        cascade_xhttp_path=cascade_xhttp_path or '',
+    )
+    return preview_transport.update_managed_http_config(
+        http_bytes,
+        http_path=http_conf_path,
+        state_path=web_state_file,
+        lock_path=web_lock_file,
+        cascade_xhttp_path=cascade_xhttp_path if cascade_xhttp_path else None,
+        clear_cascade_xhttp_path=not bool(cascade_xhttp_path),
+        run_cmd_fn=run_cmd_fn,
+    )
+
+
 def _restore_disabled_local_services(
     db_path: Path,
     disabled_tt: list[int],
@@ -1493,6 +2207,10 @@ def set_exit(
     bundle_data: dict[str, Any] | None = None,
     ip_family: str = 'ipv4',
     tt_preset: str = 'ru-direct',
+    routing_preset: str | None = None,
+    enable_trusttunnel: bool = True,
+    enable_hysteria2: bool = False,
+    enable_amneziawg: bool = False,
     out_dir: Path = DEFAULT_TT_OUT_DIR,
     state_file: Path = DEFAULT_CASCADE_STATE_FILE,
     db_path: Path = DEFAULT_DB_FILE,
@@ -1503,6 +2221,7 @@ def set_exit(
     lock_file: Path | None = DEFAULT_CASCADE_LOCK_FILE,
     dualstack_state_file: Path = DEFAULT_DUALSTACK_STATE_FILE,
     stream_conf_path: Path = DEFAULT_STREAM_CONF,
+    http_conf_path: Path = DEFAULT_HTTP_CONF,
     nft_conf_path: Path = DEFAULT_TT_RELAY_NFT_PATH,
     nft_unit_path: Path = DEFAULT_TT_RELAY_UNIT_PATH,
     service: str = DEFAULT_PANEL_SERVICE,
@@ -1513,8 +2232,9 @@ def set_exit(
     which_fn=shutil.which,
     resolver=socket.getaddrinfo,
 ) -> dict[str, Any]:
-    """Configure or hot-switch RU -> DE cascade exit from a validated pairing bundle."""
+    """Configure or hot-switch Entry -> Exit cascade from a validated pairing bundle (all-or-nothing)."""
     norm_preset = normalize_tt_preset(tt_preset)
+    norm_routing = normalize_routing_preset(routing_preset if routing_preset is not None else norm_preset)
     if bundle_data is not None and bundle_path is not None:
         raise CascadeRelayError('provide either bundle_path or bundle_data, not both')
     if bundle_data is not None:
@@ -1532,6 +2252,10 @@ def set_exit(
             raw_bundle=raw_bundle,
             ip_family=ip_family,
             tt_preset=norm_preset,
+            routing_preset=norm_routing,
+            enable_trusttunnel=bool(enable_trusttunnel),
+            enable_hysteria2=bool(enable_hysteria2),
+            enable_amneziawg=bool(enable_amneziawg),
             out_dir=out_dir,
             state_file=state_file,
             db_path=db_path,
@@ -1541,6 +2265,7 @@ def set_exit(
             web_lock_file=web_lock_file,
             dualstack_state_file=dualstack_state_file,
             stream_conf_path=stream_conf_path,
+            http_conf_path=http_conf_path,
             nft_conf_path=nft_conf_path,
             nft_unit_path=nft_unit_path,
             service=service,
@@ -1558,6 +2283,10 @@ def _set_exit_locked(
     raw_bundle: dict[str, Any],
     ip_family: str,
     tt_preset: str,
+    routing_preset: str,
+    enable_trusttunnel: bool,
+    enable_hysteria2: bool,
+    enable_amneziawg: bool,
     out_dir: Path,
     state_file: Path,
     db_path: Path,
@@ -1567,6 +2296,7 @@ def _set_exit_locked(
     web_lock_file: Path,
     dualstack_state_file: Path,
     stream_conf_path: Path,
+    http_conf_path: Path,
     nft_conf_path: Path,
     nft_unit_path: Path,
     service: str,
@@ -1582,42 +2312,54 @@ def _set_exit_locked(
 
     safe_web = path_safety.safe_confined_path(web_state_file)
     if not safe_web.is_file():
-        raise CascadeRelayError(f'RU preview-web state missing: {safe_web}')
+        raise CascadeRelayError(f'Entry preview-web state missing: {safe_web}')
     web_state = json.loads(safe_web.read_text(encoding='utf-8'))
-    ru_domain = _validate_fqdn(web_state.get('domain', ''), 'RU domain')
-    ru_layout = web_state.get('layout') if isinstance(web_state.get('layout'), dict) else None
-    ru_ipv4 = str(web_state.get('public_address') or '').strip()
-    if not ru_ipv4:
-        raise CascadeRelayError('RU preview-web.json missing public_address')
+    entry_domain = _validate_fqdn(web_state.get('domain', ''), 'Entry domain')
+    entry_layout = web_state.get('layout') if isinstance(web_state.get('layout'), dict) else None
+    entry_ipv4 = str(web_state.get('public_address') or '').strip()
+    if not entry_ipv4:
+        raise CascadeRelayError('Entry preview-web.json missing public_address')
 
-    ru_ipv6 = _read_dualstack_ipv6(dualstack_state_file)
+    entry_ipv6 = _read_dualstack_ipv6(dualstack_state_file)
 
-    ru_ips = collect_local_host_ips(run_cmd_fn=run_cmd_fn) | {ru_ipv4}
-    if ru_ipv6:
-        ru_ips.add(ru_ipv6)
-    ru_domains = {ru_domain}
-    if ru_layout and ru_layout.get('subscription_domain'):
-        ru_domains.add(str(ru_layout['subscription_domain']).strip().lower())
-    check_anti_hairpin(bundle, ru_ips=ru_ips, ru_domains=ru_domains, resolver=resolver)
-
-    stream_spec = build_cascade_stream_spec(
-        bundle,
-        ru_ipv4=ru_ipv4,
-        ru_ipv6=ru_ipv6,
-        exit_ip_family=ip_family,
-    )
-    expose_legacy = bool(web_state.get('expose_legacy_ports', False))
-    stream_bytes = preview_transport.stream_config(
-        ru_domain,
-        address=ru_ipv4,
-        layout=ru_layout,
-        address6=ru_ipv6,
-        expose_legacy_ports=expose_legacy,
-        cascade_stream_spec=stream_spec,
-    )
+    entry_ips = collect_local_host_ips(run_cmd_fn=run_cmd_fn) | {entry_ipv4}
+    if entry_ipv6:
+        entry_ips.add(entry_ipv6)
+    entry_domains = {entry_domain}
+    if entry_layout and entry_layout.get('subscription_domain'):
+        entry_domains.add(str(entry_layout['subscription_domain']).strip().lower())
+    check_anti_hairpin(bundle, ru_ips=entry_ips, ru_domains=entry_domains, resolver=resolver)
 
     safe_db = path_safety.safe_confined_path(db_path)
     safe_cfg = path_safety.safe_confined_path(config_path)
+    safe_state = path_safety.safe_confined_path(state_file)
+    safe_stream = path_safety.safe_confined_path(stream_conf_path)
+    safe_http = path_safety.safe_confined_path(http_conf_path)
+
+    local_tt_sni = _detect_local_tt_mux443_sni(safe_db, web_state)
+    expose_legacy = bool(web_state.get('expose_legacy_ports', False))
+    stream_bytes = preview_transport.stream_config(
+        entry_domain,
+        address=entry_ipv4,
+        layout=entry_layout,
+        address6=entry_ipv6,
+        expose_legacy_ports=expose_legacy,
+        trusttunnel_mux443_sni=local_tt_sni or None,
+        cascade_stream_spec=None,
+    )
+
+    cascade_xhttp_path = (
+        _extract_existing_cascade_xhttp_path(safe_db, web_state)
+        or preview_two_domain.generate_random_cascade_xhttp_path()
+    )
+    planned_tags = [CASCADE_TAG_XHTTP_TLS, CASCADE_TAG_REALITY_VISION]
+    if enable_trusttunnel:
+        planned_tags.append(CASCADE_TAG_TRUSTTUNNEL)
+    if enable_hysteria2:
+        planned_tags.append(CASCADE_TAG_HYSTERIA2)
+    if enable_amneziawg:
+        planned_tags.append(CASCADE_TAG_AMNEZIAWG)
+
     tpl_raw = _read_setting(safe_db, 'xrayTemplateConfig')
     if tpl_raw:
         tpl_cfg = _sanitize_template_inbounds(json.loads(tpl_raw))
@@ -1625,13 +2367,13 @@ def _set_exit_locked(
         tpl_cfg = _sanitize_template_inbounds(json.loads(safe_cfg.read_text(encoding='utf-8')))
     else:
         tpl_cfg = {'outbounds': [], 'routing': {'domainStrategy': 'AsIs', 'rules': []}}
-    next_tpl = apply_cascade_to_xray_config(tpl_cfg, bundle, exit_ip=exit_ip, mode='cascade')
-
-    rewritten_tt = build_rewritten_trusttunnel_profiles(
+    next_tpl = apply_cascade_to_xray_config(
+        tpl_cfg,
         bundle,
-        ru_share_host=ru_domain,
-        ru_ipv6=ru_ipv6,
-        tt_preset=tt_preset,
+        exit_ip=exit_ip,
+        mode='cascade',
+        routing_preset=routing_preset,
+        cascade_inbound_tags=planned_tags,
     )
 
     summary = {
@@ -1643,97 +2385,145 @@ def _set_exit_locked(
         'xrayTrunks': [t['kind'] for t in bundle['xrayTrunks']],
         'failClosed': True,
         'ttPreset': tt_preset,
-        'trustTunnelRelayed': [
-            {
-                'tag': p['tag'],
-                'address': p['address'],
-                'customSni': p['customSni'] or None,
-                'upstreamProtocol': p['upstreamProtocol'],
-            }
-            for p in rewritten_tt
-        ],
+        'routingPreset': routing_preset,
+        'cascadeXhttpPath': cascade_xhttp_path,
+        'plannedCascadeTags': planned_tags,
+        'trustTunnelRelayed': [],
     }
     if dry_run:
         summary['renderedStreamPreview'] = stream_bytes.decode('utf-8')
         return summary
 
-    # Validate Xray config fail-closed before touching DB or Nginx.
+    # Validate Xray config fail-closed BEFORE any mutation.
     live_candidate = None
     if safe_cfg.is_file():
         live_cfg = json.loads(safe_cfg.read_text(encoding='utf-8'))
-        live_candidate = apply_cascade_to_xray_config(live_cfg, bundle, exit_ip=exit_ip, mode='cascade')
+        live_candidate = apply_cascade_to_xray_config(
+            live_cfg,
+            bundle,
+            exit_ip=exit_ip,
+            mode='cascade',
+            routing_preset=routing_preset,
+            cascade_inbound_tags=planned_tags,
+        )
         _test_xray_config(live_candidate, xray_bin, run_cmd_fn=run_cmd_fn)
 
     prev_state: dict[str, Any] = {}
-    safe_state = path_safety.safe_confined_path(state_file)
     if safe_state.is_file() and not safe_state.is_symlink():
         try:
             prev_state = json.loads(safe_state.read_text(encoding='utf-8'))
         except ValueError:
             prev_state = {}
 
-    disabled_tt_ids = list(prev_state.get('disabledLocalTrustTunnelIds') or [])
-    disabled_ovpn_ids = list(prev_state.get('disabledLocalOpenvpnIds') or [])
-    newly_disabled_tt, newly_disabled_ovpn = _disable_conflicting_local_services(
-        safe_db, run_cmd_fn=run_cmd_fn, which_fn=which_fn
-    )
-    for ib_id in newly_disabled_tt:
-        if ib_id not in disabled_tt_ids:
-            disabled_tt_ids.append(ib_id)
-    for ib_id in newly_disabled_ovpn:
-        if ib_id not in disabled_ovpn_ids:
-            disabled_ovpn_ids.append(ib_id)
+    tracked_files: list[tuple[Path, int]] = [
+        (safe_stream, 0o644),
+        (safe_http, 0o644),
+        (safe_web, 0o600),
+        (safe_cfg, 0o600),
+        (safe_state, 0o600),
+    ]
 
-    prev_sniffing = prev_state.get('previousSniffingByInboundId')
-    if not isinstance(prev_sniffing, dict) or not prev_sniffing:
-        prev_sniffing = _enable_sniffing_on_xray_inbounds(safe_db)
-    else:
-        _enable_sniffing_on_xray_inbounds(safe_db)
-
-    if safe_db.is_file():
-        _write_setting(safe_db, 'xrayTemplateConfig', json.dumps(next_tpl, indent=2, ensure_ascii=False))
-        _sync_cascade_tt_profiles_setting(safe_db, enabled=True, profiles=rewritten_tt)
-    if live_candidate is not None:
-        preflight._atomic_write_json_file(safe_cfg, live_candidate, mode=0o600)
-
-    stream_res = preview_transport.update_managed_stream_config(
-        stream_bytes,
-        stream_path=stream_conf_path,
-        state_path=safe_web,
-        lock_path=web_lock_file,
+    with CascadeTransaction(
+        db_path=safe_db,
+        tracked_files=tracked_files,
         run_cmd_fn=run_cmd_fn,
-    )
-    nft_res = apply_tt_relay_nftables(
-        stream_spec,
-        nft_conf=nft_conf_path,
-        unit_path=nft_unit_path,
         which_fn=which_fn,
-        run_cmd_fn=run_cmd_fn,
-    )
-    written_files = _write_tt_profiles_to_dir(out_dir, rewritten_tt)
+    ):
+        # If upgrading from v1.8.0/v1.9.0 cascade that previously disabled local services, re-enable them now.
+        if safe_db.is_file():
+            legacy_tt = list(prev_state.get('disabledLocalTrustTunnelIds') or [])
+            legacy_ovpn = list(prev_state.get('disabledLocalOpenvpnIds') or [])
+            if legacy_tt or legacy_ovpn:
+                _restore_disabled_local_services(safe_db, legacy_tt, legacy_ovpn)
 
-    state_payload = {
-        'schemaVersion': STATE_SCHEMA_VERSION,
-        'enabled': True,
-        'mode': 'cascade',
-        'ipFamily': ip_family,
-        'resolvedExitAddress': exit_ip,
-        'ttPreset': tt_preset,
-        'outDir': str(path_safety.safe_confined_path(out_dir)),
-        'disabledLocalTrustTunnelIds': disabled_tt_ids,
-        'disabledLocalOpenvpnIds': disabled_ovpn_ids,
-        'previousSniffingByInboundId': prev_sniffing,
-        'updatedAt': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
-        'bundle': bundle,
-    }
-    _atomic_write_json(safe_state, state_payload, mode=0o600)
+        created_inbounds = _ensure_cascade_inbounds_in_db(
+            safe_db,
+            entry_domain=entry_domain,
+            cascade_xhttp_path=cascade_xhttp_path,
+            enable_trusttunnel=enable_trusttunnel,
+            enable_hysteria2=enable_hysteria2,
+            enable_amneziawg=enable_amneziawg,
+            xray_bin=xray_bin,
+            run_cmd_fn=run_cmd_fn,
+        )
+        active_tags = [item['tag'] for item in created_inbounds] or planned_tags
+        next_tpl = apply_cascade_to_xray_config(
+            tpl_cfg,
+            bundle,
+            exit_ip=exit_ip,
+            mode='cascade',
+            routing_preset=routing_preset,
+            cascade_inbound_tags=active_tags,
+        )
+
+        if safe_db.is_file():
+            _write_setting(safe_db, 'xrayTemplateConfig', json.dumps(next_tpl, indent=2, ensure_ascii=False))
+            _sync_cascade_tt_profiles_setting(safe_db, enabled=False, profiles=[])
+        if live_candidate is not None:
+            live_final = apply_cascade_to_xray_config(
+                json.loads(safe_cfg.read_text(encoding='utf-8')),
+                bundle,
+                exit_ip=exit_ip,
+                mode='cascade',
+                routing_preset=routing_preset,
+                cascade_inbound_tags=active_tags,
+            )
+            _test_xray_config(live_final, xray_bin, run_cmd_fn=run_cmd_fn)
+            preflight._atomic_write_json_file(safe_cfg, live_final, mode=0o600)
+
+        stream_res = preview_transport.update_managed_stream_config(
+            stream_bytes,
+            stream_path=safe_stream,
+            state_path=safe_web,
+            lock_path=web_lock_file,
+            trusttunnel_mux443_sni=local_tt_sni or None,
+            run_cmd_fn=run_cmd_fn,
+        )
+        # Re-read web_state after stream sync so HTTP sync keeps updated transport.stream digest.
+        fresh_web_state = json.loads(safe_web.read_text(encoding='utf-8'))
+        http_res = _rebuild_entry_http_conf(
+            fresh_web_state,
+            cascade_xhttp_path=cascade_xhttp_path,
+            http_conf_path=safe_http,
+            web_state_file=safe_web,
+            web_lock_file=web_lock_file,
+            dualstack_state_file=dualstack_state_file,
+            run_cmd_fn=run_cmd_fn,
+        )
+        nft_res = remove_tt_relay_nftables(
+            nft_conf=nft_conf_path,
+            unit_path=nft_unit_path,
+            which_fn=which_fn,
+            run_cmd_fn=run_cmd_fn,
+        )
+
+        state_payload = {
+            'schemaVersion': STATE_SCHEMA_VERSION,
+            'enabled': True,
+            'mode': 'cascade',
+            'ipFamily': ip_family,
+            'resolvedExitAddress': exit_ip,
+            'ttPreset': tt_preset,
+            'routingPreset': routing_preset,
+            'cascadeXhttpPath': cascade_xhttp_path,
+            'cascadeInboundTags': active_tags,
+            'enableTrustTunnel': enable_trusttunnel,
+            'enableHysteria2': enable_hysteria2,
+            'enableAmneziaWG': enable_amneziawg,
+            'outDir': str(path_safety.safe_confined_path(out_dir)),
+            'updatedAt': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
+            'bundle': bundle,
+        }
+        _atomic_write_json(safe_state, state_payload, mode=0o600)
 
     if restart and service and which_fn('systemctl'):
         run_cmd_fn(['systemctl', 'restart', service])
 
+    summary['cascadeInbounds'] = created_inbounds
     summary['streamSync'] = stream_res
+    summary['httpSync'] = http_res
     summary['nftables'] = nft_res
-    summary['exportedTomlFiles'] = written_files
+    summary['exportedTomlFiles'] = []
     return summary
 
 
@@ -1791,10 +2581,20 @@ def _switch_cascade_mode_locked(
 
     safe_db = path_safety.safe_confined_path(db_path)
     safe_cfg = path_safety.safe_confined_path(config_path)
+    routing_preset = normalize_routing_preset(state.get('routingPreset') or state.get('ttPreset') or 'full')
+    cascade_tags = list(state.get('cascadeInboundTags') or []) or [
+        item['tag'] for item in _list_cascade_inbounds_from_db(safe_db)
+    ]
+
     tpl_raw = _read_setting(safe_db, 'xrayTemplateConfig')
     if tpl_raw:
         next_tpl = apply_cascade_to_xray_config(
-            _sanitize_template_inbounds(json.loads(tpl_raw)), bundle, exit_ip=exit_ip, mode=norm_mode
+            _sanitize_template_inbounds(json.loads(tpl_raw)),
+            bundle,
+            exit_ip=exit_ip,
+            mode=norm_mode,
+            routing_preset=routing_preset,
+            cascade_inbound_tags=cascade_tags or None,
         )
     else:
         next_tpl = None
@@ -1806,26 +2606,25 @@ def _switch_cascade_mode_locked(
             bundle,
             exit_ip=exit_ip,
             mode=norm_mode,
+            routing_preset=routing_preset,
+            cascade_inbound_tags=cascade_tags or None,
         )
         _test_xray_config(live_candidate, xray_bin, run_cmd_fn=run_cmd_fn)
 
-    if next_tpl is not None and safe_db.is_file():
-        _write_setting(safe_db, 'xrayTemplateConfig', json.dumps(next_tpl, indent=2, ensure_ascii=False))
-        tt_raw = _read_setting(safe_db, CASCADE_SETTING_TT_PROFILES)
-        if tt_raw:
-            try:
-                tt_obj = json.loads(tt_raw)
-                if isinstance(tt_obj, dict):
-                    tt_obj['enabled'] = norm_mode == 'cascade'
-                    _write_setting(safe_db, CASCADE_SETTING_TT_PROFILES, json.dumps(tt_obj, ensure_ascii=False))
-            except ValueError:
-                pass
-    if live_candidate is not None:
-        preflight._atomic_write_json_file(safe_cfg, live_candidate, mode=0o600)
+    with CascadeTransaction(
+        db_path=safe_db,
+        tracked_files=[(safe_cfg, 0o600), (safe_state, 0o600)],
+        run_cmd_fn=run_cmd_fn,
+        which_fn=which_fn,
+    ):
+        if next_tpl is not None and safe_db.is_file():
+            _write_setting(safe_db, 'xrayTemplateConfig', json.dumps(next_tpl, indent=2, ensure_ascii=False))
+        if live_candidate is not None:
+            preflight._atomic_write_json_file(safe_cfg, live_candidate, mode=0o600)
 
-    state['mode'] = norm_mode
-    state['updatedAt'] = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-    _atomic_write_json(safe_state, state, mode=0o600)
+        state['mode'] = norm_mode
+        state['updatedAt'] = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        _atomic_write_json(safe_state, state, mode=0o600)
 
     if restart and service and which_fn('systemctl'):
         run_cmd_fn(['systemctl', 'restart', service])
@@ -1888,6 +2687,8 @@ def _probe_live_health(
     tt_suite: list[dict[str, Any]],
     web_state_file: Path,
     stream_conf_path: Path,
+    http_conf_path: Path = DEFAULT_HTTP_CONF,
+    state_file: Path = DEFAULT_CASCADE_STATE_FILE,
     db_path: Path,
     run_cmd_fn,
     which_fn,
@@ -1898,54 +2699,86 @@ def _probe_live_health(
         nginx_active = proc.returncode == 0
 
     nginx_stream_synced: bool | None = None
+    nginx_http_synced: bool | None = None
     web_state_exists = False
     try:
         safe_web = path_safety.safe_confined_path(web_state_file)
         safe_stream = path_safety.safe_confined_path(stream_conf_path)
+        safe_http = path_safety.safe_confined_path(http_conf_path)
         if safe_web.is_file() and not safe_web.is_symlink():
             web_state_exists = True
             web_obj = json.loads(safe_web.read_text(encoding='utf-8'))
-            expected_sha = (web_obj.get('transport') or {}).get('stream') if isinstance(web_obj, dict) else None
-            if expected_sha and safe_stream.is_file() and not safe_stream.is_symlink():
-                actual_sha = hashlib.sha256(safe_stream.read_bytes()).hexdigest()
-                nginx_stream_synced = actual_sha == expected_sha
-            elif expected_sha:
+            expected_stream = (web_obj.get('transport') or {}).get('stream') if isinstance(web_obj, dict) else None
+            if expected_stream and safe_stream.is_file() and not safe_stream.is_symlink():
+                actual_stream = hashlib.sha256(safe_stream.read_bytes()).hexdigest()
+                nginx_stream_synced = actual_stream == expected_stream
+            elif expected_stream:
                 nginx_stream_synced = False
+            expected_http = web_obj.get('nginx') if isinstance(web_obj, dict) else None
+            if expected_http and safe_http.is_file() and not safe_http.is_symlink():
+                actual_http = hashlib.sha256(safe_http.read_bytes()).hexdigest()
+                nginx_http_synced = actual_http == expected_http
+            elif expected_http:
+                nginx_http_synced = False
     except (OSError, ValueError):
         pass
 
-    nftables_required = bool(
-        enabled
-        and any(
-            str(item.get('listenProtocolsMode') or 'http2_only').strip().lower() in ('http2_and_quic', 'quic_only')
-            and not item.get('isMux443')
-            for item in tt_suite
-        )
-    )
+    # With TT-B (native socks5 TrustTunnel inbound), legacy L4 nftables table is not required unless active.
+    nftables_required = False
     nftables_active: bool | None = None
     if which_fn('nft'):
         proc = run_cmd_fn(['nft', 'list', 'table', NFT_TABLE_FAMILY, NFT_TABLE_NAME])
         nftables_active = proc.returncode == 0
 
-    tt_profile_count = 0
+    safe_db = path_safety.safe_confined_path(db_path)
+    cascade_inbounds = _list_cascade_inbounds_from_db(safe_db)
+    tt_profile_count = sum(1 for item in cascade_inbounds if item.get('protocol') == 'trusttunnel')
+    if tt_profile_count == 0:
+        try:
+            raw_profiles = _read_setting(safe_db, CASCADE_SETTING_TT_PROFILES)
+            if raw_profiles:
+                parsed = json.loads(raw_profiles)
+                if isinstance(parsed, dict) and isinstance(parsed.get('profiles'), list):
+                    tt_profile_count = len(parsed['profiles'])
+        except (OSError, ValueError, sqlite3.Error):
+            tt_profile_count = 0
+
+    has_xray_cascade = False
     try:
-        safe_db = path_safety.safe_confined_path(db_path)
-        raw_profiles = _read_setting(safe_db, CASCADE_SETTING_TT_PROFILES)
-        if raw_profiles:
-            parsed = json.loads(raw_profiles)
-            if isinstance(parsed, dict) and isinstance(parsed.get('profiles'), list):
-                tt_profile_count = len(parsed['profiles'])
-    except (OSError, ValueError, sqlite3.Error):
-        tt_profile_count = 0
-    if tt_profile_count == 0 and enabled:
-        tt_profile_count = len(tt_suite)
+        tpl_raw = _read_setting(safe_db, 'xrayTemplateConfig')
+        if tpl_raw and ('exit-balancer' in tpl_raw or 'de-exit-balancer' in tpl_raw or CASCADE_COMMENT_PREFIX in tpl_raw):
+            has_xray_cascade = True
+    except (OSError, sqlite3.Error):
+        pass
+
+    safe_state = path_safety.safe_confined_path(state_file)
+    has_cascade_artifacts = bool(
+        enabled
+        or safe_state.is_file()
+        or cascade_inbounds
+        or has_xray_cascade
+        or nftables_active
+    )
+    can_resync = bool(
+        web_state_exists
+        and (
+            nginx_stream_synced is False
+            or nginx_http_synced is False
+            or has_cascade_artifacts
+        )
+    )
 
     return {
         'nginxActive': nginx_active,
         'nginxStreamSynced': nginx_stream_synced,
+        'nginxHttpSynced': nginx_http_synced,
         'nftablesRequired': nftables_required,
         'nftablesActive': nftables_active,
         'trustTunnelProfileCount': tt_profile_count,
+        'cascadeInbounds': cascade_inbounds,
+        'hasCascadeArtifacts': has_cascade_artifacts,
+        'canResync': can_resync,
+        'canExportExitBundle': (not enabled) and web_state_exists,
         'canExportDeBundle': (not enabled) and web_state_exists,
         'ruDirectDomains': list(RU_DIRECT_DOMAIN_EXCLUSIONS),
         'ruDirectCidrs': list(_LOCAL_EXCLUSION_CIDRS),
@@ -1957,6 +2790,7 @@ def get_cascade_status(
     state_file: Path = DEFAULT_CASCADE_STATE_FILE,
     web_state_file: Path = DEFAULT_WEB_STATE_FILE,
     stream_conf_path: Path = DEFAULT_STREAM_CONF,
+    http_conf_path: Path = DEFAULT_HTTP_CONF,
     db_path: Path = DEFAULT_DB_FILE,
     run_cmd_fn=_default_run,
     which_fn=shutil.which,
@@ -1969,6 +2803,8 @@ def get_cascade_status(
             tt_suite=[],
             web_state_file=web_state_file,
             stream_conf_path=stream_conf_path,
+            http_conf_path=http_conf_path,
+            state_file=safe_state,
             db_path=db_path,
             run_cmd_fn=run_cmd_fn,
             which_fn=which_fn,
@@ -1978,13 +2814,19 @@ def get_cascade_status(
             'mode': 'standalone',
             'stateFile': str(safe_state),
             'hasSavedExit': False,
+            'routingPreset': 'full',
             'xrayTrunks': [],
             'trustTunnelSuite': [],
             **health,
         }
-    state = json.loads(safe_state.read_text(encoding='utf-8'))
-    bundle = state.get('bundle') or {}
-    exit_node = bundle.get('exitNode') or {}
+    try:
+        state = json.loads(safe_state.read_text(encoding='utf-8'))
+        if not isinstance(state, dict):
+            state = {}
+    except (OSError, ValueError):
+        state = {}
+    bundle = state.get('bundle') if isinstance(state.get('bundle'), dict) else {}
+    exit_node = bundle.get('exitNode') if isinstance(bundle.get('exitNode'), dict) else {}
     trunks = bundle.get('xrayTrunks') or []
     tt_suite = bundle.get('trustTunnelSuite') or []
     enabled = bool(state.get('enabled'))
@@ -1993,6 +2835,8 @@ def get_cascade_status(
         tt_suite=tt_suite,
         web_state_file=web_state_file,
         stream_conf_path=stream_conf_path,
+        http_conf_path=http_conf_path,
+        state_file=safe_state,
         db_path=db_path,
         run_cmd_fn=run_cmd_fn,
         which_fn=which_fn,
@@ -2006,6 +2850,7 @@ def get_cascade_status(
         'exitDomain': exit_node.get('domain'),
         'failClosed': True,
         'ttPreset': state.get('ttPreset', 'ru-direct'),
+        'routingPreset': state.get('routingPreset') or state.get('ttPreset') or 'full',
         'outDir': state.get('outDir'),
         'updatedAt': state.get('updatedAt'),
         'xrayTrunks': [
@@ -2033,9 +2878,131 @@ def get_cascade_status(
     }
 
 
-def disable_cascade(
+def resync_cascade(
     *,
-    purge_state: bool = False,
+    state_file: Path = DEFAULT_CASCADE_STATE_FILE,
+    db_path: Path = DEFAULT_DB_FILE,
+    config_path: Path = DEFAULT_XRAY_CONFIG_FILE,
+    xray_bin: Path | None = DEFAULT_XRAY_BIN,
+    web_state_file: Path = DEFAULT_WEB_STATE_FILE,
+    web_lock_file: Path = DEFAULT_WEB_LOCK_FILE,
+    lock_file: Path | None = DEFAULT_CASCADE_LOCK_FILE,
+    dualstack_state_file: Path = DEFAULT_DUALSTACK_STATE_FILE,
+    stream_conf_path: Path = DEFAULT_STREAM_CONF,
+    http_conf_path: Path = DEFAULT_HTTP_CONF,
+    service: str = DEFAULT_PANEL_SERVICE,
+    restart: bool = True,
+    run_cmd_fn=_default_run,
+    which_fn=shutil.which,
+) -> dict[str, Any]:
+    """Re-render managed Nginx stream/http configs and sync preview-web.json SHA-256 + Xray template."""
+    with _cascade_flock(lock_file):
+        safe_web = path_safety.safe_confined_path(web_state_file)
+        if not safe_web.is_file():
+            raise CascadeRelayError(f'preview-web state missing: {safe_web}')
+        safe_db = path_safety.safe_confined_path(db_path)
+        safe_cfg = path_safety.safe_confined_path(config_path)
+        safe_state = path_safety.safe_confined_path(state_file)
+        safe_stream = path_safety.safe_confined_path(stream_conf_path)
+        safe_http = path_safety.safe_confined_path(http_conf_path)
+
+        web_state = json.loads(safe_web.read_text(encoding='utf-8'))
+        domain = str(web_state.get('domain') or '').strip()
+        layout = web_state.get('layout') if isinstance(web_state.get('layout'), dict) else None
+        ipv4 = str(web_state.get('public_address') or '').strip()
+        ipv6 = _read_dualstack_ipv6(dualstack_state_file)
+        if not domain or not ipv4 or not layout:
+            raise CascadeRelayError('preview-web.json missing domain, public_address, or layout')
+
+        local_tt_sni = _detect_local_tt_mux443_sni(safe_db, web_state)
+        state: dict[str, Any] = {}
+        if safe_state.is_file() and not safe_state.is_symlink():
+            try:
+                parsed_st = json.loads(safe_state.read_text(encoding='utf-8'))
+                if isinstance(parsed_st, dict):
+                    state = parsed_st
+            except ValueError:
+                state = {}
+
+        cascade_enabled = bool(state.get('enabled'))
+        cascade_xhttp_path = (
+            _extract_existing_cascade_xhttp_path(safe_db, web_state) or state.get('cascadeXhttpPath') or ''
+        ) if cascade_enabled else ''
+
+        clean_stream = preview_transport.stream_config(
+            domain,
+            address=ipv4,
+            layout=layout,
+            address6=ipv6,
+            expose_legacy_ports=bool(web_state.get('expose_legacy_ports', False)),
+            trusttunnel_mux443_sni=local_tt_sni or None,
+            cascade_stream_spec=None,
+        )
+
+        with CascadeTransaction(
+            db_path=safe_db,
+            tracked_files=[(safe_stream, 0o644), (safe_http, 0o644), (safe_web, 0o600), (safe_cfg, 0o600)],
+            run_cmd_fn=run_cmd_fn,
+            which_fn=which_fn,
+        ):
+            stream_res = preview_transport.update_managed_stream_config(
+                clean_stream,
+                stream_path=safe_stream,
+                state_path=safe_web,
+                lock_path=web_lock_file,
+                trusttunnel_mux443_sni=local_tt_sni or None,
+                run_cmd_fn=run_cmd_fn,
+            )
+            fresh_web = json.loads(safe_web.read_text(encoding='utf-8'))
+            http_res = _rebuild_entry_http_conf(
+                fresh_web,
+                cascade_xhttp_path=cascade_xhttp_path or None,
+                http_conf_path=safe_http,
+                web_state_file=safe_web,
+                web_lock_file=web_lock_file,
+                dualstack_state_file=dualstack_state_file,
+                run_cmd_fn=run_cmd_fn,
+            )
+            if cascade_enabled and isinstance(state.get('bundle'), dict) and state.get('resolvedExitAddress'):
+                cascade_tags = [item['tag'] for item in _list_cascade_inbounds_from_db(safe_db)]
+                routing_preset = normalize_routing_preset(state.get('routingPreset') or state.get('ttPreset') or 'full')
+                tpl_raw = _read_setting(safe_db, 'xrayTemplateConfig')
+                if tpl_raw:
+                    next_tpl = apply_cascade_to_xray_config(
+                        _sanitize_template_inbounds(json.loads(tpl_raw)),
+                        state['bundle'],
+                        exit_ip=str(state['resolvedExitAddress']),
+                        mode=str(state.get('mode') or 'cascade'),
+                        routing_preset=routing_preset,
+                        cascade_inbound_tags=cascade_tags or None,
+                    )
+                    _write_setting(safe_db, 'xrayTemplateConfig', json.dumps(next_tpl, indent=2, ensure_ascii=False))
+                if safe_cfg.is_file():
+                    next_live = apply_cascade_to_xray_config(
+                        json.loads(safe_cfg.read_text(encoding='utf-8')),
+                        state['bundle'],
+                        exit_ip=str(state['resolvedExitAddress']),
+                        mode=str(state.get('mode') or 'cascade'),
+                        routing_preset=routing_preset,
+                        cascade_inbound_tags=cascade_tags or None,
+                    )
+                    _test_xray_config(next_live, xray_bin, run_cmd_fn=run_cmd_fn)
+                    preflight._atomic_write_json_file(safe_cfg, next_live, mode=0o600)
+
+        if restart and service and which_fn('systemctl'):
+            run_cmd_fn(['systemctl', 'restart', service])
+
+        return {
+            'status': 'RESYNCED',
+            'localTrustTunnelMuxSni': local_tt_sni or None,
+            'cascadeXhttpPath': cascade_xhttp_path or None,
+            'streamSync': stream_res,
+            'httpSync': http_res,
+        }
+
+
+def delete_cascade(
+    *,
     state_file: Path = DEFAULT_CASCADE_STATE_FILE,
     db_path: Path = DEFAULT_DB_FILE,
     config_path: Path = DEFAULT_XRAY_CONFIG_FILE,
@@ -2044,6 +3011,7 @@ def disable_cascade(
     lock_file: Path | None = DEFAULT_CASCADE_LOCK_FILE,
     dualstack_state_file: Path = DEFAULT_DUALSTACK_STATE_FILE,
     stream_conf_path: Path = DEFAULT_STREAM_CONF,
+    http_conf_path: Path = DEFAULT_HTTP_CONF,
     nft_conf_path: Path = DEFAULT_TT_RELAY_NFT_PATH,
     nft_unit_path: Path = DEFAULT_TT_RELAY_UNIT_PATH,
     service: str = DEFAULT_PANEL_SERVICE,
@@ -2051,10 +3019,53 @@ def disable_cascade(
     run_cmd_fn=_default_run,
     which_fn=shutil.which,
 ) -> dict[str, Any]:
-    """Cleanly remove RU -> DE cascade routing, L4 Nginx stream rules, and nftables relay table."""
+    """Completely and idempotently remove all cascade inbounds, outbounds, state, nftables, and Nginx routes."""
+    return disable_cascade(
+        purge_state=True,
+        delete_inbounds=True,
+        state_file=state_file,
+        db_path=db_path,
+        config_path=config_path,
+        web_state_file=web_state_file,
+        web_lock_file=web_lock_file,
+        lock_file=lock_file,
+        dualstack_state_file=dualstack_state_file,
+        stream_conf_path=stream_conf_path,
+        http_conf_path=http_conf_path,
+        nft_conf_path=nft_conf_path,
+        nft_unit_path=nft_unit_path,
+        service=service,
+        restart=restart,
+        run_cmd_fn=run_cmd_fn,
+        which_fn=which_fn,
+    )
+
+
+def disable_cascade(
+    *,
+    purge_state: bool = False,
+    delete_inbounds: bool = False,
+    state_file: Path = DEFAULT_CASCADE_STATE_FILE,
+    db_path: Path = DEFAULT_DB_FILE,
+    config_path: Path = DEFAULT_XRAY_CONFIG_FILE,
+    web_state_file: Path = DEFAULT_WEB_STATE_FILE,
+    web_lock_file: Path = DEFAULT_WEB_LOCK_FILE,
+    lock_file: Path | None = DEFAULT_CASCADE_LOCK_FILE,
+    dualstack_state_file: Path = DEFAULT_DUALSTACK_STATE_FILE,
+    stream_conf_path: Path = DEFAULT_STREAM_CONF,
+    http_conf_path: Path = DEFAULT_HTTP_CONF,
+    nft_conf_path: Path = DEFAULT_TT_RELAY_NFT_PATH,
+    nft_unit_path: Path = DEFAULT_TT_RELAY_UNIT_PATH,
+    service: str = DEFAULT_PANEL_SERVICE,
+    restart: bool = True,
+    run_cmd_fn=_default_run,
+    which_fn=shutil.which,
+) -> dict[str, Any]:
+    """Cleanly remove cascade routing, optional CASCADE-* inbounds, Nginx routes, and nftables relay table."""
     with _cascade_flock(lock_file):
         return _disable_cascade_locked(
             purge_state=purge_state,
+            delete_inbounds=delete_inbounds,
             state_file=state_file,
             db_path=db_path,
             config_path=config_path,
@@ -2062,6 +3073,7 @@ def disable_cascade(
             web_lock_file=web_lock_file,
             dualstack_state_file=dualstack_state_file,
             stream_conf_path=stream_conf_path,
+            http_conf_path=http_conf_path,
             nft_conf_path=nft_conf_path,
             nft_unit_path=nft_unit_path,
             service=service,
@@ -2074,6 +3086,7 @@ def disable_cascade(
 def _disable_cascade_locked(
     *,
     purge_state: bool,
+    delete_inbounds: bool,
     state_file: Path,
     db_path: Path,
     config_path: Path,
@@ -2081,6 +3094,7 @@ def _disable_cascade_locked(
     web_lock_file: Path,
     dualstack_state_file: Path,
     stream_conf_path: Path,
+    http_conf_path: Path,
     nft_conf_path: Path,
     nft_unit_path: Path,
     service: str,
@@ -2091,74 +3105,129 @@ def _disable_cascade_locked(
     safe_state = path_safety.safe_confined_path(state_file)
     state: dict[str, Any] = {}
     if safe_state.is_file() and not safe_state.is_symlink():
-        state = json.loads(safe_state.read_text(encoding='utf-8'))
+        try:
+            parsed = json.loads(safe_state.read_text(encoding='utf-8'))
+            if isinstance(parsed, dict):
+                state = parsed
+        except ValueError:
+            state = {}
 
     safe_db = path_safety.safe_confined_path(db_path)
     safe_cfg = path_safety.safe_confined_path(config_path)
-    if safe_db.is_file():
-        tpl_raw = _read_setting(safe_db, 'xrayTemplateConfig')
-        if tpl_raw:
-            cleaned = _strip_cascade_from_xray_config(_sanitize_template_inbounds(json.loads(tpl_raw)))
-            _write_setting(safe_db, 'xrayTemplateConfig', json.dumps(cleaned, indent=2, ensure_ascii=False))
-        _sync_cascade_tt_profiles_setting(safe_db, enabled=False, profiles=[])
-        prev_sniffing = state.get('previousSniffingByInboundId')
-        if isinstance(prev_sniffing, dict) and prev_sniffing:
-            _restore_sniffing_on_xray_inbounds(safe_db, prev_sniffing)
-        _restore_disabled_local_services(
-            safe_db,
-            list(state.get('disabledLocalTrustTunnelIds') or []),
-            list(state.get('disabledLocalOpenvpnIds') or []),
-        )
-    if safe_cfg.is_file():
-        cleaned_live = _strip_cascade_from_xray_config(json.loads(safe_cfg.read_text(encoding='utf-8')))
-        preflight._atomic_write_json_file(safe_cfg, cleaned_live, mode=0o600)
-
     safe_web = path_safety.safe_confined_path(web_state_file)
+    safe_stream = path_safety.safe_confined_path(stream_conf_path)
+    safe_http = path_safety.safe_confined_path(http_conf_path)
+
+    removed_inbounds: list[dict[str, Any]] = []
     stream_res = None
-    if safe_web.is_file():
-        web_state = json.loads(safe_web.read_text(encoding='utf-8'))
-        ru_domain = web_state.get('domain')
-        ru_layout = web_state.get('layout') if isinstance(web_state.get('layout'), dict) else None
-        ru_ipv4 = web_state.get('public_address')
-        ru_ipv6 = _read_dualstack_ipv6(dualstack_state_file)
-        if ru_domain and ru_ipv4 and ru_layout:
-            clean_stream = preview_transport.stream_config(
-                ru_domain,
-                address=ru_ipv4,
-                layout=ru_layout,
-                address6=ru_ipv6,
-                expose_legacy_ports=bool(web_state.get('expose_legacy_ports', False)),
-                cascade_stream_spec=None,
-            )
-            stream_res = preview_transport.update_managed_stream_config(
-                clean_stream,
-                stream_path=stream_conf_path,
-                state_path=safe_web,
-                lock_path=web_lock_file,
-                run_cmd_fn=run_cmd_fn,
-            )
+    http_res = None
 
-    nft_res = remove_tt_relay_nftables(
-        nft_conf=nft_conf_path,
-        unit_path=nft_unit_path,
-        which_fn=which_fn,
+    with CascadeTransaction(
+        db_path=safe_db,
+        tracked_files=[
+            (safe_stream, 0o644),
+            (safe_http, 0o644),
+            (safe_web, 0o600),
+            (safe_cfg, 0o600),
+            (safe_state, 0o600),
+        ],
         run_cmd_fn=run_cmd_fn,
-    )
+        which_fn=which_fn,
+    ):
+        if safe_db.is_file():
+            if delete_inbounds or purge_state:
+                removed_inbounds = _delete_cascade_inbounds_from_db(
+                    safe_db, run_cmd_fn=run_cmd_fn, which_fn=which_fn
+                )
+            else:
+                with closing(_connect_sqlite(safe_db)) as conn:
+                    cols = {row[1] for row in conn.execute('PRAGMA table_info(inbounds)').fetchall()}
+                    if {'tag', 'enable'}.issubset(cols):
+                        conn.execute("UPDATE inbounds SET enable = 0 WHERE tag LIKE 'CASCADE-%'")
+                        conn.commit()
+            tpl_raw = _read_setting(safe_db, 'xrayTemplateConfig')
+            if tpl_raw:
+                cleaned = _strip_cascade_from_xray_config(_sanitize_template_inbounds(json.loads(tpl_raw)))
+                _write_setting(safe_db, 'xrayTemplateConfig', json.dumps(cleaned, indent=2, ensure_ascii=False))
+            _sync_cascade_tt_profiles_setting(safe_db, enabled=False, profiles=[])
+            prev_sniffing = state.get('previousSniffingByInboundId')
+            if isinstance(prev_sniffing, dict) and prev_sniffing:
+                _restore_sniffing_on_xray_inbounds(safe_db, prev_sniffing)
+            _restore_disabled_local_services(
+                safe_db,
+                list(state.get('disabledLocalTrustTunnelIds') or []),
+                list(state.get('disabledLocalOpenvpnIds') or []),
+            )
+        if safe_cfg.is_file():
+            cleaned_live = _strip_cascade_from_xray_config(json.loads(safe_cfg.read_text(encoding='utf-8')))
+            preflight._atomic_write_json_file(safe_cfg, cleaned_live, mode=0o600)
 
-    if purge_state:
-        safe_state.unlink(missing_ok=True)
-    elif state:
-        state['enabled'] = False
-        state['mode'] = 'standalone'
-        state['updatedAt'] = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
-        _atomic_write_json(safe_state, state, mode=0o600)
+        if safe_web.is_file():
+            web_state = json.loads(safe_web.read_text(encoding='utf-8'))
+            entry_domain = web_state.get('domain')
+            entry_layout = web_state.get('layout') if isinstance(web_state.get('layout'), dict) else None
+            entry_ipv4 = web_state.get('public_address')
+            entry_ipv6 = _read_dualstack_ipv6(dualstack_state_file)
+            local_tt_sni = _detect_local_tt_mux443_sni(safe_db, web_state)
+            if entry_domain and entry_ipv4 and entry_layout:
+                clean_stream = preview_transport.stream_config(
+                    entry_domain,
+                    address=entry_ipv4,
+                    layout=entry_layout,
+                    address6=entry_ipv6,
+                    expose_legacy_ports=bool(web_state.get('expose_legacy_ports', False)),
+                    trusttunnel_mux443_sni=local_tt_sni or None,
+                    cascade_stream_spec=None,
+                )
+                stream_res = preview_transport.update_managed_stream_config(
+                    clean_stream,
+                    stream_path=safe_stream,
+                    state_path=safe_web,
+                    lock_path=web_lock_file,
+                    trusttunnel_mux443_sni=local_tt_sni or None,
+                    run_cmd_fn=run_cmd_fn,
+                )
+                fresh_web = json.loads(safe_web.read_text(encoding='utf-8'))
+                http_res = _rebuild_entry_http_conf(
+                    fresh_web,
+                    cascade_xhttp_path=None,
+                    http_conf_path=safe_http,
+                    web_state_file=safe_web,
+                    web_lock_file=web_lock_file,
+                    dualstack_state_file=dualstack_state_file,
+                    run_cmd_fn=run_cmd_fn,
+                )
+
+        nft_res = remove_tt_relay_nftables(
+            nft_conf=nft_conf_path,
+            unit_path=nft_unit_path,
+            which_fn=which_fn,
+            run_cmd_fn=run_cmd_fn,
+        )
+
+        if purge_state or delete_inbounds:
+            safe_state.unlink(missing_ok=True)
+            for legacy_dir in (DEFAULT_WEB_TT_OUT_DIR, DEFAULT_TT_OUT_DIR):
+                try:
+                    safe_ldir = path_safety.safe_confined_path(legacy_dir)
+                    if safe_ldir.is_dir() and not safe_ldir.is_symlink():
+                        shutil.rmtree(safe_ldir, ignore_errors=True)
+                except ValueError:
+                    pass
+        elif state:
+            state['enabled'] = False
+            state['mode'] = 'standalone'
+            state['updatedAt'] = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+            _atomic_write_json(safe_state, state, mode=0o600)
 
     if restart and service and which_fn('systemctl'):
         run_cmd_fn(['systemctl', 'restart', service])
 
     return {
-        'status': 'DISABLED',
-        'purgedState': bool(purge_state),
+        'status': 'DELETED' if delete_inbounds else 'DISABLED',
+        'purgedState': bool(purge_state or delete_inbounds),
+        'removedInbounds': removed_inbounds,
         'streamSync': stream_res,
+        'httpSync': http_res,
         'nftables': nft_res,
     }

@@ -51,11 +51,14 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
    ss -tulnp | grep -E "443|19445|20443|20444|21194|21195|24443|28443|28444|28445|28446|29177|41194|51820"
    nft list ruleset
 
-   # Основные команды CLI 3xui-work-sun (каскадом также можно управлять из браузера в разделе «Каскад (RU → DE)»):
+   # Основные команды CLI 3xui-work-sun (каскадом также можно управлять из браузера в разделе «Каскад»):
    3xui-work-sun inbound create-trusttunnel-suite  # идемпотентно создать/восстановить 4 ТСПУ-профиля TrustTunnel
    3xui-work-sun inbound create-ipv6               # идемпотентно создать/проверить 5 IPv6-инбаундов и фаервол
-   3xui-work-sun cascade status                    # статус каскада RU -> DE (без вывода секретов)
-   3xui-work-sun cascade mode direct               # временно переключить RU в direct-режим (обратно: cascade mode cascade)
+   3xui-work-sun cascade status                    # статус каскада Entry -> Exit (без вывода секретов)
+   3xui-work-sun cascade mode direct               # временно переключить Entry в direct-режим (обратно: cascade mode cascade)
+   3xui-work-sun cascade resync                    # восстановить синхронизацию Nginx stream/http и состояния каскада
+   3xui-work-sun cascade delete                    # полностью удалить каскад и вернуть сервер в чистый standalone
+   3xui-work-sun uninstall --full --yes            # полностью удалить стек панели (ACME сохраняется по умолчанию)
    3xui-work-sun core status                       # статус ядра Xray (jolymmiles-h2flow / upstream)
    3xui-work-sun rollback --list                   # список бэкапов для отката
    ```
@@ -89,7 +92,7 @@ bash quick-install.sh --domain example.com --sub-domain sub.example.com --dry-ru
 |---|---|---|
 | `--domain` / `--sub-domain` | — | Основной домен (decoy/P1/панель) и домен подписок (обязательны для clean install) |
 | `--acme-email` / `--web-placeholder` | `—` / `xonix` | Email для SAN-сертификата Let's Encrypt и стартовая HTML5-заглушка |
-| `--version <tag\|latest>` | `latest` | Конкретный тег релиза (или переменная `XUI_VERSION`) |
+| `--version <tag\|latest>` | `latest` | Строгий fail-closed пиннинг подписанного тега (`refs/tags/<tag>.tar.gz`, Ed25519 + SHA-256 всех `releaseFiles`; для даунгрейда требуется `--allow-downgrade`) |
 | `--core <profile>` | `jolymmiles-h2flow` *(clean)* | Профиль ядра Xray (`jolymmiles-h2flow` или `upstream`; на `--upgrade` сохраняется текущий) |
 | `--with-h2flow-inbound` / `--no-h2flow-inbound` | вкл *(clean)* | Управление созданием стартового `VLESS XHTTP h2Flow` инбаунда (`--h2flow-port 10443`) |
 | `--reality-mode <auto\|self-steal\|external>` | `auto` | Режим REALITY для `h2Flow` (локальный Self-Steal с fallback на внешний SNI) |
@@ -98,7 +101,7 @@ bash quick-install.sh --domain example.com --sub-domain sub.example.com --dry-ru
 | `--no-openvpn` / `--ensure-openvpn` | выкл | Пропустить `OpenVPN` при установке / идемпотентно досоздать при `--upgrade` |
 | `--trusttunnel-profile <suite\|single>` | `suite` | Пакет из 4 ТСПУ-профилей TrustTunnel (`suite`) или одиночный инбаунд `:28443` (`single`) |
 | `--no-trusttunnel` / `--ensure-trusttunnel` | выкл | Пропустить `TrustTunnel` при установке / идемпотентно досоздать при `--upgrade` |
-| `--cascade-bundle <path>` | — | Настройка полного каскадного RU-узла из `0600` бандла DE (`--cascade-ip-family ipv4\|ipv6\|auto`, `--cascade-tt-preset ru-direct\|full`) |
+| `--cascade-bundle <path>` | — | Настройка входного узла (Entry / Relay) из `0600` бандла Exit-узла с выделенными инбаундами `CASCADE-*` без отключения локальных сервисов (`--cascade-ip-family ipv4\|ipv6\|auto`, `--cascade-tt-preset ru-direct\|full`) |
 | `--relay-trusttunnel` | выкл | Для лёгкой роли `--role ru-relay`: дополнительно пробрасывать L4 порты `TrustTunnel` (`28443/28445/28446`) |
 | `--no-starter-inbounds` | выкл | Пропустить дополнительные стартовые инбаунды (`h2Flow` + `OpenVPN` + `TrustTunnel`) |
 | `--upgrade` | выкл | Идемпотентное обновление без дублирования инбаундов и без сброса ключей/PKI/UUID |
@@ -108,6 +111,7 @@ bash quick-install.sh --domain example.com --sub-domain sub.example.com --dry-ru
 | `--finalmask-preset` / `--udphop-range` | `none` | Клиентские пресеты `subJsonFinalMask` (`tlshello-6-98`, `tlshello-0-len`) и UDP hopping |
 | `--role <server\|ru-relay>` / `--upstream` | `server` | Полный сервер или лёгкий прозрачный TCP/UDP `:443` ретранслятор |
 | `--rollback [id]` / `--list-backups` | выкл | Безопасный откат бинарника `panel/x-ui` и SQLite БД / список бэкапов (`--yes` без запроса) |
+| `--uninstall` (`--purge-all`) | выкл | Полное удаление стека через `uninstall.sh` (`--yes` для non-interactive; ACME сохраняется по умолчанию, `--purge-acme` / `--purge-backups` опционально) |
 | `--dry-run` / `--help` | выкл | Показать JSON-план действий / справку без изменения хоста |
 
 ---

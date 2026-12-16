@@ -103,8 +103,14 @@ func RenderVPNTOML(inst Instance, instanceDir string) (string, error) {
 		b.WriteString("message_queue_capacity = 4096\n\n")
 	}
 
-	b.WriteString("[forward_protocol]\n")
-	b.WriteString("direct = {}\n\n")
+	if inst.Settings.EffectiveForwardMode() == ForwardModeSocks5 {
+		b.WriteString("[forward_protocol.socks5]\n")
+		b.WriteString("address = " + QuoteTOML(Socks5Address(inst.Id)) + "\n")
+		b.WriteString("extended_auth = false\n\n")
+	} else {
+		b.WriteString("[forward_protocol]\n")
+		b.WriteString("direct = {}\n\n")
+	}
 
 	b.WriteString("[metrics]\n")
 	b.WriteString("address = " + QuoteTOML(metricsAddr) + "\n")

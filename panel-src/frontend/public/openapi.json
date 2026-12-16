@@ -5071,8 +5071,8 @@
       "description": "Real-time status updates via WebSocket. Connect once at <code>ws://<panel>/ws</code> to receive a stream of JSON messages without polling. Requires an authenticated session cookie (Bearer token auth is not supported). Each message has a <code>type</code> field that identifies the payload shape."
     },
     {
-      "name": "Cascade Relay (RU -> DE)",
-      "description": "Manage native Client -> RU VPS -> DE VPS cascade relay (Xray L7 split-routing + TrustTunnel L4 relay). Restricted to authenticated admin sessions or admin-scoped API tokens."
+      "name": "Cascade",
+      "description": "Manage dedicated CASCADE-* inbounds and Entry / Relay -> Exit routing (Xray L7 + native TrustTunnel SOCKS5 bridge) with transactional rollback. Restricted to authenticated admin sessions or admin-scoped API tokens."
     }
   ],
   "paths": {
@@ -17617,9 +17617,9 @@
     "/panel/api/cascade/status": {
       "get": {
         "tags": [
-          "Cascade Relay (RU -> DE)"
+          "Cascade"
         ],
-        "summary": "Return redacted RU -> DE cascade status, live Nginx stream / nftables health, Observatory trunk telemetry, and RU bypass exclusions. Never returns secrets.",
+        "summary": "Return redacted cascade status, dedicated CASCADE-* inbounds, live Nginx stream/http health, Observatory trunk telemetry, and optional RU bypass exclusions. Never returns secrets.",
         "operationId": "get_panel_api_cascade_status",
         "responses": {
           "200": {
@@ -17647,9 +17647,9 @@
     "/panel/api/cascade/export-bundle": {
       "post": {
         "tags": [
-          "Cascade Relay (RU -> DE)"
+          "Cascade"
         ],
-        "summary": "Generate and download a de-cascade-bundle.json pairing bundle on a DE exit node with Cache-Control: no-store.",
+        "summary": "Generate and download an exit-cascade-bundle.json pairing bundle on an Exit node with Cache-Control: no-store.",
         "operationId": "post_panel_api_cascade_export_bundle",
         "responses": {
           "200": {
@@ -17677,7 +17677,7 @@
     "/panel/api/cascade/dry-run": {
       "post": {
         "tags": [
-          "Cascade Relay (RU -> DE)"
+          "Cascade"
         ],
         "summary": "Validate a cascade-bundle-v1 JSON payload (max 256 KiB) and anti-hairpin checks without modifying disk, SQLite, or services.",
         "operationId": "post_panel_api_cascade_dry_run",
@@ -17710,6 +17710,30 @@
                       "full",
                       "all-tunnel"
                     ],
+                    "description": ""
+                  },
+                  "routingPreset": {
+                    "type": "string",
+                    "default": "ru-direct",
+                    "enum": [
+                      "ru-direct",
+                      "full"
+                    ],
+                    "description": ""
+                  },
+                  "enableTrustTunnel": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": ""
+                  },
+                  "enableHysteria2": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": ""
+                  },
+                  "enableAmneziaWG": {
+                    "type": "boolean",
+                    "default": false,
                     "description": ""
                   }
                 },
@@ -17746,9 +17770,9 @@
     "/panel/api/cascade/set-exit": {
       "post": {
         "tags": [
-          "Cascade Relay (RU -> DE)"
+          "Cascade"
         ],
-        "summary": "Apply or switch the DE exit bundle on an RU entry node (max 256 KiB) with in-process TrustTunnel/OpenVPN reconcile and Xray reload.",
+        "summary": "Transactionally apply or switch an Exit bundle on an Entry node (max 256 KiB), creating dedicated CASCADE-* inbounds with automatic rollback on failure.",
         "operationId": "post_panel_api_cascade_set_exit",
         "requestBody": {
           "required": true,
@@ -17779,6 +17803,30 @@
                       "full",
                       "all-tunnel"
                     ],
+                    "description": ""
+                  },
+                  "routingPreset": {
+                    "type": "string",
+                    "default": "ru-direct",
+                    "enum": [
+                      "ru-direct",
+                      "full"
+                    ],
+                    "description": ""
+                  },
+                  "enableTrustTunnel": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": ""
+                  },
+                  "enableHysteria2": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": ""
+                  },
+                  "enableAmneziaWG": {
+                    "type": "boolean",
+                    "default": false,
                     "description": ""
                   }
                 },
@@ -17815,9 +17863,9 @@
     "/panel/api/cascade/mode": {
       "post": {
         "tags": [
-          "Cascade Relay (RU -> DE)"
+          "Cascade"
         ],
-        "summary": "Toggle RU cascade routing mode between cascade (DE exit) and direct (RU bypass).",
+        "summary": "Toggle Entry cascade routing mode between cascade (via Exit) and direct (bypass).",
         "operationId": "post_panel_api_cascade_mode",
         "requestBody": {
           "required": true,
@@ -17865,12 +17913,42 @@
         }
       }
     },
+    "/panel/api/cascade/resync": {
+      "post": {
+        "tags": [
+          "Cascade"
+        ],
+        "summary": "Transactionally re-synchronize Nginx stream/http managed configs and state digests without disrupting local inbounds.",
+        "operationId": "post_panel_api_cascade_resync",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "obj": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/panel/api/cascade/disable": {
       "post": {
         "tags": [
-          "Cascade Relay (RU -> DE)"
+          "Cascade"
         ],
-        "summary": "Disable RU -> DE cascade, restore local RU services, and optionally purge saved DE state.",
+        "summary": "Disable cascade, remove dedicated CASCADE-* inbounds while preserving local services, and optionally purge saved Exit state.",
         "operationId": "post_panel_api_cascade_disable",
         "requestBody": {
           "required": false,
@@ -17889,6 +17967,36 @@
             }
           }
         },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "obj": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/panel/api/cascade/delete": {
+      "post": {
+        "tags": [
+          "Cascade"
+        ],
+        "summary": "Idempotently delete all cascade inbounds, Exit routing, state files, and Nginx/nftables cascade artifacts, returning the node to clean standalone mode.",
+        "operationId": "post_panel_api_cascade_delete",
         "responses": {
           "200": {
             "description": "Successful response",

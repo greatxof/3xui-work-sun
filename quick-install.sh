@@ -46,10 +46,14 @@ TRUSTTUNNEL_PROFILE="suite"
 TRUSTTUNNEL_DECOY_SNI=""
 TRUSTTUNNEL_MUX443_SNI=""
 BRANCH="main"
+BRANCH_EXPLICIT=0
 TARGET_VERSION="${XUI_VERSION:-latest}"
 RESOLVED_RELEASE_TAG=""
 ROLLBACK_TARGET=""
 ASSUME_YES=0
+ALLOW_DOWNGRADE=0
+PURGE_ACME=0
+PURGE_BACKUPS=0
 DRY_RUN=0
 
 DOMAIN=""
@@ -90,10 +94,14 @@ Usage:
 
 Core modes:
   --upgrade                        Upgrade modules/CLI/panel in-place over an existing host (preserves DB, PKI, and all inbounds)
+  --uninstall, --purge-all         Full stack uninstall via unified uninstall.sh (preserves ACME by default; non-interactive requires --yes)
+  --purge-acme                     With --uninstall: also delete /var/lib/3xui-preview-acme certificate lineage
+  --purge-backups                  With --uninstall: also delete /var/backups/3xui-pro-fork and /root/backups/3xui-work-sun
   --rollback [backup-id]           Safely roll back panel binary and SQLite DB to latest (or specified) backup
   --list-backups                   List discovered backups under /root/backups/3xui-work-sun and legacy paths
-  --version <tag|latest>           Target release tag to install/upgrade (default: XUI_VERSION or latest)
-  --yes, -y                        Skip interactive confirmation prompts (e.g., on --rollback)
+  --version <tag|latest>           Pin exact signed GitHub Release tag to install/upgrade/downgrade (default: XUI_VERSION or latest)
+  --allow-downgrade                Allow --upgrade --version <older-tag> after pre-downgrade backup and compatibility checks
+  --yes, -y                        Skip interactive confirmation prompts (required for non-interactive --uninstall / --rollback)
   --core <upstream|jolymmiles-h2flow>
                                    Select Xray core profile (clean install default: jolymmiles-h2flow; --upgrade preserves current unless set)
   --with-h2flow-inbound            Provision xhttp-reality-encryption-xtls-h2Flow inbound (enabled by default on clean install)
@@ -212,6 +220,22 @@ parse_args() {
     case "$1" in
       --upgrade)
         MODE="upgrade"
+        shift
+        ;;
+      --uninstall|--purge-all)
+        MODE="uninstall"
+        shift
+        ;;
+      --purge-acme)
+        PURGE_ACME=1
+        shift
+        ;;
+      --purge-backups)
+        PURGE_BACKUPS=1
+        shift
+        ;;
+      --allow-downgrade)
+        ALLOW_DOWNGRADE=1
         shift
         ;;
       --rollback)
@@ -344,6 +368,7 @@ parse_args() {
         (( $# >= 2 )) || die "--branch requires a branch or tag"
         validate_branch_ref "$2"
         BRANCH="$2"
+        BRANCH_EXPLICIT=1
         shift 2
         ;;
       --domain)
@@ -488,6 +513,10 @@ parse_args() {
     esac
   done
 
+  if [[ "${TARGET_VERSION}" != "latest" && "${BRANCH_EXPLICIT}" -eq 0 ]]; then
+    BRANCH="${TARGET_VERSION}"
+  fi
+
   if [[ "${MODE}" == "upgrade" ]]; then
     if (( H2FLOW_EXPLICIT == 0 )); then
       WITH_H2FLOW=0
@@ -563,15 +592,19 @@ ensure_base_tools() {
 fetch_public_repo() {
   local dest_dir="$1"
   local auth_token="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
+  local strict_tag=0
+  if [[ "${TARGET_VERSION}" != "latest" && "${BRANCH_EXPLICIT}" -eq 0 ]]; then
+    strict_tag=1
+  fi
 
-  if command -v git >/dev/null 2>&1; then
+  if (( strict_tag == 0 )) && command -v git >/dev/null 2>&1; then
     if GIT_TERMINAL_PROMPT=0 git clone --depth 1 --branch "${BRANCH}" "${REPO_URL}" "${dest_dir}" >/dev/null 2>&1; then
       return 0
     fi
   fi
 
   local archive_tgz="${WORKDIR}/repo.tar.gz"
-  local curl_args=(-fsSL)
+  local curl_args=(--proto '=https' --tlsv1.2 -fsSL)
   local curl_cfg=""
   if [[ -n "${auth_token}" ]]; then
     curl_cfg="${WORKDIR}/curl-auth.cfg"
@@ -582,16 +615,25 @@ fetch_public_repo() {
 
   local downloaded=0
   local ref_url
-  for ref_url in \
-    "${ARCHIVE_BASE}/refs/heads/${BRANCH}.tar.gz" \
-    "${ARCHIVE_BASE}/refs/tags/${BRANCH}.tar.gz"; do
-    if curl "${curl_args[@]}" "${ref_url}" -o "${archive_tgz}" 2>/dev/null; then
+  if (( strict_tag == 1 )); then
+    if curl "${curl_args[@]}" "${ARCHIVE_BASE}/refs/tags/${TARGET_VERSION}.tar.gz" -o "${archive_tgz}" 2>/dev/null; then
       downloaded=1
-      break
     fi
-  done
+  else
+    for ref_url in \
+      "${ARCHIVE_BASE}/refs/heads/${BRANCH}.tar.gz" \
+      "${ARCHIVE_BASE}/refs/tags/${BRANCH}.tar.gz"; do
+      if curl "${curl_args[@]}" "${ref_url}" -o "${archive_tgz}" 2>/dev/null; then
+        downloaded=1
+        break
+      fi
+    done
+  fi
 
   if (( downloaded == 0 )); then
+    if (( strict_tag == 1 )); then
+      die "Requested release tag '${TARGET_VERSION}' was not found in '${REPO_OWNER}/${REPO_NAME}' (fail-closed)."
+    fi
     die "Failed to fetch public repository '${REPO_OWNER}/${REPO_NAME}' at ref '${BRANCH}'."
   fi
 
@@ -605,6 +647,10 @@ sync_runtime_modules() {
   cp -f "${src_repo}/release/"*.py "${OPT_WORK_SUN}/release/"
   cp -f "${src_repo}/web/manager/"*.py "${OPT_WORK_SUN}/web/manager/"
   cp -f "${src_repo}/bin/3xui-work-sun" "${OPT_WORK_SUN}/bin/3xui-work-sun"
+  if [[ -f "${src_repo}/uninstall.sh" ]]; then
+    cp -f "${src_repo}/uninstall.sh" "${OPT_WORK_SUN}/uninstall.sh"
+    chmod 0755 "${OPT_WORK_SUN}/uninstall.sh"
+  fi
   if [[ -f "${src_repo}/scripts/verify_release_consistency.py" ]]; then
     cp -f "${src_repo}/scripts/verify_release_consistency.py" "${OPT_WORK_SUN}/scripts/verify_release_consistency.py"
     chmod 0755 "${OPT_WORK_SUN}/scripts/verify_release_consistency.py"
@@ -699,16 +745,120 @@ prepare_verified_tag_manifest() {
   if curl --proto '=https' --tlsv1.2 -fsSL "${dl_base}/release-manifest.json" -o "${mf}" 2>/dev/null \
      && curl --proto '=https' --tlsv1.2 -fsSL "${dl_base}/release-manifest.json.sig" -o "${sig}" 2>/dev/null; then
     verify_manifest_files "${src_repo}" "${mf}" "${sig}"
-    return 0
+  elif [[ "${TARGET_VERSION}" != "latest" ]]; then
+    die "Failed to fetch signed release-manifest.json (.sig) for requested version '${RESOLVED_RELEASE_TAG}'."
+  else
+    cp -f "${src_repo}/release-manifest.json" "${mf}"
+    cp -f "${src_repo}/release-manifest.json.sig" "${sig}"
+    verify_manifest_files "${src_repo}" "${mf}" "${sig}"
   fi
 
   if [[ "${TARGET_VERSION}" != "latest" ]]; then
-    die "Failed to fetch signed release-manifest.json (.sig) for requested version '${RESOLVED_RELEASE_TAG}'."
-  fi
+    PYTHONPATH="${src_repo}/release" python3 - "${mf}" "${src_repo}" "${RESOLVED_RELEASE_TAG}" "${BRANCH_EXPLICIT}" <<'PY'
+import json, pathlib, sys
+import release_contract as contract
 
-  cp -f "${src_repo}/release-manifest.json" "${mf}"
-  cp -f "${src_repo}/release-manifest.json.sig" "${sig}"
-  verify_manifest_files "${src_repo}" "${mf}" "${sig}"
+mf_path = pathlib.Path(sys.argv[1])
+repo_root = pathlib.Path(sys.argv[2])
+expected_tag = sys.argv[3]
+branch_explicit = int(sys.argv[4])
+
+manifest = json.loads(mf_path.read_text(encoding='utf-8'))
+actual_tag = str((manifest.get('git') or {}).get('releaseTag') or '')
+status = str(manifest.get('releaseStatus') or '')
+if actual_tag != expected_tag:
+    raise SystemExit(f"Manifest releaseTag mismatch: expected '{expected_tag}', got '{actual_tag}'")
+if status != 'RELEASED':
+    raise SystemExit(f"Refusing non-RELEASED manifest status '{status}' for explicit --version '{expected_tag}'")
+
+if branch_explicit == 0:
+    release_files = manifest.get('releaseFiles') or {}
+    mismatches = []
+    for rel, expected_sha in release_files.items():
+        fp = repo_root / rel
+        if not fp.is_file():
+            mismatches.append(f'missing:{rel}')
+            continue
+        actual_sha = contract.sha256_file(fp)
+        if actual_sha != expected_sha:
+            mismatches.append(f'sha256:{rel}')
+    if mismatches:
+        raise SystemExit('Signed releaseFiles verification failed: ' + ', '.join(mismatches[:8]))
+PY
+  fi
+}
+
+check_downgrade_guard() {
+  local src_repo="$1"
+  local target_mf="${WORKDIR}/release-meta/release-manifest.json"
+  local installed_json="/var/lib/3xui-work-sun/installed-release.json"
+  local installed_mf="${OPT_WORK_SUN}/release-manifest.json"
+
+  python3 - "${installed_json}" "${installed_mf}" "${target_mf}" "${RESOLVED_RELEASE_TAG}" "${ALLOW_DOWNGRADE}" "${DATA_DIR}/x-ui.db" <<'PY'
+import json, pathlib, re, sqlite3, sys
+from contextlib import closing
+
+inst_json, inst_mf, target_mf, target_tag, allow_dg, db_file = sys.argv[1:7]
+allow_downgrade = bool(int(allow_dg))
+
+def parse_semver(tag: str):
+    m = re.match(r'^v?(\d+)\.(\d+)\.(\d+)', str(tag or '').strip())
+    if not m:
+        return None
+    return tuple(int(x) for x in m.groups())
+
+current_tag = ''
+if pathlib.Path(inst_json).is_file():
+    try:
+        current_tag = str(json.loads(pathlib.Path(inst_json).read_text(encoding='utf-8')).get('releaseTag') or '')
+    except Exception:
+        current_tag = ''
+if not current_tag and pathlib.Path(inst_mf).is_file():
+    try:
+        current_tag = str((json.loads(pathlib.Path(inst_mf).read_text(encoding='utf-8')).get('git') or {}).get('releaseTag') or '')
+    except Exception:
+        current_tag = ''
+
+cur_v = parse_semver(current_tag)
+tgt_v = parse_semver(target_tag)
+if not cur_v or not tgt_v or tgt_v >= cur_v:
+    sys.exit(0)
+
+if not allow_downgrade:
+    raise SystemExit(
+        f"DOWNGRADE_REFUSED: installed version {current_tag} is newer than requested {target_tag}. "
+        "Re-run with --allow-downgrade to proceed after pre-downgrade backup and compatibility checks."
+    )
+
+# Check schema contract compatibility
+if pathlib.Path(inst_mf).is_file() and pathlib.Path(target_mf).is_file():
+    cur_m = json.loads(pathlib.Path(inst_mf).read_text(encoding='utf-8'))
+    tgt_m = json.loads(pathlib.Path(target_mf).read_text(encoding='utf-8'))
+    cur_schema = cur_m.get('schemaContractVersion') or cur_m.get('schemaVersion')
+    tgt_schema = tgt_m.get('schemaContractVersion') or tgt_m.get('schemaVersion')
+    if cur_schema and tgt_schema and str(cur_schema) != str(tgt_schema):
+        raise SystemExit(
+            f"DOWNGRADE_REFUSED: incompatible schema contract ({cur_schema} -> {tgt_schema})"
+        )
+
+# Check active features incompatible with target version
+if pathlib.Path(db_file).is_file():
+    with closing(sqlite3.connect(f'file:{db_file}?mode=ro', uri=True)) as conn:
+        rows = conn.execute('SELECT tag, protocol, enable FROM inbounds').fetchall()
+    if tgt_v < (1, 10, 0):
+        has_cascade_v2 = any(str(tag or '').startswith('CASCADE-') for tag, _, _ in rows)
+        if has_cascade_v2 or pathlib.Path('/etc/3xui-work-sun/cascade-exit.json').is_file():
+            raise SystemExit(
+                f"DOWNGRADE_REFUSED: active cascade v2 configuration is incompatible with {target_tag}. "
+                "Run '3xui-work-sun cascade delete' first."
+            )
+    if tgt_v < (1, 6, 0):
+        has_tt = any(str(proto or '').lower() == 'trusttunnel' for _, proto, _ in rows)
+        if has_tt:
+            raise SystemExit(
+                f"DOWNGRADE_REFUSED: active TrustTunnel inbounds are incompatible with {target_tag}."
+            )
+PY
 }
 
 install_openvpn_errorfree() {
@@ -858,7 +1008,12 @@ PY
 )"
   local release_tag asset_name expected_sha
   IFS='|' read -r release_tag asset_name expected_sha <<< "${meta}"
-  [[ -n "${expected_sha}" ]] || return 0
+  if [[ -z "${expected_sha}" ]]; then
+    if [[ "${TARGET_VERSION}" != "latest" ]]; then
+      die "No SHA-256 digest in signed manifest for ${asset_name} (${release_tag}); refusing fail-open binary skip."
+    fi
+    return 0
+  fi
 
   local targets=()
   local candidate
@@ -1227,9 +1382,6 @@ run_clean_install() {
   fi
 
   if (( WITH_TRUSTTUNNEL == 1 )); then
-    if [[ -f /etc/3xui-work-sun/cascade-exit.json ]]; then
-      die "Refusing --ensure-trusttunnel while RU -> DE cascade L4 relay is active (/etc/3xui-work-sun/cascade-exit.json)."
-    fi
     provision_trusttunnel_inbound
   fi
 
@@ -1261,6 +1413,7 @@ run_upgrade() {
   fi
 
   prepare_verified_tag_manifest "${repo_dir}"
+  check_downgrade_guard "${repo_dir}"
   backup_existing_host "${repo_dir}"
   sync_runtime_modules "${repo_dir}"
   cp -f "${WORKDIR}/release-meta/release-manifest.json" "${OPT_WORK_SUN}/release-manifest.json"
@@ -1313,9 +1466,6 @@ PY
   fi
 
   if (( WITH_TRUSTTUNNEL == 1 )); then
-    if [[ -f /etc/3xui-work-sun/cascade-exit.json ]]; then
-      die "Refusing --ensure-trusttunnel while RU -> DE cascade L4 relay is active (/etc/3xui-work-sun/cascade-exit.json)."
-    fi
     provision_trusttunnel_inbound
   fi
 
@@ -1362,6 +1512,49 @@ run_rollback() {
   PYTHONPATH="${cli_root}:${cli_root}/release" "${cmd[@]}"
 }
 
+run_uninstall() {
+  if (( ASSUME_YES != 1 )); then
+    if [[ ! -t 0 ]]; then
+      die "UNINSTALL_REFUSED: non-interactive --uninstall requires --yes"
+    fi
+    local reply=""
+    printf "Type 'UNINSTALL' to confirm full removal of 3xui-work-sun: "
+    read -r reply
+    if [[ "${reply}" != "UNINSTALL" ]]; then
+      die "UNINSTALL_REFUSED: confirmation mismatch"
+    fi
+  fi
+
+  WORKDIR="$(mktemp -d)"
+  local src_script=""
+  if [[ -f "${OPT_WORK_SUN}/uninstall.sh" ]]; then
+    src_script="${OPT_WORK_SUN}/uninstall.sh"
+  else
+    local repo_dir="${WORKDIR}/${REPO_NAME}"
+    log_info "Fetching uninstall.sh from ${REPO_URL} (ref=${BRANCH})..."
+    fetch_public_repo "${repo_dir}"
+    src_script="${repo_dir}/uninstall.sh"
+  fi
+  [[ -f "${src_script}" ]] || die "UNINSTALL_REFUSED: uninstall.sh not found"
+
+  local tmp_script="${WORKDIR}/uninstall-run.sh"
+  cp -f "${src_script}" "${tmp_script}"
+  chmod 0700 "${tmp_script}"
+
+  local u_args=(--confirm-uninstall --purge-data --confirm-purge-data)
+  if (( PURGE_ACME == 1 )); then
+    u_args+=(--purge-acme)
+  fi
+  if (( PURGE_BACKUPS == 1 )); then
+    u_args+=(--purge-backups)
+  fi
+
+  local rc=0
+  /bin/sh "${tmp_script}" "${u_args[@]}" || rc=$?
+  rm -f "${tmp_script}"
+  return "${rc}"
+}
+
 print_dry_run_plan() {
   local actions=()
   local starter_count=0
@@ -1371,6 +1564,22 @@ print_dry_run_plan() {
     actions+=("validate backup integrity (PRAGMA integrity_check + ELF64) for ${ROLLBACK_TARGET:-latest}")
     actions+=("create pre-rollback snapshot in /root/backups/3xui-work-sun/pre-rollback-<UTC>")
     actions+=("stop panel service, restore panel/x-ui and x-ui.db atomically, restart and verify")
+  elif [[ "${MODE}" == "uninstall" ]]; then
+    if (( ASSUME_YES == 1 )); then
+      actions+=("run unified uninstall.sh --confirm-uninstall --purge-data --confirm-purge-data (non-interactive confirmed)")
+    else
+      actions+=("require interactive confirmation ('UNINSTALL') or --yes before running uninstall.sh")
+    fi
+    if (( PURGE_ACME == 1 )); then
+      actions+=("remove /var/lib/3xui-preview-acme (--purge-acme requested)")
+    else
+      actions+=("preserve /var/lib/3xui-preview-acme certificate lineage")
+    fi
+    if (( PURGE_BACKUPS == 1 )); then
+      actions+=("remove /var/backups/3xui-pro-fork and /root/backups/3xui-work-sun (--purge-backups requested)")
+    else
+      actions+=("write final SQLite backup under /var/backups/3xui-pro-fork/")
+    fi
   else
     actions+=("fetch public repo ${REPO_URL} (ref: ${BRANCH}, version: ${TARGET_VERSION})")
     if [[ "${MODE}" == "install" ]]; then
@@ -1422,10 +1631,10 @@ print_dry_run_plan() {
     with_ipv6_inbounds=1
   fi
 
-  python3 - "${MODE}" "${BRANCH}" "${TARGET_VERSION}" "${CORE_PROFILE}" "${WITH_H2FLOW}" "${WITH_OPENVPN}" "${NO_STARTER_INBOUNDS}" "${REALITY_MODE}" "${H2FLOW_PORT}" "${OPENVPN_PORT}" "${starter_count}" "${ROLLBACK_TARGET}" "${IPV6_MODE}" "${with_ipv6_inbounds}" "${actions[@]}" <<'PY'
+  python3 - "${MODE}" "${BRANCH}" "${TARGET_VERSION}" "${CORE_PROFILE}" "${WITH_H2FLOW}" "${WITH_OPENVPN}" "${NO_STARTER_INBOUNDS}" "${REALITY_MODE}" "${H2FLOW_PORT}" "${OPENVPN_PORT}" "${starter_count}" "${ROLLBACK_TARGET}" "${IPV6_MODE}" "${with_ipv6_inbounds}" "${ALLOW_DOWNGRADE}" "${PURGE_ACME}" "${PURGE_BACKUPS}" "${actions[@]}" <<'PY'
 import json, sys
-mode, branch, target_ver, core_p, with_h2, with_ovpn, no_starter, r_mode, h2_port, ovpn_port, s_count, rb_target, ipv6_mode, with_v6_ib = sys.argv[1:15]
-plan = sys.argv[15:]
+mode, branch, target_ver, core_p, with_h2, with_ovpn, no_starter, r_mode, h2_port, ovpn_port, s_count, rb_target, ipv6_mode, with_v6_ib, allow_dg, purge_acme, purge_bkp = sys.argv[1:18]
+plan = sys.argv[18:]
 payload = {
     'status': 'DRY_RUN_OK',
     'publicRepo': 'https://github.com/greatxof/3xui-work-sun',
@@ -1433,6 +1642,9 @@ payload = {
     'mode': mode,
     'branch': branch,
     'targetVersion': target_ver,
+    'allowDowngrade': bool(int(allow_dg)),
+    'purgeAcme': bool(int(purge_acme)),
+    'purgeBackups': bool(int(purge_bkp)),
     'coreProfile': core_p,
     'withH2FlowInbound': bool(int(with_h2)),
     'withOpenVPNInbound': bool(int(with_ovpn)),
@@ -1522,6 +1734,10 @@ main() {
   if [[ "${MODE}" == "rollback" ]]; then
     run_rollback
     print_post_summary
+    exit 0
+  fi
+  if [[ "${MODE}" == "uninstall" ]]; then
+    run_uninstall
     exit 0
   fi
 

@@ -1,6 +1,7 @@
 export type CascadeRoleMode = 'standalone' | 'cascade' | 'direct';
 export type CascadeIPFamily = 'ipv4' | 'ipv6' | 'auto';
 export type CascadeTTPreset = 'ru-direct' | 'full' | 'all-tunnel';
+export type CascadeRoutingPreset = 'full' | 'ru-direct';
 
 export interface CascadeTrunkStatus {
   id: string;
@@ -24,6 +25,15 @@ export interface CascadeTrustTunnelItem {
   tlsProfile: string;
 }
 
+export interface CascadeInboundItem {
+  id: number;
+  tag: string;
+  remark: string;
+  protocol: string;
+  port: number;
+  enable: boolean;
+}
+
 export interface CascadeStatus {
   enabled: boolean;
   mode: CascadeRoleMode;
@@ -33,15 +43,21 @@ export interface CascadeStatus {
   exitDomain?: string;
   failClosed: boolean;
   ttPreset?: string;
+  routingPreset?: CascadeRoutingPreset | string;
   outDir?: string;
   updatedAt?: string;
   xrayTrunks: CascadeTrunkStatus[];
   trustTunnelSuite: CascadeTrustTunnelItem[];
+  cascadeInbounds?: CascadeInboundItem[];
   nginxActive: boolean | null;
   nginxStreamSynced: boolean | null;
+  nginxHttpSynced?: boolean | null;
   nftablesRequired: boolean;
   nftablesActive: boolean | null;
   trustTunnelProfileCount: number;
+  hasCascadeArtifacts?: boolean;
+  canResync?: boolean;
+  canExportExitBundle?: boolean;
   canExportDeBundle: boolean;
   ruDirectDomains: string[];
   ruDirectCidrs: string[];

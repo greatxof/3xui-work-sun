@@ -134,3 +134,12 @@ sonar list issues -p greatxof_3xui-work-sun --branch main --new-code --statuses 
    - Учётные данные панели / пути эндпоинтов на VPS — сменить пароль/API-токен и выполнить `sudo 3xui-work-sun security harden-endpoints` для ротации `webPort`, `subPath`, `subJsonPath`.
    - Приватный ключ подписи релизов Ed25519 — сгенерировать новую пару вне репозитория, обновить `configs/release/release-signing-pub.pem`, переподписать актуальный манифест и выпустить экстренный релиз.
 3. **Очистите историю Git** (при попадании секрета в историю коммитов) с помощью `git filter-repo` по согласованию с владельцем репозитория и повторно прогоните `python3 scripts/secret_scan.py --root .`.
+
+---
+
+## 6. Инварианты безопасности каскада v2, `--uninstall` и `--version` (`ADR-022`)
+
+- **Loopback SOCKS5 Bridge (`CASCADE-TRUSTTUNNEL`):** Xray SOCKS5-инбаунд на `127.0.0.1:(62900+id)` всегда требует `auth: "password"` (активные клиенты TrustTunnel или случайный 32-байтный hex-страж), исключая доступ непривилегированных локальных процессов к выходу каскада.
+- **Транзакционный откат (`CascadeTransaction`):** staging-снимки (`x-ui.db`, конфиги Nginx/Xray, `cascade-exit.json`) создаются строго в `/var/lib/3xui-pro-fork/.cascade-tx-<id>/` с правами `0700` и удаляются сразу после коммита/отката.
+- **Безопасное удаление (`--uninstall` / `uninstall --full`):** в неинтерактивной оболочке без `--yes` удаление fail-closed отклоняется; каталог `/var/lib/3xui-preview-acme` сохраняется по умолчанию (удаляется только с явным `--purge-acme`).
+- **Fail-closed пиннинг версий (`--version <tag>`):** код скачивается строго с `refs/tags/<tag>.tar.gz` (без fallback в `main`), проверяется Ed25519-подпись `release-manifest.json.sig`, `releaseStatus == "RELEASED"`, совпадение `releaseTag` и SHA-256 всех `releaseFiles` и бинарников; даунгрейд заблокирован без явного `--allow-downgrade`.
