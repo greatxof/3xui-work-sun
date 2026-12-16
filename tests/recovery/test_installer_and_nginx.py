@@ -470,7 +470,7 @@ class InstallerAndNginxContractTests(unittest.TestCase):
                 'p0_port': 8443,
                 'p3_port': 9443,
                 'subscription_port': 2096,
-                'panel_path': '/console-abcdef0123456789/',
+                'panel_path': '/panel-test-path/',
                 'xhttp_path': '/assets/stream-0123456789ab/',
             }
             initial_stream = preview_transport.stream_config(

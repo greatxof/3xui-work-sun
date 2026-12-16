@@ -1525,11 +1525,11 @@ run_uninstall() {
     fi
   fi
 
+  WORKDIR="$(mktemp -d)"
   local src_script=""
   if [[ -f "${OPT_WORK_SUN}/uninstall.sh" ]]; then
     src_script="${OPT_WORK_SUN}/uninstall.sh"
   else
-    WORKDIR="$(mktemp -d)"
     local repo_dir="${WORKDIR}/${REPO_NAME}"
     log_info "Fetching uninstall.sh from ${REPO_URL} (ref=${BRANCH})..."
     fetch_public_repo "${repo_dir}"
@@ -1537,8 +1537,7 @@ run_uninstall() {
   fi
   [[ -f "${src_script}" ]] || die "UNINSTALL_REFUSED: uninstall.sh not found"
 
-  local tmp_script
-  tmp_script="$(mktemp /tmp/.3xui-uninstall-XXXXXX.sh)"
+  local tmp_script="${WORKDIR}/uninstall-run.sh"
   cp -f "${src_script}" "${tmp_script}"
   chmod 0700 "${tmp_script}"
 

@@ -1165,7 +1165,7 @@ def main(argv: list[str] | None = None) -> int:
                 import os as _os
                 import shutil as _shutil
                 import tempfile as _tempfile
-                fd, tmp_script = _tempfile.mkstemp(prefix='.3xui-uninstall-', suffix='.sh', dir='/tmp')
+                fd, tmp_script = _tempfile.mkstemp(prefix='.3xui-uninstall-', suffix='.sh')
                 _os.close(fd)
                 _shutil.copyfile(script_src, tmp_script)
                 _os.chmod(tmp_script, 0o700)
