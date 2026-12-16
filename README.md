@@ -51,7 +51,7 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
    ss -tulnp | grep -E "443|19445|20443|20444|21194|21195|24443|28443|28444|28445|28446|29177|41194|51820"
    nft list ruleset
 
-   # Основные команды CLI 3xui-work-sun:
+   # Основные команды CLI 3xui-work-sun (каскадом также можно управлять из браузера в разделе «Каскад (RU → DE)»):
    3xui-work-sun inbound create-trusttunnel-suite  # идемпотентно создать/восстановить 4 ТСПУ-профиля TrustTunnel
    3xui-work-sun inbound create-ipv6               # идемпотентно создать/проверить 5 IPv6-инбаундов и фаервол
    3xui-work-sun cascade status                    # статус каскада RU -> DE (без вывода секретов)

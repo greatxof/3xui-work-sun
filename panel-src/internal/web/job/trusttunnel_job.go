@@ -26,6 +26,9 @@ func (j *TrustTunnelJob) Run() {
 	j.runMu.Lock()
 	defer j.runMu.Unlock()
 
+	service.RLockCascadeReconcile()
+	defer service.RUnlockCascadeReconcile()
+
 	desired, err := j.inboundService.DesiredTrustTunnelInstances()
 	if err != nil {
 		logger.Warning("trusttunnel job: get desired instances failed:", err)

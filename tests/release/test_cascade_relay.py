@@ -543,6 +543,121 @@ class CascadeRelayTests(unittest.TestCase):
         ):
             self.assertIn(rel, files, f'missing {rel} in releaseFiles')
 
+    def test_tt_preset_alias_and_stdin_bundle_cli(self):
+        self.assertEqual(cascade_relay.normalize_tt_preset('all-tunnel'), 'full')
+        self.assertEqual(cascade_relay.normalize_tt_preset('full'), 'full')
+        self.assertEqual(cascade_relay.normalize_tt_preset('ru-direct'), 'ru-direct')
+        with self.assertRaises(cascade_relay.CascadeRelayError):
+            cascade_relay.normalize_tt_preset('unknown')
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            web_p = root / 'preview-web.json'
+            web_p.write_text(json.dumps({
+                'domain': 'ru.example.com',
+                'public_address': '198.51.100.10',
+                'layout': {
+                    'subscription_domain': 'sub.ru.example.com',
+                    'p0_port': 8443,
+                    'p3_port': 9443,
+                },
+            }), encoding='utf-8')
+            bundle_json = json.dumps(_sample_bundle())
+            res = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / 'bin' / '3xui-work-sun'),
+                    'cascade', 'set-exit',
+                    '--bundle', '-',
+                    '--tt-preset', 'all-tunnel',
+                    '--web-state-file', str(web_p),
+                    '--db-path', str(root / 'missing.db'),
+                    '--config-path', str(root / 'missing-cfg.json'),
+                    '--dualstack-state-file', str(root / 'missing-ds.json'),
+                    '--allow-private-ips',
+                    '--dry-run', '--no-restart', '--json',
+                ],
+                input=bundle_json,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            payload = json.loads(res.stdout)
+            self.assertEqual(payload['status'], 'DRY_RUN_OK')
+            self.assertEqual(payload['ttPreset'], 'full')
+            # Never leak secrets in dry-run JSON output.
+            self.assertNotIn('super-secret-password', res.stdout)
+            self.assertNotIn('11111111-2222-3333-4444-555555555555', res.stdout)
+
+            # Oversized stdin (> 256 KiB) must be rejected cleanly.
+            oversized = ' ' * (cascade_relay.MAX_BUNDLE_STDIN_BYTES + 16)
+            res_big = subprocess.run(
+                [
+                    sys.executable,
+                    str(REPO_ROOT / 'bin' / '3xui-work-sun'),
+                    'cascade', 'set-exit', '--bundle', '-', '--dry-run', '--json',
+                ],
+                input=oversized,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertNotEqual(res_big.returncode, 0)
+            err_payload = json.loads(res_big.stdout)
+            self.assertIn('256 KiB', err_payload['error'])
+
+    def test_status_live_health_and_secret_redaction(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stream_p = root / '99-3xui-preview-stream.conf'
+            stream_bytes = b'stream { server { listen 198.51.100.10:443; } }\n'
+            stream_p.write_bytes(stream_bytes)
+            import hashlib
+            digest = hashlib.sha256(stream_bytes).hexdigest()
+            web_p = root / 'preview-web.json'
+            web_p.write_text(json.dumps({
+                'domain': 'ru.example.com',
+                'public_address': '198.51.100.10',
+                'transport': {'stream': digest},
+            }), encoding='utf-8')
+            state_p = root / 'cascade-exit.json'
+            bundle = _sample_bundle()
+            state_p.write_text(json.dumps({
+                'enabled': True,
+                'mode': 'cascade',
+                'ipFamily': 'ipv4',
+                'resolvedExitAddress': '203.0.113.20',
+                'ttPreset': 'ru-direct',
+                'bundle': bundle,
+            }), encoding='utf-8')
+
+            def fake_run(argv, **_kw):
+                return subprocess.CompletedProcess(argv, 0, '', '')
+
+            st = cascade_relay.get_cascade_status(
+                state_file=state_p,
+                web_state_file=web_p,
+                stream_conf_path=stream_p,
+                db_path=root / 'none.db',
+                run_cmd_fn=fake_run,
+                which_fn=lambda name: f'/usr/bin/{name}',
+            )
+            self.assertTrue(st['enabled'])
+            self.assertTrue(st['nginxActive'])
+            self.assertTrue(st['nginxStreamSynced'])
+            self.assertTrue(st['nftablesActive'])
+            self.assertFalse(st['canExportDeBundle'])
+            self.assertIn('ru', st['ruDirectDomains'])
+            self.assertTrue(len(st['ruDirectCidrs']) >= 4)
+            dumped = json.dumps(st)
+            for secret in (
+                bundle['xrayTrunks'][0]['uuid'],
+                bundle['trustTunnelSuite'][0]['password'],
+                bundle['trustTunnelSuite'][0]['clientRandomAuthKey'],
+            ):
+                self.assertNotIn(secret, dumped)
+
 
 if __name__ == '__main__':
     unittest.main()

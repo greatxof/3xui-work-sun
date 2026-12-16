@@ -82,7 +82,9 @@ jobs:
           go vet ./...
           go test -count=1 ./internal/config/... ./internal/database/... ./internal/amneziawgnet/... ./internal/openvpn/... ./internal/trusttunnel/...
           go test -count=1 -run 'TestOpenVPN|TestTrustTunnel|TestCascadeTrustTunnel' ./internal/sub/...
-          go test -count=1 -run 'Test.*Reconcile|Test.*AmneziaWG|Test.*Hot|Test.*XrayUpdate|TestGetXrayUpdateInfo' ./internal/web/service
+          go test -count=1 -run 'Test.*Reconcile|Test.*AmneziaWG|Test.*Hot|Test.*XrayUpdate|TestGetXrayUpdateInfo|TestCascade|TestValidateCascade|TestNormalizeCascade' ./internal/web/service
+          go test -count=1 -run 'TestCascade' ./internal/web/controller
+          go test -count=1 -run 'TestRouteRegistryContract' ./internal/web
           go test -count=1 -run 'TestVersionLdflagsInjection' .
           GOOS=linux GOARCH=amd64 go build -trimpath -o /dev/null .
           GOOS=linux GOARCH=arm64 go build -trimpath -o /dev/null .

@@ -22,6 +22,7 @@ type APIController struct {
 	hostController        *HostController
 	settingController     *SettingController
 	xraySettingController *XraySettingController
+	cascadeController     *CascadeController
 	userService           panel.UserService
 	apiTokenService       panel.ApiTokenService
 	Tgbot                 tgbot.Tgbot
@@ -230,6 +231,9 @@ func (a *APIController) initRouter(g *gin.RouterGroup) {
 
 	// Subscription balancers — client-side balancers for the JSON sub output
 	NewSubBalancerController(api)
+
+	// Native RU -> DE cascade management (admin session / scope=admin only)
+	a.cascadeController = NewCascadeController(api, a.serverController.ObservatorySnapshot)
 
 	// Extra routes
 	api.POST("/backuptotgbot", a.BackuptoTgbot)

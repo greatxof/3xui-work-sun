@@ -119,6 +119,7 @@
     "xray": "Конфигурации Xray",
     "routing": "Маршрутизация",
     "outbounds": "Исходящие",
+    "cascade": "Каскад (RU → DE)",
     "apiDocs": "Документация API",
     "hosts": "Хосты",
     "docs": "Документация",
@@ -2428,6 +2429,114 @@
         "applied": "Пресет WARP MASQUE применён",
         "removed": "Пресет WARP MASQUE удалён",
         "googleTooltip": "Маршрутизирует весь Google целиком через WARP во избежание конфликта IP на проверках Google; включать только если Gemini недоступен с прямого IP VPS"
+      }
+    },
+    "cascade": {
+      "title": "Каскад (RU → DE)",
+      "subtitle": "Управление нативным каскадом Клиент → RU VPS → DE VPS (Xray L7 split-routing + TrustTunnel L4-релей)",
+      "refresh": "Обновить",
+      "statusCard": "Роль узла и состояние тракта",
+      "roles": {
+        "standalone": "Автономный сервер (Standalone)",
+        "cascade": "Каскад активен (RU → DE)",
+        "direct": "Прямой обход (Direct / RU Bypass)"
+      },
+      "fields": {
+        "role": "Текущая роль",
+        "exitNode": "DE-выход",
+        "ipFamily": "Семейство IP (RU → DE)",
+        "ttPreset": "Пресет TrustTunnel",
+        "updatedAt": "Обновлено",
+        "failClosed": "Политика не-РФ трафика",
+        "failClosedValue": "Fail-Closed через DE",
+        "nginxStream": "Nginx stream L4",
+        "nftables": "nftables UDP/QUIC релей",
+        "ttProfiles": "Переписанные профили TrustTunnel"
+      },
+      "health": {
+        "synced": "Синхронизирован",
+        "drift": "Рассинхронизация",
+        "active": "Активен",
+        "inactive": "Не активен",
+        "notRequired": "Не требуется (только TCP)",
+        "online": "В сети",
+        "offline": "Недоступен",
+        "probing": "Проверка",
+        "unknown": "Неизвестно"
+      },
+      "mode": {
+        "label": "Режим маршрутизации",
+        "cascade": "Каскад (RU → DE)",
+        "direct": "Напрямую (RU bypass)",
+        "switched": "Режим каскада переключён"
+      },
+      "disable": {
+        "button": "Отключить каскад",
+        "modalTitle": "Отключить каскад RU → DE?",
+        "modalDesc": "Будут удалены маршруты Xray к DE-выходу, очищен L4-проброс Nginx stream и таблица nftables, а ранее приостановленные локальные инбаунды RU (TrustTunnel / OpenVPN) будут восстановлены.",
+        "purgeState": "Также удалить сохранённый профиль DE (/etc/3xui-work-sun/cascade-exit.json)",
+        "confirm": "Отключить каскад",
+        "success": "Каскад отключён; сервер возвращён в автономный режим"
+      },
+      "deCard": {
+        "title": "Роль: Зарубежный выход (DE VPS)",
+        "desc": "Сгенерируйте pairing-бандл на DE-сервере для подключения RU-узла. Повторная выгрузка переиспользует сервисных клиентов cascade-ru-trunk без обрыва активного каскада.",
+        "button": "Сгенерировать и скачать DE-бандл",
+        "blockedOnActiveRu": "Этот сервер сейчас работает как активный RU-узел каскада. Сначала отключите каскад, если хотите использовать сервер в роли DE-выхода.",
+        "modalTitle": "Скачать секретный DE-бандл?",
+        "modalWarning": "Файл de-cascade-bundle.json содержит ключи транков Xray и учётные данные TrustTunnel этого DE-сервера. Передавайте его только по защищённому каналу и удалите локальную копию после загрузки на RU-узел.",
+        "confirm": "Скачать de-cascade-bundle.json",
+        "success": "DE-бандл успешно скачан"
+      },
+      "ruCard": {
+        "title": "Роль: Российский входной узел (RU VPS)",
+        "desc": "Загрузите или вставьте файл de-cascade-bundle.json с DE-сервера, чтобы включить fail-closed маршрутизацию Xray и прозрачный L4-проброс TrustTunnel.",
+        "inputFile": "Файл .json",
+        "inputPaste": "Вставить JSON",
+        "dragText": "Нажмите или перетащите de-cascade-bundle.json сюда (до 256 КБ)",
+        "fileLoaded": "Выбран файл: {name} ({size} байт)",
+        "pastePlaceholder": "Вставьте JSON cascade-bundle-v1 (буфер автоматически очистится после отправки)...",
+        "ipFamilyLabel": "Семейство IP до DE",
+        "ttPresetLabel": "Пресет TrustTunnel для клиентов",
+        "presetRuDirect": "Bypass РФ (ru-direct)",
+        "presetAllTunnel": "Весь трафик в туннель (all-tunnel)",
+        "dryRunButton": "Проверить бандл (Dry-Run)",
+        "applyButton": "Применить каскад",
+        "dryRunOk": "Проверка пройдена: DE {domain} ({ip}), транков Xray: {trunks}, профилей TrustTunnel: {tt}.",
+        "applied": "Каскад успешно применён"
+      },
+      "trunks": {
+        "title": "Транки Xray L7 до DE-выхода",
+        "trunkId": "Транк",
+        "kind": "Транспорт",
+        "sni": "SNI",
+        "health": "Observatory"
+      },
+      "bypassCard": {
+        "title": "Профили TrustTunnel и список Bypass РФ (RU → direct)",
+        "subNotice": "Переписанные профили TrustTunnel (.toml и tt://? TLV v2) автоматически отдаются клиентам по их активным подпискам RU-панели (subId). Секреты на этой странице не отображаются.",
+        "domainsTitle": "Домены Bypass РФ",
+        "cidrsTitle": "Локальные сети и CGNAT",
+        "copyLines": "Копировать список доменов",
+        "copyToml": "Копировать блок TOML",
+        "copied": "Скопировано в буфер обмена",
+        "ttTable": {
+          "tag": "Тег",
+          "port": "Порт",
+          "sni": "Custom SNI",
+          "protocol": "Протокол",
+          "tls": "TLS-профиль"
+        }
+      },
+      "errors": {
+        "statusFailed": "Не удалось загрузить статус каскада",
+        "exportFailed": "Не удалось сгенерировать DE-бандл",
+        "dryRunFailed": "Проверка бандла завершилась ошибкой",
+        "applyFailed": "Не удалось применить каскад",
+        "modeFailed": "Не удалось переключить режим каскада",
+        "disableFailed": "Не удалось отключить каскад",
+        "fileTooLarge": "Размер файла превышает лимит 256 КБ",
+        "emptyBundle": "Сначала загрузите файл или вставьте JSON de-cascade-bundle.json"
       }
     },
     "hosts": {

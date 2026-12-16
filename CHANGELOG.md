@@ -2,7 +2,17 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
-## [v1.8.0] — Unreleased (`feat/cascade-ru-de-relay`)
+## [v1.9.0] — Unreleased (`feat/cascade-web-ui`)
+
+### Added
+- **Веб-интерфейс управления нативным каскадом `Клиент → RU VPS → DE VPS` прямо в панели (`ADR-021`):**
+  - **Страница `/panel/cascade` («Каскад (RU → DE)»):** единый экран статуса роли (`standalone` / `cascade` / `direct`), live-индикации DE-выхода, статуса `Nginx stream` (сверка SHA-256 с `preview-web.json`), `nftables` (`inet xui_trusttunnel_relay`), live-метрик `burstObservatory` (`alive` / `RTT ms`) для `de-exit-xhttp` и `de-exit-vision`, а также таблицы пробрасываемых профилей TrustTunnel и копируемого в один клик списка `Bypass РФ (RU → direct)` (построчно и в формате TOML). Полная RU/EN локализация без внешних CDN.
+  - **Управление ролями DE и RU из браузера:** скачивание `de-cascade-bundle.json` на DE-узле с модальным подтверждением и `Cache-Control: no-store` (одноразовый `0600` temp-файл с немедленным удалением), загрузка `.json` файла (drag-and-drop, лимит `256 KiB`) или вставка JSON (с автоочисткой буфера после отправки) на RU-узле, безопасный предпросмотр `Dry-Run`, синхронный переключатель `cascade` ↔ `direct` и модальное отключение (`disable` + опциональный `--purge-state`).
+  - **REST API `/panel/api/cascade/*` (`GET /status`, `POST /export-bundle`, `POST /dry-run`, `POST /set-exit`, `POST /mode`, `POST /disable`):** строгий доступ только для сессии администратора (`CSRF`) или токена `scope=admin`, передача бандла в Python SSOT через `stdin` (`--bundle -`) без утечки секретов в `argv`, синхронизация OpenAPI (`endpoints.ts` + `public/openapi.json` + `TestRouteRegistryContract`).
+  - **Zero-502 / Zero-AWG-drop Reconcile и двухуровневая блокировка:** Go вызывает `3xui-work-sun cascade ... --no-restart --json`, после чего внутри процесса выполняет `TrustTunnel/OpenVPN Reconcile()` и `XrayService.RestartXray(true)` без перезапуска `MainPID` (сохраняя HTTP-сессию браузера и все туннели `AmneziaWG 3.1`). Добавлены `cascadeMu` (`409 Conflict`), координация с `TrustTunnelJob`/`OpenVPNJob`, POSIX `flock` `/var/lib/3xui-pro-fork/cascade.lock` и SQLite `busy_timeout=15000`.
+  - **Алиас `tt-preset` и выравнивание `systemd`:** поддержан алиас `all-tunnel` → `full` в CLI и API; синхронизированы `ReadWritePaths` в `configs/systemd/3xui-work-sun.service`.
+
+## [v1.8.0] — 2026-12-16
 
 ### Added
 - **Нативный каскадный режим `Клиент → RU VPS → DE VPS` (`ADR-020`, `release/cascade_relay.py`):**

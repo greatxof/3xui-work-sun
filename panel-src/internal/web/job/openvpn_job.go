@@ -27,6 +27,9 @@ func (j *OpenVPNJob) Run() {
 	j.runMu.Lock()
 	defer j.runMu.Unlock()
 
+	service.RLockCascadeReconcile()
+	defer service.RUnlockCascadeReconcile()
+
 	desired, err := j.inboundService.DesiredOpenVPNInstances()
 	if err != nil {
 		logger.Warning("openvpn job: get desired instances failed:", err)
