@@ -219,6 +219,14 @@ def _init_mock_db(db_path: Path) -> None:
         'INSERT INTO inbounds (id, protocol, tag, enable, sniffing, node_id) VALUES (?, ?, ?, ?, ?, NULL)',
         (3, 'trusttunnel', 'TT-H2-STEALTH', 1, '{}'),
     )
+    conn.execute(
+        'INSERT INTO inbounds (id, protocol, tag, enable, sniffing, node_id) VALUES (?, ?, ?, ?, ?, NULL)',
+        (4, 'openvpn', 'ovpn-41194-udp', 1, '{}'),
+    )
+    conn.execute(
+        'INSERT INTO inbounds (id, protocol, tag, enable, sniffing, node_id) VALUES (?, ?, ?, ?, ?, NULL)',
+        (5, 'hysteria', 'HYSTERIA2', 1, '{"enabled":false}'),
+    )
     conn.commit()
     conn.close()
 
@@ -427,14 +435,17 @@ class CascadeRelayTests(unittest.TestCase):
             self.assertNotIn('example-password-mux443-test', status_dump)
             self.assertNotIn('00112233445566778899aabbccddeeff', status_dump)
 
-            # Verify sniffing enabled & conflicting local TrustTunnel disabled in DB.
+            # Verify sniffing enabled (incl. hysteria) & conflicting local TrustTunnel/OpenVPN disabled in DB.
             conn = sqlite3.connect(str(db_p))
             rows = dict(conn.execute('SELECT id, sniffing FROM inbounds').fetchall())
             tt_en = conn.execute('SELECT enable FROM inbounds WHERE id = 3').fetchone()[0]
+            ovpn_en = conn.execute('SELECT enable FROM inbounds WHERE id = 4').fetchone()[0]
             conn.close()
             self.assertTrue(json.loads(rows[1])['enabled'])
             self.assertTrue(json.loads(rows[2])['enabled'])
+            self.assertTrue(json.loads(rows[5])['enabled'])
             self.assertEqual(tt_en, 0)
+            self.assertEqual(ovpn_en, 0)
 
             # Switch to direct and back.
             sw = cascade_relay.switch_cascade_mode(
@@ -472,9 +483,25 @@ class CascadeRelayTests(unittest.TestCase):
             self.assertEqual(dis['status'], 'DISABLED')
             conn = sqlite3.connect(str(db_p))
             restored_sniff = conn.execute('SELECT sniffing FROM inbounds WHERE id = 1').fetchone()[0]
+            restored_tt = conn.execute('SELECT enable FROM inbounds WHERE id = 3').fetchone()[0]
+            restored_ovpn = conn.execute('SELECT enable FROM inbounds WHERE id = 4').fetchone()[0]
             conn.close()
             self.assertEqual(restored_sniff, '{"enabled":false}')
+            self.assertEqual(restored_tt, 1)
+            self.assertEqual(restored_ovpn, 1)
             self.assertNotIn('tt.de.example.com', stream_p.read_text(encoding='utf-8'))
+
+    def test_sanitize_template_inbounds_keeps_only_api(self):
+        raw = {
+            'inbounds': [
+                {'tag': 'api', 'protocol': 'dokodemo-door'},
+                {'tag': 'VLESS-REALITY-XHTTP-H2', 'protocol': 'vless'},
+                {'tag': 'WIREGUARD', 'protocol': 'wireguard'},
+            ],
+            'outbounds': [{'tag': 'direct', 'protocol': 'freedom'}],
+        }
+        cleaned = cascade_relay._sanitize_template_inbounds(raw)
+        self.assertEqual([i['tag'] for i in cleaned['inbounds']], ['api'])
 
     def test_cli_entrypoints_route_cascade_and_manifest_tracks_files(self):
         res_bin = subprocess.run(

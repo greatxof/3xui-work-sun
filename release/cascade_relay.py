@@ -149,7 +149,7 @@ _TT_TLS_PROFILE_BYTE: dict[str, int] = {
     'boringssl': 0x06,
 }
 
-_XRAY_CLIENT_PROTOCOLS = frozenset({'vless', 'vmess', 'trojan', 'shadowsocks', 'hysteria2', 'wireguard'})
+_XRAY_CLIENT_PROTOCOLS = frozenset({'vless', 'vmess', 'trojan', 'shadowsocks', 'hysteria', 'hysteria2', 'wireguard'})
 _CASCADE_SNIFFING_CFG = {
     'enabled': True,
     'destOverride': ['http', 'tls', 'quic'],
@@ -541,7 +541,14 @@ def _strip_cascade_from_xray_config(cfg: dict[str, Any]) -> dict[str, Any]:
         if isinstance(rules, list):
             routing['rules'] = [
                 r for r in rules
-                if not (isinstance(r, dict) and str(r.get('comment') or '').startswith(CASCADE_COMMENT_PREFIX))
+                if not (
+                    isinstance(r, dict)
+                    and (
+                        str(r.get('comment') or '').startswith(CASCADE_COMMENT_PREFIX)
+                        or r.get('balancerTag') == CASCADE_BALANCER_TAG
+                        or str(r.get('outboundTag') or '').startswith(CASCADE_OUTBOUND_PREFIX)
+                    )
+                )
             ]
         balancers = routing.get('balancers')
         if isinstance(balancers, list):
@@ -1049,28 +1056,62 @@ def _restore_sniffing_on_xray_inbounds(db_path: Path, previous: dict[str, str]) 
         conn.commit()
 
 
-def _disable_conflicting_local_trusttunnel(
+def _sanitize_template_inbounds(cfg: dict[str, Any]) -> dict[str, Any]:
+    """Ensure xrayTemplateConfig only keeps static API inbound (never DB-managed inbounds)."""
+    cleaned = copy.deepcopy(cfg)
+    inbounds = cleaned.get('inbounds')
+    if isinstance(inbounds, list):
+        cleaned['inbounds'] = [
+            ib for ib in inbounds
+            if isinstance(ib, dict) and (ib.get('tag') == 'api' or ib.get('protocol') == 'dokodemo-door')
+        ]
+    return cleaned
+
+
+def _disable_conflicting_local_services(
     db_path: Path,
     *,
     run_cmd_fn=_default_run,
     which_fn=shutil.which,
-) -> list[int]:
-    """Disable local RU TrustTunnel inbounds and stop their systemd units to avoid L4 port conflicts."""
-    disabled_ids: list[int] = []
+) -> tuple[list[int], list[int]]:
+    """Disable local RU TrustTunnel and OpenVPN inbounds and stop their systemd units."""
+    disabled_tt: list[int] = []
+    disabled_ovpn: list[int] = []
     if not db_path.is_file():
-        return disabled_ids
+        return disabled_tt, disabled_ovpn
     with closing(sqlite3.connect(str(db_path))) as conn:
         rows = conn.execute(
-            "SELECT id FROM inbounds WHERE protocol = 'trusttunnel' AND enable = 1 AND node_id IS NULL"
+            "SELECT id, protocol FROM inbounds WHERE protocol IN ('trusttunnel', 'openvpn') AND enable = 1 AND node_id IS NULL"
         ).fetchall()
-        for (ib_id,) in rows:
-            disabled_ids.append(int(ib_id))
-            conn.execute('UPDATE inbounds SET enable = 0 WHERE id = ?', (int(ib_id),))
+        for ib_id, proto in rows:
+            ib_int = int(ib_id)
+            if str(proto).lower() == 'trusttunnel':
+                disabled_tt.append(ib_int)
+            else:
+                disabled_ovpn.append(ib_int)
+            conn.execute('UPDATE inbounds SET enable = 0 WHERE id = ?', (ib_int,))
         conn.commit()
     if which_fn('systemctl'):
-        for ib_id in disabled_ids:
+        for ib_id in disabled_tt:
             run_cmd_fn(['systemctl', 'disable', '--now', f'x-ui-trusttunnel@{ib_id}.service'])
-    return disabled_ids
+        for ib_id in disabled_ovpn:
+            run_cmd_fn(['systemctl', 'disable', '--now', f'x-ui-openvpn@{ib_id}.service'])
+    return disabled_tt, disabled_ovpn
+
+
+def _restore_disabled_local_services(
+    db_path: Path,
+    disabled_tt: list[int],
+    disabled_ovpn: list[int],
+) -> None:
+    """Re-enable local RU TrustTunnel and OpenVPN inbounds previously disabled by cascade."""
+    ids = [int(i) for i in (*disabled_tt, *disabled_ovpn)]
+    if not ids or not db_path.is_file():
+        return
+    with closing(sqlite3.connect(str(db_path))) as conn:
+        for ib_id in ids:
+            conn.execute('UPDATE inbounds SET enable = 1 WHERE id = ?', (ib_id,))
+        conn.commit()
 
 
 def _test_xray_config(cfg: dict[str, Any], xray_bin: Path | None, run_cmd_fn=_default_run) -> None:
@@ -1150,21 +1191,26 @@ def _extract_bundle_trunks_from_inbounds(
 
         settings_obj = json.loads(row['settings']) if isinstance(row.get('settings'), str) else (row.get('settings') or {})
         clients = settings_obj.get('clients') or []
-        client = next((c for c in clients if isinstance(c, dict) and c.get('email') == trunk_email), None)
+        kind_suffix = 'xhttp' if kind == 'vless-reality-xhttp' else 'vision'
+        per_trunk_email = f'{trunk_email}-{kind_suffix}'
+        client = next(
+            (c for c in clients if isinstance(c, dict) and c.get('email') in (per_trunk_email, trunk_email)),
+            None,
+        )
         if client is None and api is not None:
             new_uuid = str(uuid_mod.uuid4())
             client_payload = {
                 'id': new_uuid,
-                'email': trunk_email,
+                'email': per_trunk_email,
                 'enable': True,
                 'flow': 'xtls-rprx-vision' if kind == 'vless-reality-vision' else '',
                 'subId': '',
                 'totalGB': 0,
                 'expiryTime': 0,
             }
-            api.call('inbounds/addClient', {
-                'id': int(row['id']),
-                'settings': json.dumps({'clients': [client_payload]}),
+            api.call('clients/add', {
+                'client': client_payload,
+                'inboundIds': [int(row['id'])],
             })
             client = client_payload
         if client is None and clients:
@@ -1183,7 +1229,7 @@ def _extract_bundle_trunks_from_inbounds(
             continue
 
         listen_addr = str(row.get('listen') or '').strip()
-        eff_port = 443 if listen_addr == '127.0.0.1' and kind == 'vless-reality-vision' else int(row.get('port') or 443)
+        eff_port = 443 if listen_addr in ('127.0.0.1', '::1') else int(row.get('port') or 443)
         trunk_entry: dict[str, Any] = {
             'id': 'xhttp-primary' if kind == 'vless-reality-xhttp' else 'vision-fallback',
             'kind': kind,
@@ -1304,7 +1350,7 @@ def export_de_bundle(
 
     if api is None:
         panel_state = json.loads(path_safety.safe_confined_path(panel_state_file).read_text(encoding='utf-8'))
-        api = preview_panel_api.PanelAPI.from_state(panel_state)
+        api = preview_panel_api.PanelAPI(panel_state)
 
     inbounds = list(api.call('inbounds/list') or [])
     trunks = _extract_bundle_trunks_from_inbounds(inbounds, domain=domain, trunk_email=trunk_email, api=api)
@@ -1439,9 +1485,9 @@ def set_exit(
     safe_cfg = path_safety.safe_confined_path(config_path)
     tpl_raw = _read_setting(safe_db, 'xrayTemplateConfig')
     if tpl_raw:
-        tpl_cfg = json.loads(tpl_raw)
+        tpl_cfg = _sanitize_template_inbounds(json.loads(tpl_raw))
     elif safe_cfg.is_file():
-        tpl_cfg = json.loads(safe_cfg.read_text(encoding='utf-8'))
+        tpl_cfg = _sanitize_template_inbounds(json.loads(safe_cfg.read_text(encoding='utf-8')))
     else:
         tpl_cfg = {'outbounds': [], 'routing': {'domainStrategy': 'AsIs', 'rules': []}}
     next_tpl = apply_cascade_to_xray_config(tpl_cfg, bundle, exit_ip=exit_ip, mode='cascade')
@@ -1492,10 +1538,16 @@ def set_exit(
             prev_state = {}
 
     disabled_tt_ids = list(prev_state.get('disabledLocalTrustTunnelIds') or [])
-    newly_disabled = _disable_conflicting_local_trusttunnel(safe_db, run_cmd_fn=run_cmd_fn, which_fn=which_fn)
-    for ib_id in newly_disabled:
+    disabled_ovpn_ids = list(prev_state.get('disabledLocalOpenvpnIds') or [])
+    newly_disabled_tt, newly_disabled_ovpn = _disable_conflicting_local_services(
+        safe_db, run_cmd_fn=run_cmd_fn, which_fn=which_fn
+    )
+    for ib_id in newly_disabled_tt:
         if ib_id not in disabled_tt_ids:
             disabled_tt_ids.append(ib_id)
+    for ib_id in newly_disabled_ovpn:
+        if ib_id not in disabled_ovpn_ids:
+            disabled_ovpn_ids.append(ib_id)
 
     prev_sniffing = prev_state.get('previousSniffingByInboundId')
     if not isinstance(prev_sniffing, dict) or not prev_sniffing:
@@ -1534,6 +1586,7 @@ def set_exit(
         'ttPreset': tt_preset,
         'outDir': str(path_safety.safe_confined_path(out_dir)),
         'disabledLocalTrustTunnelIds': disabled_tt_ids,
+        'disabledLocalOpenvpnIds': disabled_ovpn_ids,
         'previousSniffingByInboundId': prev_sniffing,
         'updatedAt': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
         'bundle': bundle,
@@ -1578,7 +1631,9 @@ def switch_cascade_mode(
     safe_cfg = path_safety.safe_confined_path(config_path)
     tpl_raw = _read_setting(safe_db, 'xrayTemplateConfig')
     if tpl_raw:
-        next_tpl = apply_cascade_to_xray_config(json.loads(tpl_raw), bundle, exit_ip=exit_ip, mode=norm_mode)
+        next_tpl = apply_cascade_to_xray_config(
+            _sanitize_template_inbounds(json.loads(tpl_raw)), bundle, exit_ip=exit_ip, mode=norm_mode
+        )
     else:
         next_tpl = None
 
@@ -1735,12 +1790,17 @@ def disable_cascade(
     if safe_db.is_file():
         tpl_raw = _read_setting(safe_db, 'xrayTemplateConfig')
         if tpl_raw:
-            cleaned = _strip_cascade_from_xray_config(json.loads(tpl_raw))
+            cleaned = _strip_cascade_from_xray_config(_sanitize_template_inbounds(json.loads(tpl_raw)))
             _write_setting(safe_db, 'xrayTemplateConfig', json.dumps(cleaned, indent=2, ensure_ascii=False))
         _sync_cascade_tt_profiles_setting(safe_db, enabled=False, profiles=[])
         prev_sniffing = state.get('previousSniffingByInboundId')
         if isinstance(prev_sniffing, dict) and prev_sniffing:
             _restore_sniffing_on_xray_inbounds(safe_db, prev_sniffing)
+        _restore_disabled_local_services(
+            safe_db,
+            list(state.get('disabledLocalTrustTunnelIds') or []),
+            list(state.get('disabledLocalOpenvpnIds') or []),
+        )
     if safe_cfg.is_file():
         cleaned_live = _strip_cascade_from_xray_config(json.loads(safe_cfg.read_text(encoding='utf-8')))
         preflight._atomic_write_json_file(safe_cfg, cleaned_live, mode=0o600)

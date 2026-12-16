@@ -94,6 +94,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_cset.add_argument('--stream-conf', type=Path, default=cascade_mod.DEFAULT_STREAM_CONF)
     p_cset.add_argument('--service', default=cascade_mod.DEFAULT_PANEL_SERVICE)
     p_cset.add_argument('--no-restart', action='store_true')
+    p_cset.add_argument('--allow-private-ips', action='store_true', help='Allow RFC 1918/5737 non-global DE IPs (lab/staging only)')
     p_cset.add_argument('--dry-run', action='store_true')
     p_cset.add_argument('--json', action='store_true')
 
@@ -967,6 +968,7 @@ def main(argv: list[str] | None = None) -> int:
                     service=args.service,
                     dry_run=args.dry_run,
                     restart=not args.no_restart,
+                    allow_private_ips=args.allow_private_ips,
                 )
             elif args.action == 'mode':
                 res = cascade_mod.switch_cascade_mode(
