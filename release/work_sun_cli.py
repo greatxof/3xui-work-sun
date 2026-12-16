@@ -552,6 +552,40 @@ def build_parser() -> argparse.ArgumentParser:
     fm_clear.add_argument('--dry-run', action='store_true')
     fm_clear.add_argument('--json', action='store_true')
 
+    uninstall_p = sub_root.add_parser(
+        'uninstall',
+        help='Safely uninstall the 3xui-work-sun stack via unified uninstall.sh',
+    )
+    uninstall_p.add_argument(
+        '--full',
+        action='store_true',
+        help='Remove all managed services, binaries, SQLite DB, and configs (preserves ACME by default)',
+    )
+    uninstall_p.add_argument(
+        '--yes',
+        '-y',
+        action='store_true',
+        help='Skip interactive confirmation (required in non-interactive shells)',
+    )
+    uninstall_p.add_argument(
+        '--purge-acme',
+        action='store_true',
+        help='Also delete /var/lib/3xui-preview-acme certificate lineage',
+    )
+    uninstall_p.add_argument(
+        '--purge-backups',
+        action='store_true',
+        help='Also delete /var/backups/3xui-pro-fork and /root/backups/3xui-work-sun',
+    )
+    uninstall_p.add_argument(
+        '--script-path',
+        type=Path,
+        default=None,
+        help='Override path to uninstall.sh (defaults to /opt/3xui-work-sun/uninstall.sh)',
+    )
+    uninstall_p.add_argument('--dry-run', action='store_true')
+    uninstall_p.add_argument('--json', action='store_true')
+
     return parser
 
 
@@ -1094,6 +1128,49 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 parser.error(f'unsupported cascade action: {args.action}')
                 return 2
+        elif args.section == 'uninstall':
+            if not args.full:
+                raise ValueError('UNINSTALL_REFUSED: pass --full to run full stack uninstall')
+            if not args.yes and not args.dry_run:
+                if not sys.stdin.isatty():
+                    raise ValueError('UNINSTALL_REFUSED: non-interactive uninstall requires --yes')
+                reply = input("Type 'UNINSTALL' to confirm full removal of 3xui-work-sun: ").strip()
+                if reply != 'UNINSTALL':
+                    raise ValueError('UNINSTALL_REFUSED: confirmation mismatch')
+            candidates = []
+            if args.script_path is not None:
+                candidates.append(_opt_path(args.script_path))
+            else:
+                candidates.extend([
+                    Path('/opt/3xui-work-sun/uninstall.sh'),
+                    Path(__file__).resolve().parent.parent / 'uninstall.sh',
+                ])
+            script_src = next((p for p in candidates if p is not None and p.is_file()), None)
+            if script_src is None:
+                raise ValueError('UNINSTALL_REFUSED: uninstall.sh not found in /opt/3xui-work-sun/uninstall.sh')
+            u_args = ['--confirm-uninstall', '--purge-data', '--confirm-purge-data']
+            if args.purge_acme:
+                u_args.append('--purge-acme')
+            if args.purge_backups:
+                u_args.append('--purge-backups')
+            if args.dry_run:
+                res = {
+                    'status': 'DRY_RUN_OK',
+                    'script': str(script_src),
+                    'args': u_args,
+                    'purgeAcme': bool(args.purge_acme),
+                    'purgeBackups': bool(args.purge_backups),
+                }
+            else:
+                import os as _os
+                import shutil as _shutil
+                import tempfile as _tempfile
+                fd, tmp_script = _tempfile.mkstemp(prefix='.3xui-uninstall-', suffix='.sh', dir='/tmp')
+                _os.close(fd)
+                _shutil.copyfile(script_src, tmp_script)
+                _os.chmod(tmp_script, 0o700)
+                _os.execv('/bin/sh', ['/bin/sh', tmp_script, *u_args])
+                return 0
         else:
             parser.error(f'unsupported section: {args.section}')
             return 2
