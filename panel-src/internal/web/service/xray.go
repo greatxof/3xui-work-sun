@@ -1,6 +1,8 @@
 package service
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +18,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/config"
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
+	"github.com/mhsanaei/3x-ui/v3/internal/trusttunnel"
 	"github.com/mhsanaei/3x-ui/v3/internal/tuic"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/json_util"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/maskcompat"
@@ -452,6 +455,7 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 	// whatever rules the admin adds through the stock Routing page, exactly
 	// like routing any other protocol.
 	injectAmneziawgnetSocks(xrayConfig, inbounds)
+	injectTrustTunnelSocks(xrayConfig, inbounds)
 	tuicInstances := configuredTuicInstances(inbounds)
 	if err := injectTuicRelay(xrayConfig, tuicInstances); err != nil {
 		return nil, err
@@ -830,6 +834,78 @@ func injectAmneziawgnetSocks(cfg *xray.Config, inbounds []*model.Inbound) {
 			Settings:           json_util.RawMessage(settings),
 			Sniffing:           json_util.RawMessage(amneziawgEgressSniffingSettings),
 			Tag:                inbound.Tag,
+		})
+	}
+}
+
+const trustTunnelSocksSniffingSettings = `{"enabled":true,"destOverride":["http","tls","quic"],"routeOnly":true}`
+
+// injectTrustTunnelSocks appends a password-authenticated loopback SOCKS5 bridge
+// (127.0.0.1:(62900+id), udp=true, sniffing routeOnly) for each enabled local
+// TrustTunnel inbound configured with forwardMode="socks5". Using inbound.Tag
+// allows Xray routing rules (e.g. CASCADE-* -> exit-balancer + Bypass RU) to
+// govern TrustTunnel egress cleanly without double-counting ClientTraffic.
+func injectTrustTunnelSocks(cfg *xray.Config, inbounds []*model.Inbound) {
+	existingTags := make(map[string]struct{}, len(cfg.InboundConfigs))
+	for i := range cfg.InboundConfigs {
+		existingTags[cfg.InboundConfigs[i].Tag] = struct{}{}
+	}
+	for _, inbound := range inbounds {
+		if inbound.Protocol != model.TrustTunnel || !inbound.Enable || inbound.NodeID != nil {
+			continue
+		}
+		inst, ok := trusttunnel.InstanceFromInbound(inbound)
+		if !ok || inst.Settings.EffectiveForwardMode() != trusttunnel.ForwardModeSocks5 {
+			continue
+		}
+		if _, taken := existingTags[inbound.Tag]; taken {
+			logger.Warning("trusttunnel socks: inbound tag [", inbound.Tag, "] already present in generated config, skipping its relay inbound")
+			continue
+		}
+		type socksAccount struct {
+			User string `json:"user"`
+			Pass string `json:"pass"`
+		}
+		accounts := make([]socksAccount, 0, len(inst.ActiveClients)+1)
+		seenUsers := make(map[string]struct{}, len(inst.ActiveClients))
+		for _, c := range inst.ActiveClients {
+			u := c.EffectiveUsername()
+			if u == "" || c.Password == "" {
+				continue
+			}
+			if _, dup := seenUsers[u]; dup {
+				continue
+			}
+			seenUsers[u] = struct{}{}
+			accounts = append(accounts, socksAccount{User: u, Pass: c.Password})
+		}
+		if len(accounts) == 0 {
+			var uBuf, pBuf [16]byte
+			_, _ = rand.Read(uBuf[:])
+			_, _ = rand.Read(pBuf[:])
+			accounts = append(accounts, socksAccount{
+				User: "tt-guard-" + hex.EncodeToString(uBuf[:]),
+				Pass: hex.EncodeToString(pBuf[:]),
+			})
+		}
+		settingsPayload, err := json.Marshal(map[string]any{
+			"auth":     "password",
+			"accounts": accounts,
+			"udp":      true,
+			"ip":       trusttunnel.LoopbackIP(),
+		})
+		if err != nil {
+			logger.Warning("trusttunnel socks: failed to marshal settings for inbound", inbound.Id, ":", err)
+			continue
+		}
+		existingTags[inbound.Tag] = struct{}{}
+		cfg.InboundConfigs = append(cfg.InboundConfigs, xray.InboundConfig{
+			Listen:   json_util.RawMessage(`"` + trusttunnel.LoopbackIP() + `"`),
+			Port:     trusttunnel.Socks5Port(inbound.Id),
+			Protocol: "socks",
+			Settings: json_util.RawMessage(settingsPayload),
+			Sniffing: json_util.RawMessage(trustTunnelSocksSniffingSettings),
+			Tag:      inbound.Tag,
 		})
 	}
 }

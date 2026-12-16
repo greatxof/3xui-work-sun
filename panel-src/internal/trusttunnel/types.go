@@ -16,7 +16,11 @@ const (
 	DefaultConfigDir = "/etc/x-ui/trusttunnel"
 	DefaultACMEDir   = "/var/lib/3xui-preview-acme"
 	BaseMetricsPort  = 19870
+	BaseSocks5Port   = 62900
 	UnitTemplate     = "x-ui-trusttunnel@"
+
+	ForwardModeDirect = "direct"
+	ForwardModeSocks5 = "socks5"
 
 	UpstreamHTTP2 = "http2"
 	UpstreamHTTP3 = "http3"
@@ -107,6 +111,7 @@ type InboundSettings struct {
 	CustomSNI                string           `json:"customSni,omitempty"`
 	UpstreamProtocol         string           `json:"upstreamProtocol,omitempty"`
 	ListenProtocolsMode      string           `json:"listenProtocolsMode,omitempty"`
+	ForwardMode              string           `json:"forwardMode,omitempty"`
 	TLSProfile               string           `json:"tlsProfile,omitempty"`
 	AntiDPI                  bool             `json:"antiDpi,omitempty"`
 	TLSAuthType              string           `json:"tlsAuthType,omitempty"`
@@ -139,6 +144,10 @@ func (s InboundSettings) EffectiveTLSAuthType() string {
 
 func (s InboundSettings) EffectiveListenProtocolsMode() string {
 	return NormalizeListenProtocolsMode(s.ListenProtocolsMode)
+}
+
+func (s InboundSettings) EffectiveForwardMode() string {
+	return NormalizeForwardMode(s.ForwardMode)
 }
 
 func (s InboundSettings) EffectiveQUICUDPPayloadSize() int {
@@ -190,6 +199,14 @@ type InboundTrafficDelta struct {
 
 func MetricsPort(inboundID int) int {
 	return BaseMetricsPort + inboundID
+}
+
+func Socks5Port(inboundID int) int {
+	return BaseSocks5Port + inboundID
+}
+
+func Socks5Address(inboundID int) string {
+	return FormatHostPort(LoopbackIP(), Socks5Port(inboundID))
 }
 
 func UnitName(inboundID int) string {
@@ -291,6 +308,15 @@ func NormalizeListenProtocolsMode(raw string) string {
 		return ListenProtocolsQUICOnly
 	default:
 		return ListenProtocolsBoth
+	}
+}
+
+func NormalizeForwardMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case ForwardModeSocks5:
+		return ForwardModeSocks5
+	default:
+		return ForwardModeDirect
 	}
 }
 
@@ -449,6 +475,9 @@ func NormalizeSettings(s *InboundSettings) {
 	s.CustomSNI = strings.TrimSpace(s.CustomSNI)
 	s.UpstreamProtocol = NormalizeUpstreamProtocol(s.UpstreamProtocol)
 	s.ListenProtocolsMode = NormalizeListenProtocolsMode(s.ListenProtocolsMode)
+	if strings.TrimSpace(s.ForwardMode) != "" {
+		s.ForwardMode = NormalizeForwardMode(s.ForwardMode)
+	}
 	s.TLSProfile = NormalizeTLSProfile(s.TLSProfile)
 	s.ClientRandomPrefix = strings.TrimSpace(s.ClientRandomPrefix)
 	s.ClientRandomAuthKey = strings.ToLower(strings.TrimSpace(s.ClientRandomAuthKey))

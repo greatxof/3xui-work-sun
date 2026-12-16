@@ -22,6 +22,7 @@ type TrustTunnelPublicOptions struct {
 	CustomSNI                string   `json:"customSni,omitempty"`
 	UpstreamProtocol         string   `json:"upstreamProtocol"`
 	ListenProtocolsMode      string   `json:"listenProtocolsMode"`
+	ForwardMode              string   `json:"forwardMode,omitempty"`
 	TLSProfile               string   `json:"tlsProfile"`
 	AntiDPI                  bool     `json:"antiDpi"`
 	TLSAuthType              string   `json:"tlsAuthType"`
@@ -48,6 +49,7 @@ func inboundTrustTunnelOptions(protocol, settings string) *TrustTunnelPublicOpti
 		CustomSNI:                parsed.CustomSNI,
 		UpstreamProtocol:         parsed.UpstreamProtocol,
 		ListenProtocolsMode:      parsed.EffectiveListenProtocolsMode(),
+		ForwardMode:              parsed.EffectiveForwardMode(),
 		TLSProfile:               parsed.TLSProfile,
 		AntiDPI:                  parsed.AntiDPI,
 		TLSAuthType:              parsed.EffectiveTLSAuthType(),
@@ -324,6 +326,9 @@ func (s *InboundService) applyLocalTrustTunnel(inboundID int) {
 	mgr := trusttunnel.GetManager()
 	if !inbound.Enable {
 		mgr.Remove(inboundID)
+		if inst, ok := trusttunnel.InstanceFromInbound(inbound); ok && inst.Settings.EffectiveForwardMode() == trusttunnel.ForwardModeSocks5 {
+			isNeedXrayRestart.Store(true)
+		}
 		return
 	}
 	instances, err := s.desiredTrustTunnelInstances(database.GetDB(), []*model.Inbound{inbound})
@@ -332,6 +337,9 @@ func (s *InboundService) applyLocalTrustTunnel(inboundID int) {
 	}
 	if err := mgr.Ensure(instances[0]); err != nil {
 		logger.Warning("trusttunnel: apply local inbound", inboundID, "failed:", err)
+	}
+	if instances[0].Settings.EffectiveForwardMode() == trusttunnel.ForwardModeSocks5 {
+		isNeedXrayRestart.Store(true)
 	}
 }
 
