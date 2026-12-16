@@ -452,6 +452,97 @@ class InstallerAndNginxContractTests(unittest.TestCase):
             self.assertNotEqual(res3.returncode, 0)
             self.assertIn('--purge-acme requires', res3.stderr)
 
+    def test_ensure_nginx_trusttunnel_mux443_syncs_state_and_http_cascade_path(self):
+        import hashlib
+        import preview_transport
+        import preview_trusttunnel
+        import preview_two_domain
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            stream_path = root / '99-3xui-preview-stream.conf'
+            http_path = root / '3xui-pro-fork-preview.conf'
+            web_state_path = root / 'preview-web.json'
+            web_lock_path = root / 'preview-web.lock'
+
+            layout = {
+                'subscription_domain': 'sub.example.com',
+                'p0_port': 8443,
+                'p3_port': 9443,
+                'subscription_port': 2096,
+                'panel_path': '/console-abcdef0123456789/',
+                'xhttp_path': '/assets/stream-0123456789ab/',
+            }
+            initial_stream = preview_transport.stream_config(
+                'entry.example.com',
+                address='198.51.100.10',
+                layout=layout,
+                expose_legacy_ports=False,
+            )
+            stream_path.write_bytes(initial_stream)
+            initial_http = preview_two_domain.nginx(
+                'entry.example.com',
+                80,
+                ('/tmp/cert.pem', '/tmp/key.pem'),
+                {'port': 2096, 'paths': ['/sub/']},
+                '198.51.100.10',
+                layout,
+            )
+            http_path.write_bytes(initial_http)
+            web_state_path.write_text(json.dumps({
+                'phase': 'READY',
+                'domain': 'entry.example.com',
+                'public_address': '198.51.100.10',
+                'layout': layout,
+                'nginx': hashlib.sha256(initial_http).hexdigest(),
+                'transport': {'stream': hashlib.sha256(initial_stream).hexdigest()},
+            }), encoding='utf-8')
+
+            ok_runner = lambda argv: subprocess.CompletedProcess(argv, 0, '', '')
+            res = preview_trusttunnel.ensure_nginx_trusttunnel_mux443(
+                'tt.entry.example.com',
+                stream_conf_path=stream_path,
+                web_state_path=web_state_path,
+                web_lock_path=web_lock_path,
+                run_cmd_fn=ok_runner,
+            )
+            self.assertEqual(res['status'], 'UPDATED')
+            self.assertTrue(res['stateUpdated'])
+            state_after = json.loads(web_state_path.read_text(encoding='utf-8'))
+            self.assertEqual(
+                state_after['transport']['stream'],
+                hashlib.sha256(stream_path.read_bytes()).hexdigest(),
+            )
+            self.assertEqual(state_after['layout']['trusttunnel_mux443_sni'], 'tt.entry.example.com')
+
+            cascade_path = '/assets/cascade-fedcba987654/'
+            http_with_cascade = preview_two_domain.nginx(
+                'entry.example.com',
+                80,
+                ('/tmp/cert.pem', '/tmp/key.pem'),
+                {'port': 2096, 'paths': ['/sub/']},
+                '198.51.100.10',
+                layout,
+                cascade_xhttp_path=cascade_path,
+            )
+            self.assertIn(f'location ^~ {cascade_path}'.encode(), http_with_cascade)
+            self.assertIn(b'grpc_pass grpc://127.0.0.1:19446;', http_with_cascade)
+            http_res = preview_transport.update_managed_http_config(
+                http_with_cascade,
+                http_path=http_path,
+                state_path=web_state_path,
+                lock_path=web_lock_path,
+                cascade_xhttp_path=cascade_path,
+                run_cmd_fn=ok_runner,
+            )
+            self.assertEqual(http_res['status'], 'UPDATED')
+            state_http = json.loads(web_state_path.read_text(encoding='utf-8'))
+            self.assertEqual(
+                state_http['nginx'],
+                hashlib.sha256(http_path.read_bytes()).hexdigest(),
+            )
+            self.assertEqual(state_http['layout']['cascade_xhttp_path'], cascade_path)
+
 
 if __name__ == '__main__':
     unittest.main()
