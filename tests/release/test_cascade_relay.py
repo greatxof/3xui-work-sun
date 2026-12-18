@@ -457,7 +457,7 @@ class CascadeRelayTests(unittest.TestCase):
             live_after_direct = json.loads(cfg_p.read_text(encoding='utf-8'))
             catchall_direct = [
                 r for r in live_after_direct['routing']['rules']
-                if r.get('comment') == cascade_relay.CASCADE_RULE_EXIT_CATCHALL
+                if str(r.get('comment') or '').endswith(':exit-catchall')
             ][0]
             self.assertEqual(catchall_direct['outboundTag'], 'direct')
 
@@ -769,7 +769,8 @@ class CascadeRelayTests(unittest.TestCase):
             self.assertTrue(st['nginxActive'])
             self.assertTrue(st['nginxStreamSynced'])
             self.assertTrue(st['nftablesActive'])
-            self.assertFalse(st['canExportDeBundle'])
+            self.assertTrue(st['canExportDeBundle'])
+            self.assertTrue(st['exportRequiresEntryConfirm'])
             self.assertIn('ru', st['ruDirectDomains'])
             self.assertTrue(len(st['ruDirectCidrs']) >= 4)
             dumped = json.dumps(st)
@@ -779,6 +780,291 @@ class CascadeRelayTests(unittest.TestCase):
                 bundle['trustTunnelSuite'][0]['clientRandomAuthKey'],
             ):
                 self.assertNotIn(secret, dumped)
+
+    def test_export_variant_1a_vless_tls_xhttp_and_anti_transit_filter(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            web_p = root / 'preview-web.json'
+            out_p = root / 'bundle.json'
+            state_p = root / 'cascade-exit.json'
+            web_p.write_text(json.dumps({
+                'domain': 'de119.example.com',
+                'public_address': '198.51.100.10',
+                'layout': {'subscription_domain': 'sub.de119.example.com'},
+            }), encoding='utf-8')
+
+            added_calls = []
+
+            class FakeAPI:
+                def call(self, endpoint, payload=None):
+                    if endpoint == 'inbounds/list':
+                        return [
+                            {
+                                'id': 1, 'tag': 'VLESS-REALITY-XHTTP-H2', 'protocol': 'vless',
+                                'listen': '127.0.0.1', 'port': 8443, 'enable': True, 'subSortIndex': 6,
+                                'settings': json.dumps({'clients': [{'id': '11111111-1111-1111-1111-111111111111', 'email': 'starter'}]}),
+                                'streamSettings': json.dumps({
+                                    'network': 'xhttp', 'security': 'reality',
+                                    'realitySettings': {'serverNames': ['de119.example.com'], 'shortIds': ['deadbeef'], 'settings': {'publicKey': 'pk1'}},
+                                    'xhttpSettings': {'path': '/xhttp-p0/', 'mode': 'stream-up'},
+                                }),
+                            },
+                            {
+                                'id': 2, 'tag': 'VLESS-TLS-XHTTP-H2', 'protocol': 'vless',
+                                'listen': '127.0.0.1', 'port': 19441, 'enable': True, 'subSortIndex': 1,
+                                'settings': json.dumps({'clients': []}),
+                                'streamSettings': json.dumps({
+                                    'network': 'xhttp', 'security': 'none',
+                                    'xhttpSettings': {'path': '/assets/stream-a1b2c3d4e5f6/', 'mode': 'stream-up', 'host': 'de119.example.com'},
+                                    'externalProxy': [{'forceTls': 'tls', 'dest': 'de119.example.com', 'port': 443}],
+                                }),
+                            },
+                            {
+                                'id': 3, 'tag': 'VLESS-REALITY-VISION', 'protocol': 'vless',
+                                'listen': '127.0.0.1', 'port': 9443, 'enable': True, 'subSortIndex': 3,
+                                'settings': json.dumps({'clients': [{'id': '22222222-2222-2222-2222-222222222222', 'email': 'cascade-entry-trunk-vision'}]}),
+                                'streamSettings': json.dumps({
+                                    'network': 'tcp', 'security': 'reality',
+                                    'realitySettings': {'serverNames': ['de119.example.com'], 'shortIds': ['cafebabe'], 'settings': {'publicKey': 'pk3'}},
+                                }),
+                            },
+                            {
+                                'id': 20, 'tag': 'CASCADE-NL2-TRUSTTUNNEL', 'remark': 'Cascade [NL2] TrustTunnel',
+                                'protocol': 'trusttunnel', 'listen': '', 'port': 29443, 'enable': True, 'subSortIndex': 20,
+                                'settings': json.dumps({'forwardMode': 'socks5', 'clients': [{'username': 'u', 'password': 'p', 'enable': True}]}),
+                            },
+                        ]
+                    if endpoint == 'clients/add':
+                        added_calls.append(payload)
+                        return {'ok': True}
+                    return []
+
+            res = cascade_relay.export_de_bundle(
+                out_path=out_p,
+                trunk_email='cascade-entry-trunk',
+                api=FakeAPI(),
+                web_state_file=web_p,
+                dualstack_state_file=root / 'ds.json',
+                state_file=state_p,
+                lock_file=None,
+                allow_private_ips=True,
+            )
+            self.assertEqual(res['xrayTrunkKinds'], ['vless-tls-xhttp', 'vless-reality-vision'])
+            self.assertEqual(res['trustTunnelCount'], 0)
+            self.assertEqual(len(added_calls), 1)
+            self.assertEqual(added_calls[0]['inboundIds'], [2])
+            exported = json.loads(out_p.read_text(encoding='utf-8'))
+            self.assertEqual(exported['xrayTrunks'][0]['kind'], 'vless-tls-xhttp')
+            self.assertEqual(exported['xrayTrunks'][0]['port'], 443)
+            self.assertEqual(exported['xrayTrunks'][0]['alpn'], ['h2'])
+
+            # Active Entry refuses export without allow_on_entry=True, allows with allow_on_entry=True.
+            state_p.write_text(json.dumps({
+                'schemaVersion': 'cascade-state-v3',
+                'exits': [{'exitId': 'nl2', 'enabled': True, 'bundle': exported}],
+            }), encoding='utf-8')
+            with self.assertRaises(cascade_relay.CascadeRelayError):
+                cascade_relay.export_de_bundle(
+                    out_path=out_p, api=FakeAPI(), web_state_file=web_p,
+                    dualstack_state_file=root / 'ds.json', state_file=state_p,
+                    lock_file=None, allow_private_ips=True, allow_on_entry=False,
+                )
+            res_entry = cascade_relay.export_de_bundle(
+                out_path=out_p, api=FakeAPI(), web_state_file=web_p,
+                dualstack_state_file=root / 'ds.json', state_file=state_p,
+                lock_file=None, allow_private_ips=True, allow_on_entry=True,
+            )
+            self.assertTrue(res_entry['exportedOnActiveEntry'])
+
+    def test_legacy_v110_sni443_collision_excluded_with_warning(self):
+        bundle = _sample_bundle(de_v4='198.51.100.10')
+        bundle['exitNode']['domain'] = 'de119.example.com'
+        bundle['xrayTrunks'][0]['port'] = 443
+        bundle['xrayTrunks'][0]['serverName'] = 'de119.example.com'
+        bundle['xrayTrunks'][1]['port'] = 443
+        bundle['xrayTrunks'][1]['serverName'] = 'de119.example.com'
+        active, warnings, skipped = cascade_relay.filter_active_trunks(bundle['xrayTrunks'])
+        self.assertEqual(len(active), 1)
+        self.assertEqual(active[0]['kind'], 'vless-reality-vision')
+        self.assertIn('xhttp-primary', skipped)
+        self.assertTrue(any('LEGACY_V110_XHTTP_REALITY_443_COLLISION' in w for w in warnings))
+
+        cfg = cascade_relay.apply_exits_to_xray_config(
+            {'outbounds': [], 'routing': {'rules': []}},
+            [{
+                'exitId': 'de119',
+                'slot': 0,
+                'enabled': True,
+                'mode': 'cascade',
+                'routingPreset': 'full',
+                'resolvedExitAddress': '198.51.100.10',
+                'inboundTags': ['CASCADE-DE119-VLESS-XHTTP-TLS'],
+                'bundle': bundle,
+            }],
+        )
+        ob_tags = [o['tag'] for o in cfg['outbounds']]
+        self.assertNotIn('exit-de119-xhttp', ob_tags)
+        self.assertIn('exit-de119-vision', ob_tags)
+        self.assertNotIn('balancers', cfg['routing'])
+
+    def test_multi_exit_slots_update_without_bundle_and_isolated_delete(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            db_p = root / 'x-ui.db'
+            cfg_p = root / 'config.json'
+            state_p = root / 'cascade-exit.json'
+            web_p = root / 'preview-web.json'
+            lock_p = root / 'preview-web.lock'
+            ds_p = root / 'dualstack-state.json'
+            stream_p = root / '99-3xui-preview-stream.conf'
+            http_p = root / '3xui-pro-fork-preview.conf'
+
+            conn = sqlite3.connect(str(db_p))
+            try:
+                conn.execute('CREATE TABLE settings (id INTEGER PRIMARY KEY, key TEXT, value TEXT)')
+                conn.execute(
+                    'CREATE TABLE inbounds (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER, up INTEGER, '
+                    'down INTEGER, total INTEGER, remark TEXT, enable INTEGER, expiry_time INTEGER, '
+                    'traffic_reset TEXT, traffic_reset_day INTEGER, last_traffic_reset_time INTEGER, '
+                    'listen TEXT, port INTEGER, protocol TEXT, settings TEXT, stream_settings TEXT, '
+                    'tag TEXT, sniffing TEXT, sub_sort_index INTEGER, exclude_from_sub INTEGER, '
+                    'share_addr_strategy TEXT, share_addr TEXT, disable_flow INTEGER, node_id INTEGER)'
+                )
+                conn.execute(
+                    'CREATE TABLE clients (id INTEGER PRIMARY KEY AUTOINCREMENT, email TEXT UNIQUE, sub_id TEXT, '
+                    'uuid TEXT, password TEXT, auth TEXT, flow TEXT, security TEXT, wg_private_key TEXT, '
+                    'wg_public_key TEXT, wg_allowed_ips TEXT, enable INTEGER, total_gb INTEGER, '
+                    'expiry_time INTEGER, limit_ip INTEGER, traffic_reset TEXT, traffic_reset_day INTEGER, '
+                    'created_at INTEGER, updated_at INTEGER)'
+                )
+                conn.execute(
+                    'CREATE TABLE client_inbounds (client_id INTEGER, inbound_id INTEGER, flow_override TEXT, created_at INTEGER)'
+                )
+                conn.execute(
+                    'CREATE TABLE client_traffics (id INTEGER PRIMARY KEY AUTOINCREMENT, inbound_id INTEGER, '
+                    'enable INTEGER, email TEXT, up INTEGER, down INTEGER, all_time INTEGER, expiry_time INTEGER, '
+                    'total INTEGER, reset INTEGER, last_online INTEGER, last_sub_fetch INTEGER)'
+                )
+                conn.execute(
+                    'CREATE TABLE hosts (id INTEGER PRIMARY KEY AUTOINCREMENT, inbound_id INTEGER, sort_order INTEGER, '
+                    'remark TEXT, is_disabled INTEGER, is_hidden INTEGER, address TEXT, port INTEGER, security TEXT, '
+                    'sni TEXT, host_header TEXT, path TEXT, alpn TEXT, fingerprint TEXT)'
+                )
+                conn.execute('INSERT INTO settings (key, value) VALUES (?, ?)', ('xrayTemplateConfig', json.dumps({'outbounds': [], 'routing': {'rules': []}})))
+                conn.commit()
+            finally:
+                conn.close()
+
+            cfg_p.write_text(json.dumps({'outbounds': [], 'routing': {'rules': []}}), encoding='utf-8')
+            layout = {'subscription_domain': 'sub.entry.example.com', 'p0_port': 8443, 'p3_port': 9443, 'subscription_port': 2096, 'panel_path': '/console-0123456789abcdef/', 'xhttp_path': '/assets/stream-0123456789ab/'}
+            web_p.write_text(json.dumps({'domain': 'entry.example.com', 'public_address': '203.0.113.10', 'port': 80, 'layout': layout, 'sandbox': ['/tmp/c.pem', '/tmp/k.pem'], 'transport': {'stream': 'old'}, 'nginx': 'old'}), encoding='utf-8')
+            http_p.write_text('ssl_certificate /tmp/c.pem;\nssl_certificate_key /tmp/k.pem;\n', encoding='utf-8')
+
+            def _make_v111_bundle(domain: str, ip: str) -> dict:
+                b = _sample_bundle(de_v4=ip)
+                b['exitNode']['domain'] = domain
+                b['exitNode']['subscriptionDomain'] = f'sub.{domain}'
+                b['xrayTrunks'][1]['serverName'] = domain
+                b['xrayTrunks'][0] = {
+                    'id': 'xhttp-primary',
+                    'kind': 'vless-tls-xhttp',
+                    'priority': 10,
+                    'port': 443,
+                    'uuid': 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+                    'encryption': 'none',
+                    'flow': '',
+                    'serverName': domain,
+                    'fingerprint': 'chrome',
+                    'alpn': ['h2'],
+                    'xhttpSettings': {'path': '/assets/stream-111111111111/', 'mode': 'stream-up', 'host': domain},
+                }
+                return b
+
+            def fake_ok(argv, **_kw):
+                return subprocess.CompletedProcess(argv, 0, '', '')
+
+            b1 = _make_v111_bundle('de119.example.com', '198.51.100.10')
+            b2 = _make_v111_bundle('nl2.example.com', '198.51.100.20')
+
+            res1 = cascade_relay.set_exit(
+                bundle_data=b1, exit_id='de119', label='DE-119', routing_preset='ru-direct',
+                state_file=state_p, db_path=db_p, config_path=cfg_p, xray_bin=None,
+                web_state_file=web_p, web_lock_file=lock_p, lock_file=None, dualstack_state_file=ds_p,
+                stream_conf_path=stream_p, http_conf_path=http_p,
+                nft_conf_path=root / 'tt.nft', nft_unit_path=root / 'tt.service',
+                restart=False, allow_private_ips=True, run_cmd_fn=fake_ok, which_fn=lambda _n: None, resolver=None,
+            )
+            res2 = cascade_relay.set_exit(
+                bundle_data=b2, exit_id='nl2', label='NL-2', routing_preset='full',
+                enable_amneziawg=True,
+                state_file=state_p, db_path=db_p, config_path=cfg_p, xray_bin=None,
+                web_state_file=web_p, web_lock_file=lock_p, lock_file=None, dualstack_state_file=ds_p,
+                stream_conf_path=stream_p, http_conf_path=http_p,
+                nft_conf_path=root / 'tt.nft', nft_unit_path=root / 'tt.service',
+                restart=False, allow_private_ips=True, run_cmd_fn=fake_ok, which_fn=lambda _n: None, resolver=None,
+            )
+            self.assertEqual(res1['slot'], 0)
+            self.assertEqual(res2['slot'], 1)
+            self.assertNotEqual(res1['allocatedPorts']['xhttp'], res2['allocatedPorts']['xhttp'])
+            self.assertNotEqual(res1['allocatedPorts']['vision'], res2['allocatedPorts']['vision'])
+            self.assertNotEqual(res1['awgSubnet'], res2['awgSubnet'])
+
+            # Verify 4-table sync + canonical AmneziaWG JSON schema.
+            conn = sqlite3.connect(str(db_p))
+            try:
+                self.assertGreaterEqual(conn.execute('SELECT COUNT(*) FROM clients').fetchone()[0], 7)
+                self.assertGreaterEqual(conn.execute('SELECT COUNT(*) FROM client_inbounds').fetchone()[0], 7)
+                self.assertGreaterEqual(conn.execute('SELECT COUNT(*) FROM hosts').fetchone()[0], 2)
+                awg_raw = conn.execute("SELECT settings FROM inbounds WHERE tag = 'CASCADE-NL2-AMNEZIAWG-3.1'").fetchone()[0]
+                awg_obj = json.loads(awg_raw)
+                self.assertIsInstance(awg_obj.get('server'), dict)
+                self.assertIn('headerProtectionKey', awg_obj['server'])
+                self.assertEqual(len(awg_obj.get('clients') or []), 1)
+            finally:
+                conn.close()
+
+            # Verify both Nginx cascade XHTTP routes rendered.
+            http_text = http_p.read_text(encoding='utf-8')
+            self.assertIn(res1['cascadeXhttpPath'], http_text)
+            self.assertIn(res2['cascadeXhttpPath'], http_text)
+
+            # Update exit 1 settings WITHOUT re-uploading bundle (enable Hysteria2 + change label).
+            upd = cascade_relay.update_exit(
+                exit_id='de119', label='DE-MAIN', routing_preset='full', enable_hysteria2=True,
+                state_file=state_p, db_path=db_p, config_path=cfg_p, xray_bin=None,
+                web_state_file=web_p, web_lock_file=lock_p, lock_file=None, dualstack_state_file=ds_p,
+                stream_conf_path=stream_p, http_conf_path=http_p,
+                nft_conf_path=root / 'tt.nft', nft_unit_path=root / 'tt.service',
+                restart=False, allow_private_ips=True, run_cmd_fn=fake_ok, which_fn=lambda _n: None, resolver=None,
+            )
+            self.assertEqual(upd['label'], 'DE-MAIN')
+            self.assertIn('CASCADE-DE119-HYSTERIA2', upd['plannedCascadeTags'])
+
+            # Strip comment from live config.json (simulating Go stripDisabledRules) and delete ONLY de119.
+            live_before = json.loads(cfg_p.read_text(encoding='utf-8'))
+            for r in live_before['routing']['rules']:
+                r.pop('comment', None)
+            cfg_p.write_text(json.dumps(live_before), encoding='utf-8')
+
+            del_one = cascade_relay.delete_cascade(
+                exit_id='de119',
+                state_file=state_p, db_path=db_p, config_path=cfg_p, xray_bin=None,
+                web_state_file=web_p, web_lock_file=lock_p, lock_file=None, dualstack_state_file=ds_p,
+                stream_conf_path=stream_p, http_conf_path=http_p,
+                nft_conf_path=root / 'tt.nft', nft_unit_path=root / 'tt.service',
+                restart=False, run_cmd_fn=fake_ok, which_fn=lambda _n: None,
+            )
+            self.assertEqual(del_one['exitId'], 'de119')
+            self.assertEqual(del_one['remainingExitCount'], 1)
+            live_after = json.loads(cfg_p.read_text(encoding='utf-8'))
+            ob_tags_after = [o['tag'] for o in live_after['outbounds']]
+            self.assertNotIn('exit-de119-xhttp', ob_tags_after)
+            self.assertIn('exit-nl2-xhttp', ob_tags_after)
+            self.assertIn('exit-nl2-vision', ob_tags_after)
+            # Ensure no stale de119 inboundTag rules leaked after comment stripping.
+            for r in live_after['routing']['rules']:
+                for tag in (r.get('inboundTag') or []):
+                    self.assertFalse(tag.startswith('CASCADE-DE119-'))
 
 
 if __name__ == '__main__':

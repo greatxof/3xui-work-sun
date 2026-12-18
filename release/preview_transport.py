@@ -494,6 +494,8 @@ def update_managed_http_config(
     lock_path: Path = STATE_DIR / 'preview-web.lock',
     cascade_xhttp_path: str | None = None,
     clear_cascade_xhttp_path: bool = False,
+    cascade_xhttp_routes: list[dict] | None = None,
+    clear_cascade_xhttp_routes: bool = False,
     run_cmd_fn=None,
     reload_nginx: bool = True,
 ) -> dict:
@@ -523,6 +525,27 @@ def update_managed_http_config(
             changed = True
         layout = state.get('layout')
         if isinstance(layout, dict):
+            if clear_cascade_xhttp_routes:
+                if 'cascade_xhttp_routes' in layout:
+                    layout.pop('cascade_xhttp_routes', None)
+                    changed = True
+            elif cascade_xhttp_routes is not None:
+                norm_routes = [
+                    {
+                        'exitId': str(r.get('exitId') or '').strip(),
+                        'path': str(r.get('path') or '').strip(),
+                        'port': int(r.get('port') or CASCADE_XHTTP_PORT),
+                    }
+                    for r in cascade_xhttp_routes
+                    if isinstance(r, dict) and str(r.get('path') or '').strip()
+                ]
+                if norm_routes:
+                    if layout.get('cascade_xhttp_routes') != norm_routes:
+                        layout['cascade_xhttp_routes'] = norm_routes
+                        changed = True
+                elif 'cascade_xhttp_routes' in layout:
+                    layout.pop('cascade_xhttp_routes', None)
+                    changed = True
             if clear_cascade_xhttp_path:
                 if 'cascade_xhttp_path' in layout:
                     layout.pop('cascade_xhttp_path', None)

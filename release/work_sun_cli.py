@@ -75,20 +75,28 @@ def build_parser() -> argparse.ArgumentParser:
     p_cexp = cas_sub.add_parser('export-bundle', help='Export 0600 Exit pairing bundle (run on Exit VPS)')
     p_cexp.add_argument('--out', type=Path, default=Path('/root/exit-cascade-bundle.json'), help='Output bundle path (0600)')
     p_cexp.add_argument('--trunk-email', default='cascade-entry-trunk', help='Service client email on Exit inbounds')
+    p_cexp.add_argument('--allow-on-entry', action='store_true', default=False, help='Explicitly allow exporting local direct inbounds while Entry exits are active')
+    p_cexp.add_argument('--state-file', type=Path, default=cascade_mod.DEFAULT_CASCADE_STATE_FILE)
     p_cexp.add_argument('--panel-state-file', type=Path, default=cascade_mod.DEFAULT_PANEL_STATE_FILE)
     p_cexp.add_argument('--web-state-file', type=Path, default=cascade_mod.DEFAULT_WEB_STATE_FILE)
     p_cexp.add_argument('--dualstack-state-file', type=Path, default=cascade_mod.DEFAULT_DUALSTACK_STATE_FILE)
     p_cexp.add_argument('--json', action='store_true')
 
-    p_cset = cas_sub.add_parser('set-exit', help='Configure or switch Exit node on Entry VPS from pairing bundle')
+    p_cset = cas_sub.add_parser('set-exit', help='Add or update an Exit node on Entry VPS from pairing bundle')
     p_cset.add_argument('--bundle', type=str, required=True, help='Path to Exit cascade-bundle-v1 JSON file or "-" for stdin')
+    p_cset.add_argument('--exit-id', default=None, help='Stable exit slug ([a-z0-9-]{2,16}); derived from exit domain if omitted')
+    p_cset.add_argument('--label', default=None, help='Human-readable exit label for UI and inbound remarks')
     p_cset.add_argument('--ip-family', default='ipv4', choices=('ipv4', 'ipv6', 'auto'), help='Entry -> Exit IP family (default: ipv4)')
     p_cset.add_argument('--tt-preset', default='ru-direct', choices=('ru-direct', 'full', 'all-tunnel'), help='Legacy TrustTunnel preset alias')
     p_cset.add_argument('--routing-preset', default=None, choices=('full', 'ru-direct', 'all-tunnel'), help='Cascade routing preset (full or ru-direct Bypass RU)')
-    p_cset.add_argument('--with-trusttunnel', dest='enable_trusttunnel', action='store_true', default=True, help='Create native CASCADE-TRUSTTUNNEL inbound (default)')
-    p_cset.add_argument('--no-trusttunnel', dest='enable_trusttunnel', action='store_false', help='Skip CASCADE-TRUSTTUNNEL inbound')
-    p_cset.add_argument('--with-hysteria2', dest='enable_hysteria2', action='store_true', default=False, help='Also create CASCADE-HYSTERIA2 inbound')
-    p_cset.add_argument('--with-amneziawg', dest='enable_amneziawg', action='store_true', default=False, help='Also create CASCADE-AMNEZIAWG-3.1 inbound')
+    p_cset.add_argument('--with-xhttp', dest='enable_xhttp', action='store_true', default=True, help='Create CASCADE-*-VLESS-XHTTP-TLS inbound (default)')
+    p_cset.add_argument('--no-xhttp', dest='enable_xhttp', action='store_false', help='Skip CASCADE-*-VLESS-XHTTP-TLS inbound')
+    p_cset.add_argument('--with-vision', dest='enable_vision', action='store_true', default=True, help='Create CASCADE-*-VLESS-REALITY-VISION inbound (default)')
+    p_cset.add_argument('--no-vision', dest='enable_vision', action='store_false', help='Skip CASCADE-*-VLESS-REALITY-VISION inbound')
+    p_cset.add_argument('--with-trusttunnel', dest='enable_trusttunnel', action='store_true', default=True, help='Create native CASCADE-*-TRUSTTUNNEL inbound (default)')
+    p_cset.add_argument('--no-trusttunnel', dest='enable_trusttunnel', action='store_false', help='Skip CASCADE-*-TRUSTTUNNEL inbound')
+    p_cset.add_argument('--with-hysteria2', dest='enable_hysteria2', action='store_true', default=False, help='Also create CASCADE-*-HYSTERIA2 inbound')
+    p_cset.add_argument('--with-amneziawg', dest='enable_amneziawg', action='store_true', default=False, help='Also create CASCADE-*-AMNEZIAWG-3.1 inbound')
     p_cset.add_argument('--out-dir', type=Path, default=cascade_mod.DEFAULT_TT_OUT_DIR, help='Directory for exported artifacts')
     p_cset.add_argument('--state-file', type=Path, default=cascade_mod.DEFAULT_CASCADE_STATE_FILE)
     p_cset.add_argument('--db-path', type=Path, default=cascade_mod.DEFAULT_DB_FILE)
@@ -104,8 +112,37 @@ def build_parser() -> argparse.ArgumentParser:
     p_cset.add_argument('--dry-run', action='store_true')
     p_cset.add_argument('--json', action='store_true')
 
+    p_cupd = cas_sub.add_parser('update-exit', help='Update settings/protocols of an existing Exit without re-uploading its bundle')
+    p_cupd.add_argument('--exit-id', required=True, help='Target exit slug ([a-z0-9-]{2,16})')
+    p_cupd.add_argument('--label', default=None)
+    p_cupd.add_argument('--ip-family', default=None, choices=('ipv4', 'ipv6', 'auto'))
+    p_cupd.add_argument('--routing-preset', default=None, choices=('full', 'ru-direct', 'all-tunnel'))
+    p_cupd.add_argument('--with-xhttp', dest='enable_xhttp', action='store_true', default=None)
+    p_cupd.add_argument('--no-xhttp', dest='enable_xhttp', action='store_false')
+    p_cupd.add_argument('--with-vision', dest='enable_vision', action='store_true', default=None)
+    p_cupd.add_argument('--no-vision', dest='enable_vision', action='store_false')
+    p_cupd.add_argument('--with-trusttunnel', dest='enable_trusttunnel', action='store_true', default=None)
+    p_cupd.add_argument('--no-trusttunnel', dest='enable_trusttunnel', action='store_false')
+    p_cupd.add_argument('--with-hysteria2', dest='enable_hysteria2', action='store_true', default=None)
+    p_cupd.add_argument('--no-hysteria2', dest='enable_hysteria2', action='store_false')
+    p_cupd.add_argument('--with-amneziawg', dest='enable_amneziawg', action='store_true', default=None)
+    p_cupd.add_argument('--no-amneziawg', dest='enable_amneziawg', action='store_false')
+    p_cupd.add_argument('--state-file', type=Path, default=cascade_mod.DEFAULT_CASCADE_STATE_FILE)
+    p_cupd.add_argument('--db-path', type=Path, default=cascade_mod.DEFAULT_DB_FILE)
+    p_cupd.add_argument('--config-path', type=Path, default=cascade_mod.DEFAULT_XRAY_CONFIG_FILE)
+    p_cupd.add_argument('--bin-path', type=Path, default=cascade_mod.DEFAULT_XRAY_BIN)
+    p_cupd.add_argument('--web-state-file', type=Path, default=cascade_mod.DEFAULT_WEB_STATE_FILE)
+    p_cupd.add_argument('--dualstack-state-file', type=Path, default=cascade_mod.DEFAULT_DUALSTACK_STATE_FILE)
+    p_cupd.add_argument('--stream-conf', type=Path, default=cascade_mod.DEFAULT_STREAM_CONF)
+    p_cupd.add_argument('--http-conf', type=Path, default=cascade_mod.DEFAULT_HTTP_CONF)
+    p_cupd.add_argument('--service', default=cascade_mod.DEFAULT_PANEL_SERVICE)
+    p_cupd.add_argument('--no-restart', action='store_true')
+    p_cupd.add_argument('--allow-private-ips', action='store_true')
+    p_cupd.add_argument('--json', action='store_true')
+
     p_cmode = cas_sub.add_parser('mode', help='Toggle Entry cascade mode between cascade (Exit) and direct (bypass)')
     p_cmode.add_argument('target_mode', choices=('cascade', 'direct'))
+    p_cmode.add_argument('--exit-id', default=None, help='Target exit slug or "all"')
     p_cmode.add_argument('--state-file', type=Path, default=cascade_mod.DEFAULT_CASCADE_STATE_FILE)
     p_cmode.add_argument('--db-path', type=Path, default=cascade_mod.DEFAULT_DB_FILE)
     p_cmode.add_argument('--config-path', type=Path, default=cascade_mod.DEFAULT_XRAY_CONFIG_FILE)
@@ -144,11 +181,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_cresync.add_argument('--no-restart', action='store_true')
     p_cresync.add_argument('--json', action='store_true')
 
-    p_cdis = cas_sub.add_parser('disable', help='Disable cascade and return Entry VPS to standalone mode')
-    p_cdis.add_argument('--purge-state', action='store_true', help='Also delete cascade inbounds and /etc/3xui-work-sun/cascade-exit.json')
+    p_cdis = cas_sub.add_parser('disable', help='Disable one exitId or all cascades')
+    p_cdis.add_argument('--exit-id', default=None, help='Target exit slug or "all"')
+    p_cdis.add_argument('--purge-state', action='store_true', help='Also delete cascade inbounds and state')
     p_cdis.add_argument('--state-file', type=Path, default=cascade_mod.DEFAULT_CASCADE_STATE_FILE)
     p_cdis.add_argument('--db-path', type=Path, default=cascade_mod.DEFAULT_DB_FILE)
     p_cdis.add_argument('--config-path', type=Path, default=cascade_mod.DEFAULT_XRAY_CONFIG_FILE)
+    p_cdis.add_argument('--bin-path', type=Path, default=cascade_mod.DEFAULT_XRAY_BIN)
     p_cdis.add_argument('--web-state-file', type=Path, default=cascade_mod.DEFAULT_WEB_STATE_FILE)
     p_cdis.add_argument('--dualstack-state-file', type=Path, default=cascade_mod.DEFAULT_DUALSTACK_STATE_FILE)
     p_cdis.add_argument('--stream-conf', type=Path, default=cascade_mod.DEFAULT_STREAM_CONF)
@@ -157,10 +196,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_cdis.add_argument('--no-restart', action='store_true')
     p_cdis.add_argument('--json', action='store_true')
 
-    p_cdel = cas_sub.add_parser('delete', help='Completely remove cascade, CASCADE-* inbounds, state, nftables, and Nginx cascade routes')
+    p_cdel = cas_sub.add_parser('delete', help='Completely remove one exitId or all cascades, CASCADE-* inbounds, state, and Nginx routes')
+    p_cdel.add_argument('--exit-id', default=None, help='Target exit slug or "all"')
     p_cdel.add_argument('--state-file', type=Path, default=cascade_mod.DEFAULT_CASCADE_STATE_FILE)
     p_cdel.add_argument('--db-path', type=Path, default=cascade_mod.DEFAULT_DB_FILE)
     p_cdel.add_argument('--config-path', type=Path, default=cascade_mod.DEFAULT_XRAY_CONFIG_FILE)
+    p_cdel.add_argument('--bin-path', type=Path, default=cascade_mod.DEFAULT_XRAY_BIN)
     p_cdel.add_argument('--web-state-file', type=Path, default=cascade_mod.DEFAULT_WEB_STATE_FILE)
     p_cdel.add_argument('--dualstack-state-file', type=Path, default=cascade_mod.DEFAULT_DUALSTACK_STATE_FILE)
     p_cdel.add_argument('--stream-conf', type=Path, default=cascade_mod.DEFAULT_STREAM_CONF)
@@ -1021,6 +1062,8 @@ def main(argv: list[str] | None = None) -> int:
                     panel_state_file=args.panel_state_file,
                     web_state_file=args.web_state_file,
                     dualstack_state_file=args.dualstack_state_file,
+                    state_file=args.state_file,
+                    allow_on_entry=args.allow_on_entry,
                 )
             elif args.action == 'set-exit':
                 bundle_path = None
@@ -1040,9 +1083,13 @@ def main(argv: list[str] | None = None) -> int:
                 res = cascade_mod.set_exit(
                     bundle_path=bundle_path,
                     bundle_data=bundle_data,
+                    exit_id=args.exit_id,
+                    label=args.label,
                     ip_family=args.ip_family,
                     tt_preset=args.tt_preset,
                     routing_preset=args.routing_preset,
+                    enable_xhttp=args.enable_xhttp,
+                    enable_vision=args.enable_vision,
                     enable_trusttunnel=args.enable_trusttunnel,
                     enable_hysteria2=args.enable_hysteria2,
                     enable_amneziawg=args.enable_amneziawg,
@@ -1060,9 +1107,33 @@ def main(argv: list[str] | None = None) -> int:
                     restart=not args.no_restart,
                     allow_private_ips=args.allow_private_ips,
                 )
+            elif args.action == 'update-exit':
+                res = cascade_mod.update_exit(
+                    exit_id=args.exit_id,
+                    label=args.label,
+                    ip_family=args.ip_family,
+                    routing_preset=args.routing_preset,
+                    enable_xhttp=args.enable_xhttp,
+                    enable_vision=args.enable_vision,
+                    enable_trusttunnel=args.enable_trusttunnel,
+                    enable_hysteria2=args.enable_hysteria2,
+                    enable_amneziawg=args.enable_amneziawg,
+                    state_file=args.state_file,
+                    db_path=args.db_path,
+                    config_path=args.config_path,
+                    xray_bin=args.bin_path,
+                    web_state_file=args.web_state_file,
+                    dualstack_state_file=args.dualstack_state_file,
+                    stream_conf_path=args.stream_conf,
+                    http_conf_path=args.http_conf,
+                    service=args.service,
+                    restart=not args.no_restart,
+                    allow_private_ips=args.allow_private_ips,
+                )
             elif args.action == 'mode':
                 res = cascade_mod.switch_cascade_mode(
                     args.target_mode,
+                    exit_id=args.exit_id,
                     state_file=args.state_file,
                     db_path=args.db_path,
                     config_path=args.config_path,
@@ -1102,10 +1173,12 @@ def main(argv: list[str] | None = None) -> int:
                 )
             elif args.action == 'disable':
                 res = cascade_mod.disable_cascade(
+                    exit_id=args.exit_id,
                     purge_state=args.purge_state,
                     state_file=args.state_file,
                     db_path=args.db_path,
                     config_path=args.config_path,
+                    xray_bin=args.bin_path,
                     web_state_file=args.web_state_file,
                     dualstack_state_file=args.dualstack_state_file,
                     stream_conf_path=args.stream_conf,
@@ -1115,9 +1188,11 @@ def main(argv: list[str] | None = None) -> int:
                 )
             elif args.action == 'delete':
                 res = cascade_mod.delete_cascade(
+                    exit_id=args.exit_id,
                     state_file=args.state_file,
                     db_path=args.db_path,
                     config_path=args.config_path,
+                    xray_bin=args.bin_path,
                     web_state_file=args.web_state_file,
                     dualstack_state_file=args.dualstack_state_file,
                     stream_conf_path=args.stream_conf,
