@@ -2248,7 +2248,16 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) (*model.Inbound, 
 				return err
 			}
 		}
-		if oldTagWasAuto && inbound.Tag == tag {
+		if strings.HasPrefix(tag, "CASCADE-") {
+			trimmed := strings.TrimSpace(inbound.Tag)
+			if trimmed == "" {
+				inbound.Tag = tag
+			} else if trimmed != tag {
+				return common.NewError("cascade-managed inbound tag cannot be renamed:", tag)
+			}
+		} else if !oldTagWasAuto && strings.TrimSpace(inbound.Tag) == "" {
+			inbound.Tag = tag
+		} else if oldTagWasAuto && inbound.Tag == tag {
 			inbound.Tag = ""
 		}
 		resolvedTag, err := s.resolveInboundTag(inbound, inbound.Id)

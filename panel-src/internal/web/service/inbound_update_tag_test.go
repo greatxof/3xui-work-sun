@@ -216,3 +216,50 @@ func TestNormalizeInboundShareAddressStrictDropsMtprotoCustomAddress(t *testing.
 		t.Fatalf("share fields = (%q, %q), want (listen, empty)", inbound.ShareAddrStrategy, inbound.ShareAddr)
 	}
 }
+
+func TestUpdateInbound_PreservesCustomAndCascadeTagsWhenTagOmitted(t *testing.T) {
+	setupConflictDB(t)
+	seedInboundConflict(t, "CASCADE-DE119-VLESS-REALITY-VISION", "0.0.0.0", 20445, model.VLESS, `{"network":"tcp"}`, `{"clients":[]}`)
+	seedInboundConflict(t, "TRUSTTUNNEL-IPV6", "0.0.0.0", 28444, model.VLESS, `{"network":"tcp"}`, `{"clients":[]}`)
+
+	svc := &InboundService{}
+	for _, wantTag := range []string{"CASCADE-DE119-VLESS-REALITY-VISION", "TRUSTTUNNEL-IPV6"} {
+		var existing model.Inbound
+		if err := database.GetDB().Where("tag = ?", wantTag).First(&existing).Error; err != nil {
+			t.Fatalf("read seeded row %s: %v", wantTag, err)
+		}
+		update := existing
+		update.Remark = "edited-from-ui"
+		update.Tag = ""
+		got, _, err := svc.UpdateInbound(&update)
+		if err != nil {
+			t.Fatalf("UpdateInbound(%s): %v", wantTag, err)
+		}
+		if got.Tag != wantTag {
+			t.Fatalf("returned tag = %q, want %q", got.Tag, wantTag)
+		}
+		var reloaded model.Inbound
+		if err := database.GetDB().First(&reloaded, existing.Id).Error; err != nil {
+			t.Fatalf("reload %s: %v", wantTag, err)
+		}
+		if reloaded.Tag != wantTag {
+			t.Fatalf("persisted tag = %q, want %q", reloaded.Tag, wantTag)
+		}
+	}
+}
+
+func TestUpdateInbound_RejectsRenamingCascadeTag(t *testing.T) {
+	setupConflictDB(t)
+	seedInboundConflict(t, "CASCADE-DE119-VLESS-REALITY-VISION", "0.0.0.0", 20445, model.VLESS, `{"network":"tcp"}`, `{"clients":[]}`)
+
+	var existing model.Inbound
+	if err := database.GetDB().Where("tag = ?", "CASCADE-DE119-VLESS-REALITY-VISION").First(&existing).Error; err != nil {
+		t.Fatalf("read seeded row: %v", err)
+	}
+	svc := &InboundService{}
+	update := existing
+	update.Tag = "in-20445-tcp"
+	if _, _, err := svc.UpdateInbound(&update); err == nil {
+		t.Fatalf("expected error when renaming CASCADE-* tag, got nil")
+	}
+}
