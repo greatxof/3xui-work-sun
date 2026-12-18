@@ -126,6 +126,138 @@ func TestCascadeServiceStatusEnrichesObservatory(t *testing.T) {
 	}
 }
 
+func TestCascadeServiceMultiExitObservatoryAndOperations(t *testing.T) {
+	var seenArgs [][]string
+	reconcileCount := 0
+	svc := &CascadeService{
+		runner: fakeCascadeRunner{
+			fn: func(_ context.Context, _ []byte, args ...string) ([]byte, []byte, error) {
+				seenArgs = append(seenArgs, append([]string(nil), args...))
+				switch args[1] {
+				case "status":
+					return []byte(`{
+						"enabled": true,
+						"mode": "cascade",
+						"hasSavedExit": true,
+						"exitCount": 2,
+						"maxExits": 8,
+						"exits": [
+							{
+								"exitId": "de119",
+								"label": "DE-119",
+								"slot": 0,
+								"mode": "cascade",
+								"ipFamily": "ipv4",
+								"exitDomain": "de119.example.com",
+								"routingPreset": "ru-direct",
+								"xrayTrunks": [
+									{"id": "xhttp-primary", "kind": "vless-tls-xhttp", "port": 443, "serverName": "de119.example.com", "outboundTag": "exit-de119-xhttp"},
+									{"id": "vision-fallback", "kind": "vless-reality-vision", "port": 443, "serverName": "de119.example.com", "outboundTag": "exit-de119-vision"}
+								],
+								"cascadeInbounds": []
+							},
+							{
+								"exitId": "eu2",
+								"label": "EU-2",
+								"slot": 1,
+								"mode": "direct",
+								"ipFamily": "ipv6",
+								"exitDomain": "eu2.example.com",
+								"routingPreset": "full",
+								"xrayTrunks": [
+									{"id": "vision-fallback", "kind": "vless-reality-vision", "port": 443, "serverName": "eu2.example.com", "outboundTag": "exit-eu2-vision"}
+								],
+								"cascadeInbounds": []
+							}
+						],
+						"xrayTrunks": [],
+						"trustTunnelSuite": [],
+						"canExportDeBundle": true,
+						"exportRequiresEntryConfirm": true,
+						"ruDirectDomains": [],
+						"ruDirectCidrs": []
+					}`), nil, nil
+				case "update-exit":
+					return []byte(`{"status":"UPDATED","exitId":"de119"}`), nil, nil
+				case "mode":
+					return []byte(`{"status":"SWITCHED","exitId":"eu2","mode":"cascade"}`), nil, nil
+				case "delete":
+					return []byte(`{"status":"DELETED","exitId":"eu2"}`), nil, nil
+				default:
+					return []byte(`{"status":"OK"}`), nil, nil
+				}
+			},
+		},
+		observatoryFn: func() []ObsTagSnapshot {
+			return []ObsTagSnapshot{
+				{Tag: "exit-de119-xhttp", Alive: true, Delay: 19, LastSeenTime: 1700000010},
+				{Tag: "exit-de119-vision", Alive: true, Delay: 24, LastSeenTime: 1700000011},
+				{Tag: "exit-eu2-vision", Alive: false, Delay: 0, LastTryTime: 1700000012},
+			}
+		},
+		reconcileFn: func(restartXray bool) error {
+			if restartXray {
+				reconcileCount++
+			}
+			return nil
+		},
+		xrayRunningFn: func() bool { return true },
+	}
+
+	st, err := svc.GetStatus(context.Background())
+	if err != nil {
+		t.Fatalf("GetStatus failed: %v", err)
+	}
+	if len(st.Exits) != 2 || !st.ExportRequiresEntryConfirm {
+		t.Fatalf("expected 2 exits and exportRequiresEntryConfirm=true, got %+v", st)
+	}
+	if st.Exits[0].XrayTrunks[0].Alive == nil || !*st.Exits[0].XrayTrunks[0].Alive || *st.Exits[0].XrayTrunks[0].DelayMs != 19 {
+		t.Fatalf("expected exit-de119-xhttp alive=true delay=19, got %+v", st.Exits[0].XrayTrunks[0])
+	}
+	if st.Exits[0].XrayTrunks[1].Alive == nil || !*st.Exits[0].XrayTrunks[1].Alive || *st.Exits[0].XrayTrunks[1].DelayMs != 24 {
+		t.Fatalf("expected exit-de119-vision alive=true delay=24, got %+v", st.Exits[0].XrayTrunks[1])
+	}
+	if st.Exits[1].XrayTrunks[0].Alive == nil || *st.Exits[1].XrayTrunks[0].Alive {
+		t.Fatalf("expected exit-eu2-vision alive=false, got %+v", st.Exits[1].XrayTrunks[0])
+	}
+
+	label := "Frankfurt"
+	enableHy2 := true
+	enableAwg := true
+	if _, err := svc.UpdateExit(context.Background(), CascadeUpdateExitOptions{
+		ExitID:          "de119",
+		Label:           &label,
+		IPFamily:        "ipv4",
+		RoutingPreset:   "full",
+		EnableHysteria2: &enableHy2,
+		EnableAmneziaWG: &enableAwg,
+	}); err != nil {
+		t.Fatalf("UpdateExit failed: %v", err)
+	}
+	if _, err := svc.SwitchModeForExit(context.Background(), "eu2", "cascade"); err != nil {
+		t.Fatalf("SwitchModeForExit failed: %v", err)
+	}
+	if _, err := svc.DeleteForExit(context.Background(), "eu2"); err != nil {
+		t.Fatalf("DeleteForExit failed: %v", err)
+	}
+	if reconcileCount != 3 {
+		t.Fatalf("expected 3 reconciles, got %d", reconcileCount)
+	}
+	foundUpdateExit := false
+	for _, a := range seenArgs {
+		joined := strings.Join(a, " ")
+		if strings.Contains(joined, "cascade update-exit --exit-id de119") &&
+			strings.Contains(joined, "--with-hysteria2") &&
+			strings.Contains(joined, "--with-amneziawg") &&
+			strings.Contains(joined, "--no-restart") {
+			foundUpdateExit = true
+		}
+	}
+	if !foundUpdateExit {
+		t.Fatalf("update-exit args not observed: %v", seenArgs)
+	}
+}
+
 func TestCascadeServiceSetExitUsesStdinAndReconciles(t *testing.T) {
 	var seenStdin []byte
 	var seenArgs []string

@@ -128,7 +128,7 @@ describe('CascadePage', () => {
 
     // Switch input mode to Paste JSON
     fireEvent.click(screen.getByText(/Paste JSON/i));
-    const textarea = await screen.findByRole('textbox');
+    const textarea = await screen.findByPlaceholderText(/cascade-bundle-v1/i);
     const sampleJson =
       '{"schemaVersion":"cascade-bundle-v1","exitNode":{"domain":"exit.example.com","ipv4":"203.0.113.20"},"xrayTrunks":[{}]}';
     fireEvent.change(textarea, { target: { value: sampleJson } });
@@ -143,6 +143,8 @@ describe('CascadePage', () => {
           ipFamily: 'ipv4',
           ttPreset: 'ru-direct',
           routingPreset: 'ru-direct',
+          enableXhttp: true,
+          enableVision: true,
           enableTrustTunnel: true,
           enableHysteria2: false,
           enableAmneziaWG: false,
@@ -161,6 +163,8 @@ describe('CascadePage', () => {
           ipFamily: 'ipv4',
           ttPreset: 'ru-direct',
           routingPreset: 'ru-direct',
+          enableXhttp: true,
+          enableVision: true,
           enableTrustTunnel: true,
           enableHysteria2: false,
           enableAmneziaWG: false,
@@ -246,6 +250,130 @@ describe('CascadePage', () => {
       expect(HttpUtil.post).toHaveBeenCalledWith(
         '/panel/api/cascade/delete',
         {},
+        { headers: { 'Content-Type': 'application/json' }, silent: true },
+      ),
+    );
+  });
+
+  it('renders multi-exit cards, edits exit settings without bundle, and deletes single exit', async () => {
+    const multiStatus: CascadeStatus = {
+      ...ACTIVE_CASCADE_STATUS,
+      exitCount: 2,
+      maxExits: 8,
+      exportRequiresEntryConfirm: true,
+      exits: [
+        {
+          exitId: 'de119',
+          label: 'Frankfurt DE',
+          slot: 0,
+          mode: 'cascade',
+          ipFamily: 'ipv4',
+          resolvedExitAddress: '203.0.113.20',
+          exitDomain: 'de119.example.com',
+          routingPreset: 'ru-direct',
+          protocols: {
+            xhttp: true,
+            vision: true,
+            trustTunnel: true,
+            hysteria2: false,
+            amneziaWG: false,
+          },
+          cascadeInbounds: [
+            {
+              id: 41,
+              tag: 'CASCADE-DE119-VLESS-XHTTP-TLS',
+              remark: 'Cascade [Frankfurt DE] VLESS XHTTP TLS',
+              protocol: 'vless',
+              port: 19446,
+              enable: true,
+            },
+          ],
+          xrayTrunks: [
+            {
+              id: 'xhttp-primary',
+              kind: 'vless-tls-xhttp',
+              port: 443,
+              serverName: 'de119.example.com',
+              outboundTag: 'exit-de119-xhttp',
+              alive: true,
+              delayMs: 21,
+            },
+          ],
+        },
+        {
+          exitId: 'eu2',
+          label: 'Amsterdam NL',
+          slot: 1,
+          mode: 'cascade',
+          ipFamily: 'ipv6',
+          resolvedExitAddress: '2001:db8::20',
+          exitDomain: 'eu2.example.com',
+          routingPreset: 'full',
+          protocols: {
+            xhttp: true,
+            vision: true,
+            trustTunnel: false,
+            hysteria2: false,
+            amneziaWG: false,
+          },
+          cascadeInbounds: [],
+          xrayTrunks: [],
+        },
+      ],
+    };
+
+    vi.mocked(HttpUtil.get).mockResolvedValue({
+      success: true,
+      msg: '',
+      obj: multiStatus,
+    });
+    vi.mocked(HttpUtil.post).mockImplementation(async (url: string) => {
+      if (url === '/panel/api/cascade/update-exit') {
+        return { success: true, msg: '', obj: multiStatus };
+      }
+      if (url === '/panel/api/cascade/delete') {
+        return {
+          success: true,
+          msg: '',
+          obj: { ...multiStatus, exitCount: 1, exits: [multiStatus.exits![0]] },
+        };
+      }
+      return { success: true, msg: '', obj: multiStatus };
+    });
+
+    renderWithProviders(
+      <MemoryRouter initialEntries={['/cascade']}>
+        <CascadePage />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('CASCADE-DE119-VLESS-XHTTP-TLS')).toBeTruthy();
+    expect(screen.getByText(/21 ms/)).toBeTruthy();
+
+    // Open Edit Settings for first exit and save
+    const editButtons = screen.getAllByRole('button', { name: /Edit Settings/i });
+    fireEvent.click(editButtons[0]!);
+    const saveBtn = await screen.findByRole('button', { name: /Save Changes/i });
+    fireEvent.click(saveBtn);
+
+    await waitFor(() =>
+      expect(HttpUtil.post).toHaveBeenCalledWith(
+        '/panel/api/cascade/update-exit',
+        expect.objectContaining({ exitId: 'de119', routingPreset: 'ru-direct' }),
+        { headers: { 'Content-Type': 'application/json' }, silent: true },
+      ),
+    );
+
+    // Delete second exit only
+    const deleteOneBtns = screen.getAllByRole('button', { name: /^Delete Exit$/i });
+    fireEvent.click(deleteOneBtns[1]!);
+    const confirmBtns = await screen.findAllByRole('button', { name: /^Delete Exit$/i });
+    fireEvent.click(confirmBtns[confirmBtns.length - 1]!);
+
+    await waitFor(() =>
+      expect(HttpUtil.post).toHaveBeenCalledWith(
+        '/panel/api/cascade/delete',
+        { exitId: 'eu2' },
         { headers: { 'Content-Type': 'application/json' }, silent: true },
       ),
     );
