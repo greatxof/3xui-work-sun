@@ -2759,7 +2759,7 @@ def _extract_bundle_trunks_from_inbounds(
         if security == 'none' and not (ext_tls_443 or port_num == preview_transport.PORTS['P1'] or listen_addr == '127.0.0.1'):
             continue
         client = _ensure_trunk_client(
-            row, settings_obj, trunk_email=trunk_email, kind_suffix='xhttp', flow='', api=api
+            row, settings_obj, trunk_email=trunk_email, kind_suffix='xhttp-tls', flow='', api=api
         )
         if client is None:
             continue
@@ -4128,6 +4128,7 @@ def get_cascade_status(
             'stateFile': str(safe_state),
             'hasSavedExit': False,
             'maxExits': MAX_CASCADE_EXITS,
+            'exitCount': 0,
             'activeExitCount': 0,
             'isEntryActive': False,
             'exits': [],
@@ -4145,6 +4146,7 @@ def get_cascade_status(
         'stateFile': str(safe_state),
         'hasSavedExit': bool(primary.get('exitDomain')),
         'maxExits': MAX_CASCADE_EXITS,
+        'exitCount': len(redacted_exits),
         'activeExitCount': len(active_exits),
         'isEntryActive': any_enabled,
         'exits': redacted_exits,
