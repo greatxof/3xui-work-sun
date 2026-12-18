@@ -2542,7 +2542,7 @@ def _rebuild_entry_http_conf(
     domain = str(web_state.get('domain') or '').strip()
     layout = web_state.get('layout') if isinstance(web_state.get('layout'), dict) else None
     public_addr = str(web_state.get('public_address') or '').strip()
-    if not domain or not layout or not public_addr:
+    if not domain or not layout or not public_addr or not layout.get('panel_path'):
         return None
     if not http_conf_path.is_file():
         return None

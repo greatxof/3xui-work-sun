@@ -387,6 +387,7 @@ class CascadeRelayTests(unittest.TestCase):
 
             state_p = td_p / 'cascade-exit.json'
             stream_p = td_p / '99-3xui-preview-stream.conf'
+            http_p = td_p / '3xui-pro-fork-preview.conf'
             lock_p = td_p / 'preview-web.lock'
             nft_p = td_p / 'tt-relay.nft'
             unit_p = td_p / '3xui-work-sun-tt-relay.service'
@@ -409,6 +410,7 @@ class CascadeRelayTests(unittest.TestCase):
                 web_lock_file=lock_p,
                 dualstack_state_file=ds_p,
                 stream_conf_path=stream_p,
+                http_conf_path=http_p,
                 nft_conf_path=nft_p,
                 nft_unit_path=unit_p,
                 restart=False,
