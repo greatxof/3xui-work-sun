@@ -46,10 +46,10 @@
 
 ---
 
-## 3. Текущее состояние проекта (Handoff — смена `2026-12-18` / подготовка `v1.11.0` CANDIDATE в `feat/cascade-multi-exit`)
+## 3. Текущее состояние проекта (Handoff — смена `2026-12-18` / релиз `v1.11.0` в `main`)
 
-- **Актуальная ветка:** `feat/cascade-multi-exit` (подписанный `CANDIDATE`-манифест `v1.11.0`, `ADR-023`; `main @ 1acffab` не затрагивался).
-- **Последний опубликованный и подписанный релиз в `main`:** `v1.10.0` (`releaseStatus: "RELEASED"`, подпись `release-manifest.json.sig` валидна, GitHub Release `v1.10.0` опубликован с мультиархитектурными артефактами `amd64`/`arm64`).
+- **Актуальная ветка:** `main` (подписанный релиз `v1.11.0`, `ADR-023`; PR #9 смержен, `feat/cascade-multi-exit` удалена).
+- **Последний опубликованный и подписанный релиз в `main`:** `v1.11.0` (`releaseStatus: "RELEASED"`, подпись `release-manifest.json.sig` валидна, GitHub Release `v1.11.0` опубликован с мультиархитектурными артефактами `amd64`/`arm64`).
 - **Статус проверок (на `feat/cascade-multi-exit`):**
   - Go (`CGO_ENABLED=0 go vet ./...`, `TestRouteRegistryContract`, `internal/web/{service,controller}`, `internal/config`, `internal/database`, `internal/amneziawgnet`, `internal/openvpn`, `internal/trusttunnel`, `internal/sub`) — **PASS**.
   - Frontend (`tsc --noEmit`, `oxlint` по файлам каскада/API, `vitest` `cascade-page.test.tsx` 3/3, `vite build`, `build-openapi.mjs` 211 paths / 224 ops) — **PASS**.
@@ -70,7 +70,7 @@
    - **React UI + OpenAPI (`CascadePage.tsx`, `types.ts`, `endpoints.ts`, `public/openapi.json`, `ru-RU.json`, `en-US.json`):** карточки подключённых выходов с индивидуальным `Observatory`, переключением `cascade ↔ direct`, модалкой редактирования настроек без перевыгрузки бандла, обновлением бандла и изолированным удалением одного выхода; форма добавления выхода с `exitId`/`label` и чекбоксами всех 5 протоколов; подтверждение экспорта на активном Entry-узле.
 
 ### 3.2. Что незавершено / в работе
-- Открыт PR `feat/cascade-multi-exit` → `main` (контрольная точка Фазы 1: ожидается подтверждение владельца проекта «ок, мержим» перед слиянием в `main`, тегированием `v1.11.0`, сборкой `Build Release Artifacts` и публикацией `RELEASED`-манифеста).
+- Релиз `v1.11.0` опубликован в `main` и GitHub Release, развёрнут на стендах `de119` и `hl`; активных незавершённых задач нет.
 
 ### 3.3. Известные баги, ограничения и техдолг
 1. **Ложные срабатывания `S1313` (Hardcoded IP) в New Code (`8` замечаний `MINOR` / `LOW`):** В `panel-src/internal/openvpn/types.go` и `release/preview_ipv6_inbounds.py` анализатор отмечает дефолтные RFC 1918 / ULA подсети туннелей (`10.8.11.0`, `10.8.12.0`) и публичные DNS-резолверы (`1.1.1.1`, `8.8.8.8`, `2606:4700:4700::1111`, `2001:4860:4860::8888`). На прохождение Quality Gate не влияют, но требуют либо вынесения в именованные константы/конфиг, либо статуса `Accepted` в UI SonarCloud.
