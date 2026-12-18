@@ -36,6 +36,7 @@ func (a *CascadeController) initRouter(g *gin.RouterGroup) {
 	c.POST("/export-bundle", a.exportBundle)
 	c.POST("/dry-run", a.dryRun)
 	c.POST("/set-exit", a.setExit)
+	c.POST("/update-exit", a.updateExit)
 	c.POST("/mode", a.switchMode)
 	c.POST("/resync", a.resync)
 	c.POST("/disable", a.disable)
@@ -75,13 +76,29 @@ func readLimitedJSON(c *gin.Context, limit int64, dst any) error {
 }
 
 type cascadeSetExitRequest struct {
+	ExitID            string          `json:"exitId"`
+	Label             string          `json:"label"`
 	Bundle            json.RawMessage `json:"bundle"`
 	IPFamily          string          `json:"ipFamily"`
 	TTPreset          string          `json:"ttPreset"`
 	RoutingPreset     string          `json:"routingPreset"`
+	EnableXhttp       *bool           `json:"enableXhttp"`
+	EnableVision      *bool           `json:"enableVision"`
 	EnableTrustTunnel *bool           `json:"enableTrustTunnel"`
 	EnableHysteria2   bool            `json:"enableHysteria2"`
 	EnableAmneziaWG   bool            `json:"enableAmneziaWG"`
+}
+
+type cascadeUpdateExitRequest struct {
+	ExitID            string  `json:"exitId"`
+	Label             *string `json:"label"`
+	IPFamily          string  `json:"ipFamily"`
+	RoutingPreset     string  `json:"routingPreset"`
+	EnableXhttp       *bool   `json:"enableXhttp"`
+	EnableVision      *bool   `json:"enableVision"`
+	EnableTrustTunnel *bool   `json:"enableTrustTunnel"`
+	EnableHysteria2   *bool   `json:"enableHysteria2"`
+	EnableAmneziaWG   *bool   `json:"enableAmneziaWG"`
 }
 
 func extractRawBundle(raw json.RawMessage) ([]byte, error) {
@@ -107,8 +124,14 @@ func (a *CascadeController) getStatus(c *gin.Context) {
 }
 
 func (a *CascadeController) exportBundle(c *gin.Context) {
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, cascadeSmallBodyLimit)
-	data, err := a.cascadeService.ExportDEBundle(c.Request.Context())
+	var req struct {
+		ConfirmActiveEntry bool `json:"confirmActiveEntry"`
+	}
+	if err := readLimitedJSON(c, cascadeSmallBodyLimit, &req); err != nil {
+		a.writeCascadeError(c, I18nWeb(c, "pages.cascade.errors.exportFailed"), err)
+		return
+	}
+	data, err := a.cascadeService.ExportDEBundleWithOptions(c.Request.Context(), req.ConfirmActiveEntry)
 	if err != nil {
 		a.writeCascadeError(c, I18nWeb(c, "pages.cascade.errors.exportFailed"), err)
 		return
@@ -133,9 +156,13 @@ func (a *CascadeController) dryRun(c *gin.Context) {
 		return
 	}
 	res, err := a.cascadeService.DryRunWithOptions(c.Request.Context(), rawBundle, service.CascadeSetExitOptions{
+		ExitID:            req.ExitID,
+		Label:             req.Label,
 		IPFamily:          req.IPFamily,
 		TTPreset:          req.TTPreset,
 		RoutingPreset:     req.RoutingPreset,
+		EnableXhttp:       req.EnableXhttp,
+		EnableVision:      req.EnableVision,
 		EnableTrustTunnel: req.EnableTrustTunnel,
 		EnableHysteria2:   req.EnableHysteria2,
 		EnableAmneziaWG:   req.EnableAmneziaWG,
@@ -160,9 +187,38 @@ func (a *CascadeController) setExit(c *gin.Context) {
 		return
 	}
 	st, err := a.cascadeService.SetExitWithOptions(c.Request.Context(), rawBundle, service.CascadeSetExitOptions{
+		ExitID:            req.ExitID,
+		Label:             req.Label,
 		IPFamily:          req.IPFamily,
 		TTPreset:          req.TTPreset,
 		RoutingPreset:     req.RoutingPreset,
+		EnableXhttp:       req.EnableXhttp,
+		EnableVision:      req.EnableVision,
+		EnableTrustTunnel: req.EnableTrustTunnel,
+		EnableHysteria2:   req.EnableHysteria2,
+		EnableAmneziaWG:   req.EnableAmneziaWG,
+	})
+	if err != nil {
+		a.writeCascadeError(c, I18nWeb(c, "pages.cascade.errors.applyFailed"), err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	jsonObj(c, st, nil)
+}
+
+func (a *CascadeController) updateExit(c *gin.Context) {
+	var req cascadeUpdateExitRequest
+	if err := readLimitedJSON(c, cascadeSmallBodyLimit, &req); err != nil {
+		a.writeCascadeError(c, I18nWeb(c, "pages.cascade.errors.applyFailed"), err)
+		return
+	}
+	st, err := a.cascadeService.UpdateExit(c.Request.Context(), service.CascadeUpdateExitOptions{
+		ExitID:            req.ExitID,
+		Label:             req.Label,
+		IPFamily:          req.IPFamily,
+		RoutingPreset:     req.RoutingPreset,
+		EnableXhttp:       req.EnableXhttp,
+		EnableVision:      req.EnableVision,
 		EnableTrustTunnel: req.EnableTrustTunnel,
 		EnableHysteria2:   req.EnableHysteria2,
 		EnableAmneziaWG:   req.EnableAmneziaWG,
@@ -177,13 +233,14 @@ func (a *CascadeController) setExit(c *gin.Context) {
 
 func (a *CascadeController) switchMode(c *gin.Context) {
 	var req struct {
-		Mode string `json:"mode"`
+		ExitID string `json:"exitId"`
+		Mode   string `json:"mode"`
 	}
 	if err := readLimitedJSON(c, cascadeSmallBodyLimit, &req); err != nil {
 		a.writeCascadeError(c, I18nWeb(c, "pages.cascade.errors.modeFailed"), err)
 		return
 	}
-	st, err := a.cascadeService.SwitchMode(c.Request.Context(), req.Mode)
+	st, err := a.cascadeService.SwitchModeForExit(c.Request.Context(), req.ExitID, req.Mode)
 	if err != nil {
 		a.writeCascadeError(c, I18nWeb(c, "pages.cascade.errors.modeFailed"), err)
 		return
@@ -194,13 +251,14 @@ func (a *CascadeController) switchMode(c *gin.Context) {
 
 func (a *CascadeController) disable(c *gin.Context) {
 	var req struct {
-		PurgeState bool `json:"purgeState"`
+		ExitID     string `json:"exitId"`
+		PurgeState bool   `json:"purgeState"`
 	}
 	if err := readLimitedJSON(c, cascadeSmallBodyLimit, &req); err != nil {
 		a.writeCascadeError(c, I18nWeb(c, "pages.cascade.errors.disableFailed"), err)
 		return
 	}
-	st, err := a.cascadeService.Disable(c.Request.Context(), req.PurgeState)
+	st, err := a.cascadeService.DisableForExit(c.Request.Context(), req.ExitID, req.PurgeState)
 	if err != nil {
 		a.writeCascadeError(c, I18nWeb(c, "pages.cascade.errors.disableFailed"), err)
 		return
@@ -221,8 +279,14 @@ func (a *CascadeController) resync(c *gin.Context) {
 }
 
 func (a *CascadeController) deleteCascade(c *gin.Context) {
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, cascadeSmallBodyLimit)
-	st, err := a.cascadeService.Delete(c.Request.Context())
+	var req struct {
+		ExitID string `json:"exitId"`
+	}
+	if err := readLimitedJSON(c, cascadeSmallBodyLimit, &req); err != nil {
+		a.writeCascadeError(c, I18nWeb(c, "pages.cascade.errors.deleteFailed"), err)
+		return
+	}
+	st, err := a.cascadeService.DeleteForExit(c.Request.Context(), req.ExitID)
 	if err != nil {
 		a.writeCascadeError(c, I18nWeb(c, "pages.cascade.errors.deleteFailed"), err)
 		return

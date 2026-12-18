@@ -17649,8 +17649,25 @@
         "tags": [
           "Cascade"
         ],
-        "summary": "Generate and download an exit-cascade-bundle.json pairing bundle on an Exit node with Cache-Control: no-store.",
+        "summary": "Generate and download an exit-cascade-bundle.json pairing bundle on an Exit node with Cache-Control: no-store. On an active Entry node, requires confirmActiveEntry=true and exports only local direct inbounds.",
         "operationId": "post_panel_api_cascade_export_bundle",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "confirmActiveEntry": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": ""
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful response",
@@ -17679,7 +17696,7 @@
         "tags": [
           "Cascade"
         ],
-        "summary": "Validate a cascade-bundle-v1 JSON payload (max 256 KiB) and anti-hairpin checks without modifying disk, SQLite, or services.",
+        "summary": "Validate a cascade-bundle-v1 JSON payload (max 256 KiB), slot allocation, legacy collision warnings, and anti-hairpin checks without modifying disk, SQLite, or services.",
         "operationId": "post_panel_api_cascade_dry_run",
         "requestBody": {
           "required": true,
@@ -17691,6 +17708,14 @@
                   "bundle": {
                     "type": "object",
                     "description": "cascade-bundle-v1 JSON object or JSON string."
+                  },
+                  "exitId": {
+                    "type": "string",
+                    "description": "Optional unique exit slug ([a-z0-9-]{2,16}); derived from exit domain when omitted."
+                  },
+                  "label": {
+                    "type": "string",
+                    "description": "Optional display label for this exit."
                   },
                   "ipFamily": {
                     "type": "string",
@@ -17719,6 +17744,16 @@
                       "ru-direct",
                       "full"
                     ],
+                    "description": ""
+                  },
+                  "enableXhttp": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": ""
+                  },
+                  "enableVision": {
+                    "type": "boolean",
+                    "default": true,
                     "description": ""
                   },
                   "enableTrustTunnel": {
@@ -17772,7 +17807,7 @@
         "tags": [
           "Cascade"
         ],
-        "summary": "Transactionally apply or switch an Exit bundle on an Entry node (max 256 KiB), creating dedicated CASCADE-* inbounds with automatic rollback on failure.",
+        "summary": "Transactionally add or update an Exit bundle on an Entry node (max 256 KiB, up to 8 independent exits), creating dedicated CASCADE-<SLUG>-* inbounds with automatic rollback on failure.",
         "operationId": "post_panel_api_cascade_set_exit",
         "requestBody": {
           "required": true,
@@ -17784,6 +17819,14 @@
                   "bundle": {
                     "type": "object",
                     "description": "cascade-bundle-v1 JSON object or JSON string."
+                  },
+                  "exitId": {
+                    "type": "string",
+                    "description": "Optional unique exit slug ([a-z0-9-]{2,16})."
+                  },
+                  "label": {
+                    "type": "string",
+                    "description": "Optional display label for this exit."
                   },
                   "ipFamily": {
                     "type": "string",
@@ -17812,6 +17855,16 @@
                       "ru-direct",
                       "full"
                     ],
+                    "description": ""
+                  },
+                  "enableXhttp": {
+                    "type": "boolean",
+                    "default": true,
+                    "description": ""
+                  },
+                  "enableVision": {
+                    "type": "boolean",
+                    "default": true,
                     "description": ""
                   },
                   "enableTrustTunnel": {
@@ -17860,12 +17913,102 @@
         }
       }
     },
+    "/panel/api/cascade/update-exit": {
+      "post": {
+        "tags": [
+          "Cascade"
+        ],
+        "summary": "Update label, IP family, routing preset, or enabled protocols for an already configured Exit node without re-uploading its pairing bundle.",
+        "operationId": "post_panel_api_cascade_update_exit",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "exitId": {
+                    "type": "string",
+                    "description": "Target exit slug ([a-z0-9-]{2,16})."
+                  },
+                  "label": {
+                    "type": "string",
+                    "description": ""
+                  },
+                  "ipFamily": {
+                    "type": "string",
+                    "enum": [
+                      "ipv4",
+                      "ipv6",
+                      "auto"
+                    ],
+                    "description": ""
+                  },
+                  "routingPreset": {
+                    "type": "string",
+                    "enum": [
+                      "ru-direct",
+                      "full"
+                    ],
+                    "description": ""
+                  },
+                  "enableXhttp": {
+                    "type": "boolean",
+                    "description": ""
+                  },
+                  "enableVision": {
+                    "type": "boolean",
+                    "description": ""
+                  },
+                  "enableTrustTunnel": {
+                    "type": "boolean",
+                    "description": ""
+                  },
+                  "enableHysteria2": {
+                    "type": "boolean",
+                    "description": ""
+                  },
+                  "enableAmneziaWG": {
+                    "type": "boolean",
+                    "description": ""
+                  }
+                },
+                "required": [
+                  "exitId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean"
+                    },
+                    "msg": {
+                      "type": "string"
+                    },
+                    "obj": {}
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/panel/api/cascade/mode": {
       "post": {
         "tags": [
           "Cascade"
         ],
-        "summary": "Toggle Entry cascade routing mode between cascade (via Exit) and direct (bypass).",
+        "summary": "Toggle Entry cascade routing mode between cascade (via Exit) and direct (bypass), globally or for a specific exitId.",
         "operationId": "post_panel_api_cascade_mode",
         "requestBody": {
           "required": true,
@@ -17880,6 +18023,10 @@
                       "cascade",
                       "direct"
                     ],
+                    "description": ""
+                  },
+                  "exitId": {
+                    "type": "string",
                     "description": ""
                   }
                 },
@@ -17948,7 +18095,7 @@
         "tags": [
           "Cascade"
         ],
-        "summary": "Disable cascade, remove dedicated CASCADE-* inbounds while preserving local services, and optionally purge saved Exit state.",
+        "summary": "Disable cascade (all exits or a single exitId), remove dedicated CASCADE-* inbounds while preserving local services, and optionally purge saved Exit state.",
         "operationId": "post_panel_api_cascade_disable",
         "requestBody": {
           "required": false,
@@ -17957,6 +18104,10 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "exitId": {
+                    "type": "string",
+                    "description": ""
+                  },
                   "purgeState": {
                     "type": "boolean",
                     "default": false,
@@ -17995,8 +18146,24 @@
         "tags": [
           "Cascade"
         ],
-        "summary": "Idempotently delete all cascade inbounds, Exit routing, state files, and Nginx/nftables cascade artifacts, returning the node to clean standalone mode.",
+        "summary": "Idempotently delete a single exitId or all cascade inbounds, Exit routing, state files, and Nginx/nftables cascade artifacts.",
         "operationId": "post_panel_api_cascade_delete",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "exitId": {
+                    "type": "string",
+                    "description": ""
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful response",

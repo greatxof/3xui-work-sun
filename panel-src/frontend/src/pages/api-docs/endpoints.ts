@@ -2970,18 +2970,31 @@ export const sections: readonly Section[] = [
         method: 'POST',
         path: '/panel/api/cascade/export-bundle',
         summary:
-          'Generate and download an exit-cascade-bundle.json pairing bundle on an Exit node with Cache-Control: no-store.',
+          'Generate and download an exit-cascade-bundle.json pairing bundle on an Exit node with Cache-Control: no-store. On an active Entry node, requires confirmActiveEntry=true and exports only local direct inbounds.',
+        params: [
+          {
+            name: 'confirmActiveEntry',
+            in: 'body (json)',
+            type: 'boolean',
+            optional: true,
+            defaultValue: false,
+          },
+        ],
       },
       {
         method: 'POST',
         path: '/panel/api/cascade/dry-run',
         summary:
-          'Validate a cascade-bundle-v1 JSON payload (max 256 KiB) and anti-hairpin checks without modifying disk, SQLite, or services.',
+          'Validate a cascade-bundle-v1 JSON payload (max 256 KiB), slot allocation, legacy collision warnings, and anti-hairpin checks without modifying disk, SQLite, or services.',
         params: [
           { name: 'bundle', in: 'body (json)', type: 'object', desc: 'cascade-bundle-v1 JSON object or JSON string.' },
+          { name: 'exitId', in: 'body (json)', type: 'string', optional: true, desc: 'Optional unique exit slug ([a-z0-9-]{2,16}); derived from exit domain when omitted.' },
+          { name: 'label', in: 'body (json)', type: 'string', optional: true, desc: 'Optional display label for this exit.' },
           { name: 'ipFamily', in: 'body (json)', type: 'string', optional: true, enum: ['ipv4', 'ipv6', 'auto'], defaultValue: 'ipv4' },
           { name: 'ttPreset', in: 'body (json)', type: 'string', optional: true, enum: ['ru-direct', 'full', 'all-tunnel'], defaultValue: 'ru-direct' },
           { name: 'routingPreset', in: 'body (json)', type: 'string', optional: true, enum: ['ru-direct', 'full'], defaultValue: 'ru-direct' },
+          { name: 'enableXhttp', in: 'body (json)', type: 'boolean', optional: true, defaultValue: true },
+          { name: 'enableVision', in: 'body (json)', type: 'boolean', optional: true, defaultValue: true },
           { name: 'enableTrustTunnel', in: 'body (json)', type: 'boolean', optional: true, defaultValue: true },
           { name: 'enableHysteria2', in: 'body (json)', type: 'boolean', optional: true, defaultValue: false },
           { name: 'enableAmneziaWG', in: 'body (json)', type: 'boolean', optional: true, defaultValue: false },
@@ -2991,12 +3004,16 @@ export const sections: readonly Section[] = [
         method: 'POST',
         path: '/panel/api/cascade/set-exit',
         summary:
-          'Transactionally apply or switch an Exit bundle on an Entry node (max 256 KiB), creating dedicated CASCADE-* inbounds with automatic rollback on failure.',
+          'Transactionally add or update an Exit bundle on an Entry node (max 256 KiB, up to 8 independent exits), creating dedicated CASCADE-<SLUG>-* inbounds with automatic rollback on failure.',
         params: [
           { name: 'bundle', in: 'body (json)', type: 'object', desc: 'cascade-bundle-v1 JSON object or JSON string.' },
+          { name: 'exitId', in: 'body (json)', type: 'string', optional: true, desc: 'Optional unique exit slug ([a-z0-9-]{2,16}).' },
+          { name: 'label', in: 'body (json)', type: 'string', optional: true, desc: 'Optional display label for this exit.' },
           { name: 'ipFamily', in: 'body (json)', type: 'string', optional: true, enum: ['ipv4', 'ipv6', 'auto'], defaultValue: 'ipv4' },
           { name: 'ttPreset', in: 'body (json)', type: 'string', optional: true, enum: ['ru-direct', 'full', 'all-tunnel'], defaultValue: 'ru-direct' },
           { name: 'routingPreset', in: 'body (json)', type: 'string', optional: true, enum: ['ru-direct', 'full'], defaultValue: 'ru-direct' },
+          { name: 'enableXhttp', in: 'body (json)', type: 'boolean', optional: true, defaultValue: true },
+          { name: 'enableVision', in: 'body (json)', type: 'boolean', optional: true, defaultValue: true },
           { name: 'enableTrustTunnel', in: 'body (json)', type: 'boolean', optional: true, defaultValue: true },
           { name: 'enableHysteria2', in: 'body (json)', type: 'boolean', optional: true, defaultValue: false },
           { name: 'enableAmneziaWG', in: 'body (json)', type: 'boolean', optional: true, defaultValue: false },
@@ -3004,10 +3021,28 @@ export const sections: readonly Section[] = [
       },
       {
         method: 'POST',
+        path: '/panel/api/cascade/update-exit',
+        summary:
+          'Update label, IP family, routing preset, or enabled protocols for an already configured Exit node without re-uploading its pairing bundle.',
+        params: [
+          { name: 'exitId', in: 'body (json)', type: 'string', desc: 'Target exit slug ([a-z0-9-]{2,16}).' },
+          { name: 'label', in: 'body (json)', type: 'string', optional: true },
+          { name: 'ipFamily', in: 'body (json)', type: 'string', optional: true, enum: ['ipv4', 'ipv6', 'auto'] },
+          { name: 'routingPreset', in: 'body (json)', type: 'string', optional: true, enum: ['ru-direct', 'full'] },
+          { name: 'enableXhttp', in: 'body (json)', type: 'boolean', optional: true },
+          { name: 'enableVision', in: 'body (json)', type: 'boolean', optional: true },
+          { name: 'enableTrustTunnel', in: 'body (json)', type: 'boolean', optional: true },
+          { name: 'enableHysteria2', in: 'body (json)', type: 'boolean', optional: true },
+          { name: 'enableAmneziaWG', in: 'body (json)', type: 'boolean', optional: true },
+        ],
+      },
+      {
+        method: 'POST',
         path: '/panel/api/cascade/mode',
-        summary: 'Toggle Entry cascade routing mode between cascade (via Exit) and direct (bypass).',
+        summary: 'Toggle Entry cascade routing mode between cascade (via Exit) and direct (bypass), globally or for a specific exitId.',
         params: [
           { name: 'mode', in: 'body (json)', type: 'string', enum: ['cascade', 'direct'] },
+          { name: 'exitId', in: 'body (json)', type: 'string', optional: true },
         ],
       },
       {
@@ -3018,15 +3053,19 @@ export const sections: readonly Section[] = [
       {
         method: 'POST',
         path: '/panel/api/cascade/disable',
-        summary: 'Disable cascade, remove dedicated CASCADE-* inbounds while preserving local services, and optionally purge saved Exit state.',
+        summary: 'Disable cascade (all exits or a single exitId), remove dedicated CASCADE-* inbounds while preserving local services, and optionally purge saved Exit state.',
         params: [
+          { name: 'exitId', in: 'body (json)', type: 'string', optional: true },
           { name: 'purgeState', in: 'body (json)', type: 'boolean', optional: true, defaultValue: false },
         ],
       },
       {
         method: 'POST',
         path: '/panel/api/cascade/delete',
-        summary: 'Idempotently delete all cascade inbounds, Exit routing, state files, and Nginx/nftables cascade artifacts, returning the node to clean standalone mode.',
+        summary: 'Idempotently delete a single exitId or all cascade inbounds, Exit routing, state files, and Nginx/nftables cascade artifacts.',
+        params: [
+          { name: 'exitId', in: 'body (json)', type: 'string', optional: true },
+        ],
       },
     ],
   },

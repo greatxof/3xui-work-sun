@@ -40,6 +40,21 @@ def rank_for(inbound: dict) -> int | None:
     tag = str(inbound.get('tag') or '')
     if tag in DEFAULT_TAG_ORDER:
         return DEFAULT_TAG_ORDER[tag]
+    if tag.startswith('CASCADE-'):
+        cur = int(inbound.get('subSortIndex') or 0)
+        if cur >= 18:
+            return cur
+        if tag.endswith('-VLESS-XHTTP-TLS'):
+            return 18
+        if tag.endswith('-VLESS-REALITY-VISION'):
+            return 19
+        if tag.endswith('-TRUSTTUNNEL'):
+            return 20
+        if tag.endswith('-HYSTERIA2'):
+            return 21
+        if tag.endswith('-AMNEZIAWG-3.1'):
+            return 22
+        return 18
     if str(inbound.get('protocol') or '').lower() == 'openvpn' or tag.startswith('ovpn-'):
         return OPENVPN_INDEX
     if str(inbound.get('protocol') or '').lower() == 'trusttunnel' or tag.startswith('tt-'):

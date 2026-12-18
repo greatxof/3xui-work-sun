@@ -207,6 +207,7 @@ sudo 3xui-work-sun web rollback --reload-nginx
 
 | Версия | Дата | Ключевые изменения деплоя и решённые эксплуатационные проблемы |
 |---|---|---|
+| **`v1.11.0`** *(CANDIDATE)* | `2026-12-18` | Вариант 1A (`vless-tls-xhttp` + `vless-reality-vision` на `:443` без конфликта SNI, уникальный email `cascade-trunk-xhttp-tls`, авто-исключение легаси-коллизии `v1.10.0`) + Multi-Exit каскад (`cascade-state-v3`, до 8 независимых выходов, `cascade_xhttp_routes`, `POST /panel/api/cascade/update-exit`, `--allow-on-entry`, защита `CASCADE-*` тегов в `UpdateInbound`, 4-табличная синхронизация SQLite, канонический JSON AWG и фильтрация правил по `inboundTag`, `ADR-023`). |
 | **`v1.10.0`** | `2026-12-16` | Каскад v2 (`ADR-022`): выделенные `CASCADE-*` инбаунды и нативный `CASCADE-TRUSTTUNNEL` (TT-B `[forward_protocol.socks5]` → Xray loopback `auth=password`) без отключения локальных сервисов, `CascadeTransaction` + `resync`/`delete`, `<AppSidebar />` на `/panel/cascade`, полный деинсталлятор (`quick-install.sh --uninstall`, `3xui-work-sun uninstall --full`, ACME сохраняется по умолчанию) и fail-closed `--version <tag>` (`refs/tags/<tag>.tar.gz`, проверка всех `releaseFiles` SHA-256, `--allow-downgrade`). |
 | **`v1.9.0`** | `2026-12-16` | Веб-интерфейс управления каскадом `/panel/cascade` и REST API `/panel/api/cascade/*` (`ADR-021`) с in-process `Reconcile()` без рестарта `MainPID`. |
 | **`v1.8.0`** | `2026-12-16` | Нативный каскад Xray L7 + TrustTunnel L4 (`ADR-020`), CLI `3xui-work-sun cascade` и синхронизация `uninstall.sh`. |

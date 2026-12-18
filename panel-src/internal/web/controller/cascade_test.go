@@ -56,6 +56,10 @@ func TestCascadeControllerEndpointsAndSecurityHeaders(t *testing.T) {
 				return []byte(`{"status":"SWITCHED","mode":"direct"}`), nil, nil
 			case "disable":
 				return []byte(`{"status":"DISABLED","purgedState":true}`), nil, nil
+			case "update-exit":
+				return []byte(`{"status":"UPDATED","exitId":"de119"}`), nil, nil
+			case "resync", "delete":
+				return []byte(`{"status":"OK"}`), nil, nil
 			default:
 				return nil, []byte("unexpected command"), nil
 			}
@@ -115,7 +119,7 @@ func TestCascadeControllerEndpointsAndSecurityHeaders(t *testing.T) {
 		t.Fatalf("expected 400 for invalid mode, got %d", w.Code)
 	}
 
-	// 6. POST /resync and POST /delete return 200 with Cache-Control: no-store
+	// 6. POST /resync, /delete, and /update-exit return 200 with Cache-Control: no-store
 	for _, ep := range []string{"/panel/api/cascade/resync", "/panel/api/cascade/delete"} {
 		w = httptest.NewRecorder()
 		req = httptest.NewRequest(http.MethodPost, ep, nil)
@@ -123,6 +127,24 @@ func TestCascadeControllerEndpointsAndSecurityHeaders(t *testing.T) {
 		if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-store" {
 			t.Fatalf("unexpected POST %s: code=%d cc=%q body=%s", ep, w.Code, w.Header().Get("Cache-Control"), w.Body.String())
 		}
+	}
+
+	// 7. POST /update-exit validates exitId and returns 200
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/panel/api/cascade/update-exit", strings.NewReader(`{"exitId":"de119","label":"DE-119","routingPreset":"full","enableHysteria2":true}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("unexpected POST /update-exit: code=%d cc=%q body=%s", w.Code, w.Header().Get("Cache-Control"), w.Body.String())
+	}
+
+	// 8. POST /update-exit rejects missing exitId with 400
+	w = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/panel/api/cascade/update-exit", strings.NewReader(`{"label":"Missing"}`))
+	req.Header.Set("Content-Type", "application/json")
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for missing exitId, got %d", w.Code)
 	}
 }
 

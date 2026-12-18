@@ -27,7 +27,10 @@ def generate_random_xhttp_path():
     return f'/assets/stream-{secrets.token_hex(6)}/'
 
 
-def generate_random_cascade_xhttp_path():
+def generate_random_cascade_xhttp_path(slug=None):
+    clean = re.sub(r'[^a-z0-9-]', '', str(slug or '').strip().lower()).strip('-')
+    if clean:
+        return f'/assets/cascade-{clean}-{secrets.token_hex(4)}/'
     return f'/assets/cascade-{secrets.token_hex(6)}/'
 
 
@@ -205,19 +208,49 @@ def panel_setup(domain, spec, fresh, atomic, regular, inspect):
     atomic(PANEL_STATE, (json.dumps(saved) + '\n').encode(), 0o600)
 
 
+def _normalize_cascade_xhttp_routes(eff_xhttp_path, cascade_xhttp_path, cascade_xhttp_routes, spec):
+    raw_routes = cascade_xhttp_routes
+    if raw_routes is None:
+        if cascade_xhttp_path is not None:
+            raw_routes = [{'path': cascade_xhttp_path, 'port': CASCADE_XHTTP_PORT}] if cascade_xhttp_path else []
+        elif isinstance(spec.get('cascade_xhttp_routes'), list):
+            raw_routes = spec.get('cascade_xhttp_routes')
+        elif spec.get('cascade_xhttp_path'):
+            raw_routes = [{'path': spec.get('cascade_xhttp_path'), 'port': CASCADE_XHTTP_PORT}]
+        else:
+            raw_routes = []
+    normalized = []
+    seen_paths = {eff_xhttp_path}
+    seen_ports = set()
+    for item in raw_routes:
+        if not isinstance(item, dict):
+            raise RuntimeError(f'invalid cascade XHTTP route entry: {item!r}')
+        route_path = str(item.get('path') or '').strip()
+        route_port = int(item.get('port') or CASCADE_XHTTP_PORT)
+        if not route_path or not _XHTTP_PATH_RE.fullmatch(route_path):
+            raise RuntimeError(f'invalid cascade XHTTP path: {route_path!r}')
+        if route_path in seen_paths:
+            raise RuntimeError(f'cascade XHTTP path collides with existing route: {route_path!r}')
+        if not 1024 <= route_port <= 65535:
+            raise RuntimeError(f'invalid cascade XHTTP port: {route_port}')
+        if route_port in seen_ports:
+            raise RuntimeError(f'cascade XHTTP port collides with existing route: {route_port}')
+        seen_paths.add(route_path)
+        seen_ports.add(route_port)
+        normalized.append((route_path, route_port))
+    return normalized
+
+
 def nginx(domain, port, sandbox, subscriptions, address, spec, use_work_sun_web=None,
-          ipv6_enabled=False, xhttp_path=None, alt_svc_h3=True, cascade_xhttp_path=None):
+          ipv6_enabled=False, xhttp_path=None, alt_svc_h3=True, cascade_xhttp_path=None,
+          cascade_xhttp_routes=None):
     sub = spec['subscription_domain']
     eff_xhttp_path = xhttp_path or spec.get('xhttp_path') or DEFAULT_XHTTP_PATH
     if not _XHTTP_PATH_RE.fullmatch(eff_xhttp_path):
         raise RuntimeError(f'invalid XHTTP path: {eff_xhttp_path!r}')
-    eff_cascade_xhttp_path = cascade_xhttp_path if cascade_xhttp_path is not None else spec.get('cascade_xhttp_path')
-    if eff_cascade_xhttp_path:
-        eff_cascade_xhttp_path = str(eff_cascade_xhttp_path).strip()
-        if not _XHTTP_PATH_RE.fullmatch(eff_cascade_xhttp_path):
-            raise RuntimeError(f'invalid cascade XHTTP path: {eff_cascade_xhttp_path!r}')
-        if eff_cascade_xhttp_path == eff_xhttp_path:
-            raise RuntimeError('cascade XHTTP path collides with primary XHTTP path')
+    eff_cascade_routes = _normalize_cascade_xhttp_routes(
+        eff_xhttp_path, cascade_xhttp_path, cascade_xhttp_routes, spec
+    )
     challenge = "location ^~ /.well-known/acme-challenge/ { root /var/www/3xui-pro-fork/decoy; try_files $uri =404; }"
     private_logs = 'access_log off; error_log /dev/null crit;'
     site_root = site_root_locations(use_work_sun_web, alt_svc_h3=alt_svc_h3)
@@ -249,9 +282,9 @@ def nginx(domain, port, sandbox, subscriptions, address, spec, use_work_sun_web=
         f"        grpc_set_header Host {domain}; client_max_body_size 0;\n"
         "        grpc_read_timeout 600s; grpc_send_timeout 600s; grpc_socket_keepalive on; }"
     )
-    if eff_cascade_xhttp_path:
+    for route_path, route_port in eff_cascade_routes:
         xhttp_location += (
-            f"\n    location ^~ {eff_cascade_xhttp_path} {{ access_log off; grpc_pass grpc://127.0.0.1:{CASCADE_XHTTP_PORT};\n"
+            f"\n    location ^~ {route_path} {{ access_log off; grpc_pass grpc://127.0.0.1:{route_port};\n"
             f"        grpc_set_header Host {domain}; client_max_body_size 0;\n"
             "        grpc_read_timeout 600s; grpc_send_timeout 600s; grpc_socket_keepalive on; }"
         )

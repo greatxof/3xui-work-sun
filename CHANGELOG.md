@@ -2,6 +2,22 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [v1.11.0] — 2026-12-18 (CANDIDATE)
+
+### Added
+- **Multi-Exit каскад (`1 Entry → до 8 Exits`, `cascade-state-v3`, `ADR-023`):**
+  - Поддержка до `8` независимых выходных узлов на одном Entry-сервере с уникальными `exitId` (`[a-z0-9-]{2,16}`), отображаемыми метками (`label`), отдельными Xray outbound'ами (`exit-<slug>-xhttp`, `exit-<slug>-vision`), fail-closed балансировщиками (`exit-<slug>-balancer`) и индивидуальным live-мониторингом `burstObservatory`.
+  - Детерминированный аллокатор слотов (`slot 0..7`) для непересекающихся портов (`XHTTP` loopback, `Vision`, `TrustTunnel` TT-B, `Hysteria2`, `AmneziaWG 3.1`), `/24` подсетей AWG, мульти-маршрутов Nginx HTTP (`cascade_xhttp_routes` в `preview-web.json`) и блоков `SubSortIndex` (`18 + slot*5 .. 22 + slot*5`), с проверкой `x-ui.db`, `RESERVED_PORTS`, `ss` и `ip route`.
+  - Бесшовная авто-миграция одиночного `cascade-state-v2` (`v1.10.0`) → `cascade-state-v3` (`slot: 0`, `legacyTagLayout: true`) без обрыва активных клиентов и смены портов/путей.
+  - Редактирование настроек существующего выхода (`label`, `ipFamily`, `routingPreset`, протоколы) без повторной загрузки бандла (`POST /panel/api/cascade/update-exit`, CLI `3xui-work-sun cascade update-exit`), обновление бандла конкретного `exitId`, изолированное переключение `mode` и удаление одного выхода без влияния на остальные.
+  - Разрешение экспорта локальных direct-инбаундов на активном Entry-узле (`--allow-on-entry` / `confirmActiveEntry: true`) со строгим исключением `CASCADE-*` и `forwardMode == "socks5"` для защиты от транзитных петель.
+  - Обновлённый React UI `/panel/cascade` (карточки всех выходов, модалка редактирования настроек, выбор протоколов, предупреждение о легаси-бандлах, чекбокс подтверждения экспорта на активном Entry) и синхронизированная спецификация OpenAPI (`endpoints.ts` + `public/openapi.json`).
+
+### Fixed
+- **Устранён баг `xhttp-primary: Недоступен` (Вариант 1A):** `export-bundle` экспортирует `xhttp-primary` как `vless-tls-xhttp` (`:443` за Nginx HTTP/2 TLS 1.3 → `127.0.0.1:19441`) с уникальным email `cascade-trunk-xhttp-tls` (без конфликта с легаси `cascade-trunk-xhttp`), рядом с `vision-fallback` (`vless-reality-vision`, `:443` через Nginx stream). Для старых бандлов `v1.10.0` с коллизией `SNI:443` выдаётся предупреждение `LEGACY_V110_XHTTP_REALITY_443_COLLISION`, а недостижимый дубликат автоматически исключается из балансировщика.
+- **Защита пользовательских и `CASCADE-*` тегов в Go `InboundService.UpdateInbound`:** сохраняется `oldInbound.Tag` при пустом `tag` из UI-формы и отклоняется переименование `CASCADE-*` тегов; глобальный `cascade delete` дополнительно зачищает осиротевшие `Cascade *` (`in-*`, `sub_sort_index >= 18`).
+- **Полная синхронизация стартовых клиентов и канонический JSON AWG:** стартовые клиенты `cascade-<slug>-*-starter` синхронизируются во все 4 таблицы SQLite (`clients`, `client_inbounds`, `client_traffics`, `hosts`); `CASCADE-*-AMNEZIAWG-3.1` использует каноническую схему `{"server": {...}, "clients": [...]}`; удаление правил каскада в Xray опирается также на `inboundTag` (на случай стирания `comment` функцией `stripDisabledRules()`).
+
 ## [v1.10.0] — 2026-12-16
 
 ### Added

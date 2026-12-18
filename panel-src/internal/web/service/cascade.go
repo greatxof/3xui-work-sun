@@ -99,6 +99,8 @@ type CascadeTrunkStatus struct {
 	Port         int    `json:"port"`
 	ServerName   string `json:"serverName"`
 	OutboundTag  string `json:"outboundTag,omitempty"`
+	Skipped      bool   `json:"skipped,omitempty"`
+	SkipReason   string `json:"skipReason,omitempty"`
 	Alive        *bool  `json:"alive,omitempty"`
 	DelayMs      *int64 `json:"delayMs,omitempty"`
 	LastSeenTime int64  `json:"lastSeenTime,omitempty"`
@@ -125,42 +127,96 @@ type CascadeInboundItem struct {
 }
 
 type CascadeSetExitOptions struct {
+	ExitID            string
+	Label             string
 	IPFamily          string
 	TTPreset          string
 	RoutingPreset     string
+	EnableXhttp       *bool
+	EnableVision      *bool
 	EnableTrustTunnel *bool
 	EnableHysteria2   bool
 	EnableAmneziaWG   bool
 }
 
+type CascadeUpdateExitOptions struct {
+	ExitID            string
+	Label             *string
+	IPFamily          string
+	RoutingPreset     string
+	EnableXhttp       *bool
+	EnableVision      *bool
+	EnableTrustTunnel *bool
+	EnableHysteria2   *bool
+	EnableAmneziaWG   *bool
+}
+
+type CascadeExitStatus struct {
+	ExitID              string                   `json:"exitId"`
+	Label               string                   `json:"label"`
+	Slot                int                      `json:"slot"`
+	LegacyTagLayout     bool                     `json:"legacyTagLayout,omitempty"`
+	Enabled             bool                     `json:"enabled"`
+	Mode                string                   `json:"mode"`
+	IPFamily            string                   `json:"ipFamily,omitempty"`
+	ResolvedExitAddress string                   `json:"resolvedExitAddress,omitempty"`
+	ExitDomain          string                   `json:"exitDomain,omitempty"`
+	FailClosed          bool                     `json:"failClosed"`
+	TTPreset            string                   `json:"ttPreset,omitempty"`
+	RoutingPreset       string                   `json:"routingPreset,omitempty"`
+	CascadeXhttpPath    string                   `json:"cascadeXhttpPath,omitempty"`
+	CascadeXhttpPort    int                      `json:"cascadeXhttpPort,omitempty"`
+	AllocatedPorts      map[string]int           `json:"allocatedPorts,omitempty"`
+	AwgSubnet           string                   `json:"awgSubnet,omitempty"`
+	EnableXhttp         bool                     `json:"enableXhttp"`
+	EnableVision        bool                     `json:"enableVision"`
+	EnableTrustTunnel   bool                     `json:"enableTrustTunnel"`
+	EnableHysteria2     bool                     `json:"enableHysteria2"`
+	EnableAmneziaWG     bool                     `json:"enableAmneziaWG"`
+	UpdatedAt           string                   `json:"updatedAt,omitempty"`
+	Warnings            []string                 `json:"warnings"`
+	CascadeInbounds     []CascadeInboundItem     `json:"cascadeInbounds"`
+	XrayTrunks          []CascadeTrunkStatus     `json:"xrayTrunks"`
+	TrustTunnelSuite    []CascadeTrustTunnelItem `json:"trustTunnelSuite"`
+}
+
 type CascadeStatus struct {
-	Enabled                 bool                     `json:"enabled"`
-	Mode                    string                   `json:"mode"`
-	HasSavedExit            bool                     `json:"hasSavedExit"`
-	IPFamily                string                   `json:"ipFamily,omitempty"`
-	ResolvedExitAddress     string                   `json:"resolvedExitAddress,omitempty"`
-	ExitDomain              string                   `json:"exitDomain,omitempty"`
-	FailClosed              bool                     `json:"failClosed"`
-	TTPreset                string                   `json:"ttPreset,omitempty"`
-	RoutingPreset           string                   `json:"routingPreset,omitempty"`
-	OutDir                  string                   `json:"outDir,omitempty"`
-	UpdatedAt               string                   `json:"updatedAt,omitempty"`
-	XrayTrunks              []CascadeTrunkStatus     `json:"xrayTrunks"`
-	TrustTunnelSuite        []CascadeTrustTunnelItem `json:"trustTunnelSuite"`
-	CascadeInbounds         []CascadeInboundItem     `json:"cascadeInbounds"`
-	NginxActive             *bool                    `json:"nginxActive"`
-	NginxStreamSynced       *bool                    `json:"nginxStreamSynced"`
-	NginxHttpSynced         *bool                    `json:"nginxHttpSynced"`
-	NftablesRequired        bool                     `json:"nftablesRequired"`
-	NftablesActive          *bool                    `json:"nftablesActive"`
-	TrustTunnelProfileCount int                      `json:"trustTunnelProfileCount"`
-	HasCascadeArtifacts     bool                     `json:"hasCascadeArtifacts"`
-	CanResync               bool                     `json:"canResync"`
-	CanExportExitBundle     bool                     `json:"canExportExitBundle"`
-	CanExportDeBundle       bool                     `json:"canExportDeBundle"`
-	RuDirectDomains         []string                 `json:"ruDirectDomains"`
-	RuDirectCidrs           []string                 `json:"ruDirectCidrs"`
-	XrayRunning             bool                     `json:"xrayRunning"`
+	SchemaVersion              string                   `json:"schemaVersion,omitempty"`
+	Enabled                    bool                     `json:"enabled"`
+	Mode                       string                   `json:"mode"`
+	HasSavedExit               bool                     `json:"hasSavedExit"`
+	MaxExits                   int                      `json:"maxExits,omitempty"`
+	ActiveExitCount            int                      `json:"activeExitCount"`
+	IsEntryActive              bool                     `json:"isEntryActive"`
+	ExportRequiresEntryConfirm bool                     `json:"exportRequiresEntryConfirm"`
+	Exits                      []CascadeExitStatus      `json:"exits"`
+	ExitID                     string                   `json:"exitId,omitempty"`
+	Label                      string                   `json:"label,omitempty"`
+	IPFamily                   string                   `json:"ipFamily,omitempty"`
+	ResolvedExitAddress        string                   `json:"resolvedExitAddress,omitempty"`
+	ExitDomain                 string                   `json:"exitDomain,omitempty"`
+	FailClosed                 bool                     `json:"failClosed"`
+	TTPreset                   string                   `json:"ttPreset,omitempty"`
+	RoutingPreset              string                   `json:"routingPreset,omitempty"`
+	OutDir                     string                   `json:"outDir,omitempty"`
+	UpdatedAt                  string                   `json:"updatedAt,omitempty"`
+	Warnings                   []string                 `json:"warnings"`
+	XrayTrunks                 []CascadeTrunkStatus     `json:"xrayTrunks"`
+	TrustTunnelSuite           []CascadeTrustTunnelItem `json:"trustTunnelSuite"`
+	CascadeInbounds            []CascadeInboundItem     `json:"cascadeInbounds"`
+	NginxActive                *bool                    `json:"nginxActive"`
+	NginxStreamSynced          *bool                    `json:"nginxStreamSynced"`
+	NginxHttpSynced            *bool                    `json:"nginxHttpSynced"`
+	NftablesRequired           bool                     `json:"nftablesRequired"`
+	NftablesActive             *bool                    `json:"nftablesActive"`
+	TrustTunnelProfileCount    int                      `json:"trustTunnelProfileCount"`
+	HasCascadeArtifacts        bool                     `json:"hasCascadeArtifacts"`
+	CanResync                  bool                     `json:"canResync"`
+	CanExportExitBundle        bool                     `json:"canExportExitBundle"`
+	CanExportDeBundle          bool                     `json:"canExportDeBundle"`
+	RuDirectDomains            []string                 `json:"ruDirectDomains"`
+	RuDirectCidrs              []string                 `json:"ruDirectCidrs"`
+	XrayRunning                bool                     `json:"xrayRunning"`
 }
 
 type CascadeDryRunRelayedItem struct {
@@ -172,13 +228,24 @@ type CascadeDryRunRelayedItem struct {
 
 type CascadeDryRunResult struct {
 	Status              string                     `json:"status"`
+	ExitID              string                     `json:"exitId,omitempty"`
+	Label               string                     `json:"label,omitempty"`
+	Slot                int                        `json:"slot"`
+	IsUpdate            bool                       `json:"isUpdate,omitempty"`
 	Mode                string                     `json:"mode"`
 	IPFamily            string                     `json:"ipFamily"`
 	ResolvedExitAddress string                     `json:"resolvedExitAddress"`
 	ExitDomain          string                     `json:"exitDomain"`
 	XrayTrunks          []string                   `json:"xrayTrunks"`
+	SkippedTrunks       []string                   `json:"skippedTrunks,omitempty"`
+	Warnings            []string                   `json:"warnings,omitempty"`
 	FailClosed          bool                       `json:"failClosed"`
 	TTPreset            string                     `json:"ttPreset"`
+	RoutingPreset       string                     `json:"routingPreset,omitempty"`
+	CascadeXhttpPath    string                     `json:"cascadeXhttpPath,omitempty"`
+	AllocatedPorts      map[string]int             `json:"allocatedPorts,omitempty"`
+	AwgSubnet           string                     `json:"awgSubnet,omitempty"`
+	PlannedCascadeTags  []string                   `json:"plannedCascadeTags,omitempty"`
 	TrustTunnelRelayed  []CascadeDryRunRelayedItem `json:"trustTunnelRelayed"`
 }
 
@@ -325,7 +392,7 @@ func NormalizeCascadeMode(raw string) (string, error) {
 
 func outboundTagForTrunkKind(kind string) string {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
-	case "vless-reality-xhttp":
+	case "vless-tls-xhttp", "vless-reality-xhttp":
 		return "exit-xhttp"
 	case "vless-reality-vision":
 		return "exit-vision"
@@ -334,9 +401,26 @@ func outboundTagForTrunkKind(kind string) string {
 	}
 }
 
+func outboundTagForExitTrunk(exitID, kind string) string {
+	cleanID := strings.ToLower(strings.TrimSpace(exitID))
+	suffix := ""
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "vless-tls-xhttp", "vless-reality-xhttp":
+		suffix = "xhttp"
+	case "vless-reality-vision":
+		suffix = "vision"
+	default:
+		return ""
+	}
+	if cleanID != "" {
+		return "exit-" + cleanID + "-" + suffix
+	}
+	return "exit-" + suffix
+}
+
 func legacyOutboundTagForTrunkKind(kind string) string {
 	switch strings.ToLower(strings.TrimSpace(kind)) {
-	case "vless-reality-xhttp":
+	case "vless-tls-xhttp", "vless-reality-xhttp":
 		return "de-exit-xhttp"
 	case "vless-reality-vision":
 		return "de-exit-vision"
@@ -345,9 +429,53 @@ func legacyOutboundTagForTrunkKind(kind string) string {
 	}
 }
 
+func enrichTrunksWithObservatory(trunks []CascadeTrunkStatus, exitID string, obsMap map[string]ObsTagSnapshot) {
+	for i := range trunks {
+		tag := strings.TrimSpace(trunks[i].OutboundTag)
+		if tag == "" {
+			tag = outboundTagForExitTrunk(exitID, trunks[i].Kind)
+			trunks[i].OutboundTag = tag
+		}
+		if obsMap == nil || trunks[i].Skipped {
+			continue
+		}
+		snap, ok := obsMap[tag]
+		if !ok {
+			if fallbackTag := outboundTagForTrunkKind(trunks[i].Kind); fallbackTag != "" {
+				if s2, ok2 := obsMap[fallbackTag]; ok2 {
+					snap, ok = s2, true
+					trunks[i].OutboundTag = fallbackTag
+				}
+			}
+		}
+		if !ok {
+			if legacyTag := legacyOutboundTagForTrunkKind(trunks[i].Kind); legacyTag != "" {
+				if s3, ok3 := obsMap[legacyTag]; ok3 {
+					snap, ok = s3, true
+					trunks[i].OutboundTag = legacyTag
+				}
+			}
+		}
+		if ok {
+			alive := snap.Alive
+			delay := snap.Delay
+			trunks[i].Alive = &alive
+			trunks[i].DelayMs = &delay
+			trunks[i].LastSeenTime = snap.LastSeenTime
+			trunks[i].LastTryTime = snap.LastTryTime
+		}
+	}
+}
+
 func (s *CascadeService) enrichStatus(st *CascadeStatus) {
 	if st == nil {
 		return
+	}
+	if st.Exits == nil {
+		st.Exits = []CascadeExitStatus{}
+	}
+	if st.Warnings == nil {
+		st.Warnings = []string{}
 	}
 	if st.XrayTrunks == nil {
 		st.XrayTrunks = []CascadeTrunkStatus{}
@@ -378,28 +506,21 @@ func (s *CascadeService) enrichStatus(st *CascadeStatus) {
 			}
 		}
 	}
-	for i := range st.XrayTrunks {
-		tag := outboundTagForTrunkKind(st.XrayTrunks[i].Kind)
-		st.XrayTrunks[i].OutboundTag = tag
-		if obsMap != nil {
-			snap, ok := obsMap[tag]
-			if !ok {
-				if legacyTag := legacyOutboundTagForTrunkKind(st.XrayTrunks[i].Kind); legacyTag != "" {
-					snap, ok = obsMap[legacyTag]
-					if ok {
-						st.XrayTrunks[i].OutboundTag = legacyTag
-					}
-				}
-			}
-			if ok {
-				alive := snap.Alive
-				delay := snap.Delay
-				st.XrayTrunks[i].Alive = &alive
-				st.XrayTrunks[i].DelayMs = &delay
-				st.XrayTrunks[i].LastSeenTime = snap.LastSeenTime
-				st.XrayTrunks[i].LastTryTime = snap.LastTryTime
-			}
+	enrichTrunksWithObservatory(st.XrayTrunks, st.ExitID, obsMap)
+	for i := range st.Exits {
+		if st.Exits[i].Warnings == nil {
+			st.Exits[i].Warnings = []string{}
 		}
+		if st.Exits[i].CascadeInbounds == nil {
+			st.Exits[i].CascadeInbounds = []CascadeInboundItem{}
+		}
+		if st.Exits[i].XrayTrunks == nil {
+			st.Exits[i].XrayTrunks = []CascadeTrunkStatus{}
+		}
+		if st.Exits[i].TrustTunnelSuite == nil {
+			st.Exits[i].TrustTunnelSuite = []CascadeTrustTunnelItem{}
+		}
+		enrichTrunksWithObservatory(st.Exits[i].XrayTrunks, st.Exits[i].ExitID, obsMap)
 	}
 }
 
@@ -420,6 +541,10 @@ func (s *CascadeService) GetStatus(ctx context.Context) (*CascadeStatus, error) 
 }
 
 func (s *CascadeService) ExportDEBundle(ctx context.Context) ([]byte, error) {
+	return s.ExportDEBundleWithOptions(ctx, false)
+}
+
+func (s *CascadeService) ExportDEBundleWithOptions(ctx context.Context, confirmActiveEntry bool) ([]byte, error) {
 	if !cascadeOpMu.TryLock() {
 		return nil, ErrCascadeBusy
 	}
@@ -449,7 +574,12 @@ func (s *CascadeService) ExportDEBundle(ctx context.Context) ([]byte, error) {
 	runCtx, cancel := context.WithTimeout(ctx, CascadeCommandTimeout)
 	defer cancel()
 
-	stdout, stderr, err := s.runner.Run(runCtx, nil, "cascade", "export-bundle", "--out", tmpPath, "--json")
+	args := []string{"cascade", "export-bundle", "--out", tmpPath}
+	if confirmActiveEntry {
+		args = append(args, "--allow-on-entry")
+	}
+	args = append(args, "--json")
+	stdout, stderr, err := s.runner.Run(runCtx, nil, args...)
 	if err != nil {
 		return nil, parseCLIError(stdout, stderr, err)
 	}
@@ -485,6 +615,18 @@ func (s *CascadeService) buildSetExitArgs(opts CascadeSetExitOptions, dryRun boo
 		"--ip-family", normFamily,
 		"--routing-preset", normRouting,
 		"--tt-preset", normRouting,
+	}
+	if eid := strings.TrimSpace(opts.ExitID); eid != "" {
+		args = append(args, "--exit-id", eid)
+	}
+	if lbl := strings.TrimSpace(opts.Label); lbl != "" {
+		args = append(args, "--label", lbl)
+	}
+	if opts.EnableXhttp != nil && !*opts.EnableXhttp {
+		args = append(args, "--no-xhttp")
+	}
+	if opts.EnableVision != nil && !*opts.EnableVision {
+		args = append(args, "--no-vision")
 	}
 	if opts.EnableTrustTunnel != nil && !*opts.EnableTrustTunnel {
 		args = append(args, "--no-trusttunnel")
@@ -587,11 +729,66 @@ func (s *CascadeService) SetExit(ctx context.Context, rawBundle []byte, ipFamily
 	})
 }
 
-func (s *CascadeService) SwitchMode(ctx context.Context, mode string) (*CascadeStatus, error) {
-	normMode, err := NormalizeCascadeMode(mode)
-	if err != nil {
-		return nil, err
+func (s *CascadeService) UpdateExit(ctx context.Context, opts CascadeUpdateExitOptions) (*CascadeStatus, error) {
+	eid := strings.TrimSpace(opts.ExitID)
+	if eid == "" {
+		return nil, fmt.Errorf("%w: exitId is required", ErrCascadeInvalidInput)
 	}
+	args := []string{"cascade", "update-exit", "--exit-id", eid}
+	if opts.Label != nil {
+		args = append(args, "--label", strings.TrimSpace(*opts.Label))
+	}
+	if strings.TrimSpace(opts.IPFamily) != "" {
+		normFamily, err := NormalizeCascadeIPFamily(opts.IPFamily)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, "--ip-family", normFamily)
+	}
+	if strings.TrimSpace(opts.RoutingPreset) != "" {
+		normRouting, err := NormalizeCascadeTTPreset(opts.RoutingPreset)
+		if err != nil {
+			return nil, err
+		}
+		args = append(args, "--routing-preset", normRouting)
+	}
+	if opts.EnableXhttp != nil {
+		if *opts.EnableXhttp {
+			args = append(args, "--with-xhttp")
+		} else {
+			args = append(args, "--no-xhttp")
+		}
+	}
+	if opts.EnableVision != nil {
+		if *opts.EnableVision {
+			args = append(args, "--with-vision")
+		} else {
+			args = append(args, "--no-vision")
+		}
+	}
+	if opts.EnableTrustTunnel != nil {
+		if *opts.EnableTrustTunnel {
+			args = append(args, "--with-trusttunnel")
+		} else {
+			args = append(args, "--no-trusttunnel")
+		}
+	}
+	if opts.EnableHysteria2 != nil {
+		if *opts.EnableHysteria2 {
+			args = append(args, "--with-hysteria2")
+		} else {
+			args = append(args, "--no-hysteria2")
+		}
+	}
+	if opts.EnableAmneziaWG != nil {
+		if *opts.EnableAmneziaWG {
+			args = append(args, "--with-amneziawg")
+		} else {
+			args = append(args, "--no-amneziawg")
+		}
+	}
+	args = append(args, "--no-restart", "--json")
+
 	if !cascadeOpMu.TryLock() {
 		return nil, ErrCascadeBusy
 	}
@@ -604,13 +801,50 @@ func (s *CascadeService) SwitchMode(ctx context.Context, mode string) (*CascadeS
 		runCtx, cancel := context.WithTimeout(ctx, CascadeCommandTimeout)
 		defer cancel()
 
-		stdout, stderr, runErr := s.runner.Run(
-			runCtx,
-			nil,
-			"cascade", "mode", normMode,
-			"--no-restart",
-			"--json",
-		)
+		stdout, stderr, runErr := s.runner.Run(runCtx, nil, args...)
+		if runErr != nil {
+			opErr = parseCLIError(stdout, stderr, runErr)
+		}
+		if s.reconcileFn != nil {
+			if recErr := s.reconcileFn(true); recErr != nil && opErr == nil {
+				opErr = recErr
+			}
+		}
+	}()
+	if opErr != nil {
+		return nil, opErr
+	}
+	return s.GetStatus(ctx)
+}
+
+func (s *CascadeService) SwitchMode(ctx context.Context, mode string) (*CascadeStatus, error) {
+	return s.SwitchModeForExit(ctx, "", mode)
+}
+
+func (s *CascadeService) SwitchModeForExit(ctx context.Context, exitID, mode string) (*CascadeStatus, error) {
+	normMode, err := NormalizeCascadeMode(mode)
+	if err != nil {
+		return nil, err
+	}
+	if !cascadeOpMu.TryLock() {
+		return nil, ErrCascadeBusy
+	}
+	defer cascadeOpMu.Unlock()
+
+	args := []string{"cascade", "mode", normMode}
+	if eid := strings.TrimSpace(exitID); eid != "" {
+		args = append(args, "--exit-id", eid)
+	}
+	args = append(args, "--no-restart", "--json")
+
+	cascadeReconcileMu.Lock()
+	var opErr error
+	func() {
+		defer cascadeReconcileMu.Unlock()
+		runCtx, cancel := context.WithTimeout(ctx, CascadeCommandTimeout)
+		defer cancel()
+
+		stdout, stderr, runErr := s.runner.Run(runCtx, nil, args...)
 		if runErr != nil {
 			opErr = parseCLIError(stdout, stderr, runErr)
 		}
@@ -656,10 +890,20 @@ func (s *CascadeService) Resync(ctx context.Context) (*CascadeStatus, error) {
 }
 
 func (s *CascadeService) Delete(ctx context.Context) (*CascadeStatus, error) {
+	return s.DeleteForExit(ctx, "")
+}
+
+func (s *CascadeService) DeleteForExit(ctx context.Context, exitID string) (*CascadeStatus, error) {
 	if !cascadeOpMu.TryLock() {
 		return nil, ErrCascadeBusy
 	}
 	defer cascadeOpMu.Unlock()
+
+	args := []string{"cascade", "delete"}
+	if eid := strings.TrimSpace(exitID); eid != "" {
+		args = append(args, "--exit-id", eid)
+	}
+	args = append(args, "--no-restart", "--json")
 
 	cascadeReconcileMu.Lock()
 	var opErr error
@@ -668,7 +912,7 @@ func (s *CascadeService) Delete(ctx context.Context) (*CascadeStatus, error) {
 		runCtx, cancel := context.WithTimeout(ctx, CascadeCommandTimeout)
 		defer cancel()
 
-		stdout, stderr, runErr := s.runner.Run(runCtx, nil, "cascade", "delete", "--no-restart", "--json")
+		stdout, stderr, runErr := s.runner.Run(runCtx, nil, args...)
 		if runErr != nil {
 			opErr = parseCLIError(stdout, stderr, runErr)
 		}
@@ -685,6 +929,10 @@ func (s *CascadeService) Delete(ctx context.Context) (*CascadeStatus, error) {
 }
 
 func (s *CascadeService) Disable(ctx context.Context, purgeState bool) (*CascadeStatus, error) {
+	return s.DisableForExit(ctx, "", purgeState)
+}
+
+func (s *CascadeService) DisableForExit(ctx context.Context, exitID string, purgeState bool) (*CascadeStatus, error) {
 	if !cascadeOpMu.TryLock() {
 		return nil, ErrCascadeBusy
 	}
@@ -697,10 +945,14 @@ func (s *CascadeService) Disable(ctx context.Context, purgeState bool) (*Cascade
 		runCtx, cancel := context.WithTimeout(ctx, CascadeCommandTimeout)
 		defer cancel()
 
-		args := []string{"cascade", "disable", "--no-restart", "--json"}
+		args := []string{"cascade", "disable"}
+		if eid := strings.TrimSpace(exitID); eid != "" {
+			args = append(args, "--exit-id", eid)
+		}
 		if purgeState {
 			args = append(args, "--purge-state")
 		}
+		args = append(args, "--no-restart", "--json")
 		stdout, stderr, runErr := s.runner.Run(runCtx, nil, args...)
 		if runErr != nil {
 			opErr = parseCLIError(stdout, stderr, runErr)
