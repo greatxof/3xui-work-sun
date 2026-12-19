@@ -46,10 +46,10 @@
 
 ---
 
-## 3. Текущее состояние проекта (Handoff — смена `2026-12-19` / подготовка патч-релиза `v1.11.1`)
+## 3. Текущее состояние проекта (Handoff — смена `2026-12-19` / релиз `v1.11.1`)
 
-- **Актуальная ветка:** `fix/v1.11.1-uninstall-and-docs` (от `main` @ `v1.11.0`, `1cb439a`; `ADR-024`).
-- **Последний опубликованный и подписанный релиз в `main`:** `v1.11.0` (`releaseStatus: "RELEASED"`, подпись `release-manifest.json.sig` валидна, GitHub Release `v1.11.0` опубликован с мультиархитектурными артефактами `amd64`/`arm64`). В ветке PR подготовлен подписанный `CANDIDATE`-манифест `v1.11.1`.
+- **Актуальная ветка:** `main` (`v1.11.1`, PR #10 смержен).
+- **Последний опубликованный и подписанный релиз в `main`:** `v1.11.1` (`releaseStatus: "RELEASED"`, подпись `release-manifest.json.sig` валидна, GitHub Release `v1.11.1` опубликован с мультиархитектурными артефактами `amd64`/`arm64`, SonarQube Cloud Quality Gate: `OK`).
 - **Что сделано в текущей смене (`v1.11.1`, `ADR-024`):**
   1. **Починен контур деинсталляции и CLI-обёртки:** добавлена секция `'uninstall'` в диспетчеры `bin/3xui-work-sun` и `web/manager/cli.py`; в `uninstall.sh` добавлены очистка всех таблиц `nftables` (`inet xui_work_sun`, `inet xui_openvpn`, `ip/ip6 xui_openvpn_nat`, `inet xui_work_sun_hy2`, `inet xui_trusttunnel`, `inet xui_trusttunnel_relay`, динамических `inet xui_awg*`) и интерфейсов `xui-awg*`, флаг `--plain` в `systemctl list-units` + зачистка `multi-user.target.wants/x-ui-{openvpn,trusttunnel}@*.service` + `systemctl reset-failed`, удаление `/etc/x-ui`, `/var/log/x-ui`, `/etc/nginx/conf.d/3xui-work-sun-preview.conf`, `/root/{exit,de}-cascade-bundle.json`, `/var/backups/3xui-work-sun`, нативный `--dry-run` и предупреждение при сбое `nginx -t`; в `release/work_sun_cli.py` устранена утечка `/tmp/.3xui-uninstall-*.sh`; в `quick-install.sh` исправлены `starterInboundCount` / лог IPv6 (`+5`, с `TRUSTTUNNEL-IPV6 :28444`) и убрано автоотключение локальных сервисов при `--cascade-bundle`.
   2. **Mock-rootfs тесты и `shellcheck`:** расширен `tests/release/test_uninstall_and_version_pin.py` (изолированный `mock-rootfs` + `mock PATH` для `● failed` Multi-Exit инстансов, всех таблиц `nftables`, WAL-бэкапа, сохранения ACME и идемпотентности) + прогон `shellcheck` в контейнере Debian 13.
@@ -57,7 +57,7 @@
   4. **Предыдущий релиз `v1.11.0` (`ADR-023`):** Вариант 1A (`vless-tls-xhttp` на `:443` с email `<trunk-email>-xhttp-tls`, по умолчанию `cascade-entry-trunk-xhttp-tls` + `vless-reality-vision` на `:443` без конфликта SNI) + Multi-Exit каскад (`1 Entry → до 8 Exits`, `cascade-state-v3`, `cascade_xhttp_routes`, `update-exit`, `--allow-on-entry`, защита `CASCADE-*` тегов в Go, 4-табличная синхронизация SQLite, канонический JSON `CASCADE-*-AMNEZIAWG-3.1`).
 
 ### 3.2. Что незавершено / в работе
-- Ветка `fix/v1.11.1-uninstall-and-docs` готова к ревью PR и выпуску подписанного патч-релиза `v1.11.1` после подтверждения владельца.
+- Незавершённых задач нет; релиз `v1.11.1` полностью опубликован, верифицирован и готов к установке/обновлению на VPS.
 
 ### 3.3. Известные баги, ограничения и техдолг
 1. **Ложные срабатывания `S1313` (Hardcoded IP) в New Code (`8` замечаний `MINOR` / `LOW`):** В `panel-src/internal/openvpn/types.go` и `release/preview_ipv6_inbounds.py` анализатор отмечает дефолтные RFC 1918 / ULA подсети туннелей (`10.8.11.0`, `10.8.12.0`) и публичные DNS-резолверы (`1.1.1.1`, `8.8.8.8`, `2606:4700:4700::1111`, `2001:4860:4860::8888`). На прохождение Quality Gate не влияют, но требуют либо вынесения в именованные константы/конфиг, либо статуса `Accepted` в UI SonarCloud.
