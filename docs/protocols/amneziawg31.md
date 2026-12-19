@@ -10,6 +10,7 @@
 - **Подсеть**: `10.88.32.0/24` (отдельные ключи, клиенты и сокет от WireGuard).
 - **Обязательные поля 3.1**: `HeaderProtectionKey` (32 байта base64), `S4` (`12..32`, по умолчанию `12`), `kernelMode: false` (Примечание: при Go JSON-сериализации `omitempty` опускает поле `"kernelMode": false`), серверный `MTU = 1420`.
 - **Профили**: генерация `.conf`, `setconf` (без `Address`/`DNS`/`MTU`) и зашифрованных `vpn://` URI через `awg` tools.
+- **Multi-Exit Каскад (`v1.11.0+`)**: на Entry-узле для каждого Exit-слота (`slot 0..7`) создаётся `CASCADE-<SLUG>-AMNEZIAWG-3.1` на порту UDP `29178+slot` с изолированной подсетью `10.88.(33+slot+offset).0/24` и канонической JSON-схемой `{"server": {...}, "clients": [...]}` (совместимой с Go `amneziawgnet` и UI-карточками).
 
 ## Zero-Downtime H01 & Негативная изоляция
 - Все CRUD-операции над пирами AWG 3.1 (`add`, `update`, `rotate`, `disable`, `enable`, `delete`) выполняются за `< 1 с` без перезапуска `xray-linux-amd64` и без потери пакетов на действующих пирах.

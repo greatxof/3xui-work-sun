@@ -53,10 +53,10 @@
 ### 4. Сохранение профиля в TrustTunnel и настройка Bypass-маршрутизации
 1. В карточке каждого готового профиля нажмите кнопку **«Открыть в TrustTunnel»** — браузер передаст системный Android Intent напрямую в приложение TrustTunnel.
 2. В открывшемся окне приложения проверьте название профиля (например, `TT-MUX443-H2` или `TT-QUIC-MOBILE`) и подтвердите сохранение. Повторите для остальных карточек.
-3. **Настройка обхода (Bypass / Split Tunneling) — особенно важно для каскада `RU → DE`:**
-   - При L4-пробросе TrustTunnel через RU VPS (`3xui-work-sun cascade`) TLS терминируется на DE VPS, поэтому разделение российских и зарубежных сайтов выполняется на стороне клиента TrustTunnel.
-   - В `import-tt.html` откройте вкладку **«Bypass РФ (RU → direct)»**, нажмите **«Скопировать список Bypass РФ»** и вставьте домены/подсети в раздел **Routing / Exclusions (Исключения / Маршрутизация)** клиента TrustTunnel.
-   - При использовании консольного `trusttunnel_client` с `.toml`, сгенерированным командой `3xui-work-sun cascade set-exit --tt-preset ru-direct`, секция `vpn_mode = "general"`, `exclusions_tcp_early_ack_enabled = true` и `exclusions = [...]` уже встроена в `.toml` автоматически.
+3. **Настройка обхода (Bypass / Split Tunneling) и работа с каскадом:**
+   - **Multi-Exit каскад (`v1.10.0+` / `v1.11.x`, `CASCADE-<SLUG>-TRUSTTUNNEL`):** маршрутизация **TT-B (server-side L7)** выполняется на Entry-узле (`[forward_protocol.socks5]` → локальный Xray SOCKS5 loopback), поэтому разделение трафика (`direct` / `cascade`) управляется на сервере и не требует ручного Bypass на клиенте.
+   - **Клиентский Bypass (опционально) и режим L4-ретранслятора (`--role ru-relay --relay-trusttunnel`):** при прямом L4-пробросе TLS терминируется на Exit VPS, и разделение маршрутов выполняется на стороне клиента TrustTunnel. В `import-tt.html` откройте вкладку **«Bypass РФ (RU → direct)»**, скопируйте список и вставьте его в раздел **Routing / Exclusions** клиента TrustTunnel.
+   - Для консольного `trusttunnel_client` можно сгенерировать `.toml` с преднастроенной секцией `vpn_mode = "general"`, `exclusions_tcp_early_ack_enabled = true` и `exclusions = [...]`.
 
 ---
 

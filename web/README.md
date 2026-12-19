@@ -11,7 +11,7 @@
   - `ekranlab-offline` — **ЭкранЛаб Offline** (26 инструментов проверки монитора и экспорт отчёта).
   - `lode-runner` — **Lode Runner • Золотые шахты** (HTML5 Canvas, 8 уровней, touch-панель).
   - `lode-runner-mac1984` — **Lode Runner — Macintosh 1984** (1-bit ретро-окно Macintosh, 8 уровней).
-- `web/manager/` — Python stdlib-модули (`registry.py`, `validator.py`, `builder.py`, `selector.py`, `deployer.py`, `rollback.py`, `nginx_integrator.py`, `cli.py`).
+- `web/manager/` — Python stdlib-модули (`registry.py`, `validator.py`, `builder.py`, `selector.py`, `deployer.py`, `rollback.py`, `nginx_integrator.py`, `admin_web.py`, `cli.py`).
 
 ## Архитектура развёртывания и атомарного переключения
 
@@ -31,4 +31,5 @@ bin/3xui-work-sun web verify
 bin/3xui-work-sun web rollback
 bin/3xui-work-sun web reset
 bin/3xui-work-sun web repair
+bin/3xui-work-sun web admin --port 18090
 ```

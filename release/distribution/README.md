@@ -22,8 +22,4 @@ archives `runtime.tar.gz` and `tools.tar.gz` in the source cache and invoke
 the source hashes and emits the compiler/package versions and binary hashes.
 The runtime module versions and hashes are recorded in upstream `go.sum`.
 
-The panel and Xray archives are acquired from official upstream GitHub
-releases at install time. No custom panel build is included. License copies
-are retained here. See the source releases for their complete upstream
-notices: [3x-ui](https://github.com/MHSanaei/3x-ui/tree/v3.11.0) and
-[Xray-core](https://github.com/XTLS/Xray-core/tree/v26.11.9).
+The custom static Pure-Go `x-ui` panel binaries (`CGO_ENABLED=0`, `modernc.org/sqlite`, `linux/amd64` and `linux/arm64`), `openvpn-errorfree`, and `trusttunnel-endpoint` (`v1.3.1`) are built and published as signed `3xui-work-sun` GitHub Release assets verified via `release-manifest.json` (Ed25519 + SHA-256). Xray archives (`Jolymmiles/Xray-core` or official `XTLS/Xray-core`) are fetched and checksum-verified at install time. License copies are retained here. See the upstream source releases for their complete notices: [3x-ui](https://github.com/MHSanaei/3x-ui/tree/v3.11.0) and [Xray-core](https://github.com/XTLS/Xray-core/tree/v26.11.9).

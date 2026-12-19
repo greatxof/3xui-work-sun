@@ -1,5 +1,8 @@
 # Stage 0 Audit Report: `3xui-work-sun`, `Jolymmiles/Xray-core` (`h2Flow` / `h2mux`), and `MHSanaei/3x-ui v3.11.0–v3.12.0`
 
+> [!NOTE]
+> **Архивный отчёт (снимок состояния на 2026-11-30, коммит `f8e2a01`).** Содержит исторические результаты аудита этапа Stage 0. Актуальное состояние проекта (`v1.11.1`), архитектура и инструкции приведены в [GEMINI.md](GEMINI.md), [ARCHITECTURE.md](ARCHITECTURE.md) и [README.md](README.md).
+
 **Target Repository:** `greatxof/3xui-work-sun`  
 **Audit Date:** 2026-11-30  
 **Base Commit Audited:** `f8e2a01` (`main`)  

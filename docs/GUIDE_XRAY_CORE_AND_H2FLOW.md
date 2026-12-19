@@ -9,18 +9,19 @@
 ## Раздел A. Установка новой версии с нуля
 
 ### 1. Требования к серверу и зависимости
-- **ОС:** Debian 13 (`trixie`, `amd64`, `systemd`) для полного 6-inbound стека и подписанного инсталлятора `install.sh`. Модуль `core` дополнительно поддерживает архитектуру `arm64` (`Xray-linux-arm64-v8a.zip`) для переключения ядер Xray.
+- **ОС:** Debian 13 (`trixie`, `amd64` и `arm64`, `systemd`).
 - **Права:** `root` (`sudo`).
 - **Сетевые порты:**
-  - `80/tcp`, `443/tcp` — Nginx + ACME TLS + `VLESS-TLS-XHTTP-H2` (P1)
-  - `8443/tcp` — `VLESS-REALITY-XHTTP-H2` (P0)
-  - `9443/tcp` — `VLESS-REALITY-VISION` (P3)
-  - `10443/tcp` — рекомендуемый порт для `xhttp-reality-encryption-xtls-h2Flow`
+  - `80/tcp`, `443/tcp` — Nginx + ACME TLS + `Nginx stream ssl_preread` (VLESS REALITY P0/P3/h2Flow, `TT-MUX443-H2` → `127.0.0.1:19445`, `VLESS-TLS-XHTTP-H2` P1 → `127.0.0.1:19441`, Self-Steal decoy `127.0.0.1:19444`)
+  - `8443/tcp`, `9443/tcp`, `10443/tcp` — по умолчанию скрыты на `127.0.0.1` за Nginx `:443` (`--hide-legacy-ports`); открываются наружу только при `--expose-legacy-ports`
+  - `443/udp` → `24443/udp` — `HYSTERIA2` (атомарный редирект `nftables`, `--udp-443-hysteria2`)
   - `51820/udp` — `WIREGUARD`
   - `29177/udp` — `AMNEZIAWG-3.1` (`kernelMode: false`)
-  - `24443/udp` — `HYSTERIA2`
+  - `41194/udp` — `OpenVPN (Error-Free)`
+  - `28443`, `28445`, `28446` (TCP+UDP) — `TrustTunnel` (`--trusttunnel-profile suite`)
+  - `20443/tcp`, `20444/tcp`, `21194/udp`, `21195/tcp`, `28444/tcp+udp` — выделенные IPv6-инбаунды при `--ipv6 enable`
   - `22/tcp` — SSH (никогда не закрывается скриптами)
-- **Зависимости на хосте:** `python3` (3.11+), `openssl`, `curl`, `sqlite3`, `systemd`. При чистой установке `install.sh` проверяет Debian 13 `amd64` и ставит/настраивает зависимости автоматически.
+- **Зависимости на хосте:** `python3` (3.11+), `openssl`, `curl`, `sqlite3`, `systemd`. При чистой установке `quick-install.sh` / `install.sh` проверяет Debian 13 и ставит/настраивает зависимости автоматически.
 
 ### 2. Базовая установка `3xui-work-sun` и проверка CLI
 
@@ -54,21 +55,26 @@ sudo ./install.sh \
 3xui-work-sun --help
 ```
 
-Ожидаемый вывод:
+Ожидаемый вывод (`bin/3xui-work-sun` поддерживает 11 разделов верхнего уровня):
 ```text
-usage: 3xui-work-sun [-h] {core,inbound,preflight,rollback,web} ...
+usage: 3xui-work-sun <section> [args...]
 
 sections:
   core       Manage Xray core profiles (upstream vs Jolymmiles h2Flow)
-  inbound    Create/verify h2Flow and OpenVPN (Error-Free) inbounds
-  preflight  Xray v26.11.9+ preflight checks and safer config apply
+  inbound    Create/verify h2Flow, OpenVPN, TrustTunnel and IPv6 inbounds
+  cascade    Configure Entry -> Exit Multi-Exit cascade relay
+  openvpn    Manage OpenVPN (Error-Free) runtime, PKI and profiles
+  trusttunnel Manage TrustTunnel endpoints and profiles
+  relay      Manage lightweight ru-relay TCP/UDP forwarder
+  preflight  Xray preflight checks and safer config apply
   rollback   List backups and safely roll back panel binary and SQLite DB
-  web        Manage multi-site web placeholders
+  uninstall  Uninstall 3xui-work-sun stack safely (--full / --dry-run)
+  web        Manage multi-site web placeholders and local Web Admin
 ```
 
 ### 3. Выбор и установка кастомного ядра `Jolymmiles/Xray-core`
 
-По умолчанию инсталлятор ставит проверенный официальный бинарник `XTLS/Xray-core` (`upstream`). Для включения `h2Flow`, `h2mux`/`sing-mux`, `Mux.Cool` KeepAlive и мягкой проверки `requireMlkem: false` переключитесь на профиль `jolymmiles-h2flow`:
+Установщик `quick-install.sh` по умолчанию устанавливает профиль `jolymmiles-h2flow` (для `h2Flow`, `h2mux`/`sing-mux`, `Mux.Cool` KeepAlive и `requireMlkem: false`). При установке базового слоя через `install.sh` или для ручного переключения между `upstream` и `jolymmiles-h2flow` используйте:
 
 ```bash
 3xui-work-sun core list
@@ -143,24 +149,23 @@ sudo 3xui-work-sun inbound create-h2flow \
 > **Почему `clients[].flow` всегда пустой (`""`, `disableFlow: true`):**  
 > Поток `xtls-rprx-vision` работает **только** поверх `raw`/`tcp` и несовместим с транспортом `xhttp`. В этом пресете защита и производительность обеспечиваются комбинацией `xhttp` (`stream-up`) + `REALITY` + постквантовым `VLESS Encryption` (`xray vlessenc`, `mlkem768x25519plus`) + `h2Flow` (контроль HTTP/2 окон) + серверным `h2mux` / `Mux.Cool` KeepAlive (`muxKeepAliveSecs`, `muxKeepAliveBytes`).
 
-#### 4.2. Штатные 8 инбаундов и фаервол
+#### 4.2. Штатные 9 протоколов (12 IPv4 + 5 IPv6 инбаундов) и фаервол
 
-После установки в одну команду (`quick-install.sh`) уже развёрнуты все 8 стартовых инбаундов: `VLESS-REALITY-XHTTP-H2` (`8443/tcp`), `VLESS-TLS-XHTTP-H2` (`443/tcp`), `VLESS-REALITY-VISION` (`9443/tcp`), `WIREGUARD` (`51820/udp`), `AMNEZIAWG-3.1` (`29177/udp`), `HYSTERIA2` (`24443/udp`), `XHTTP-REALITY-ENC-H2FLOW` (`10443/tcp`) и `OpenVPN (Error-Free)` (`41194/udp`). При использовании `ufw` или `nftables` откройте нужные порты (не затрагивая `22/tcp`):
+После установки в одну команду (`quick-install.sh`) уже развёрнуты **все 9 базовых протоколов** (12 IPv4-инбаундов при `--trusttunnel-profile suite`, плюс 5 выделенных IPv6-инбаундов при `--ipv6 enable`). При режиме по умолчанию (`--hide-legacy-ports`) порты `8443/9443/10443` привязаны к `127.0.0.1` за Nginx `:443`, а `UDP 443 -> 24443` перенаправляется через `nftables`. При использовании `ufw` или `nftables` откройте нужные внешние порты (не затрагивая `22/tcp`):
 
 ```bash
-# Пример для UFW (если включён):
+# Пример для UFW (если включён, в режиме --hide-legacy-ports):
 sudo ufw allow 80/tcp
 sudo ufw allow 443/tcp
-sudo ufw allow 8443/tcp
-sudo ufw allow 9443/tcp
-sudo ufw allow 10443/tcp
+sudo ufw allow 443/udp
 sudo ufw allow 24443/udp
 sudo ufw allow 29177/udp
 sudo ufw allow 51820/udp
 sudo ufw allow 41194/udp
-
-# Или точечно в nftables (inet filter input):
-sudo nft add rule inet filter input tcp dport 10443 accept
+sudo ufw allow 28443/tcp && sudo ufw allow 28443/udp
+sudo ufw allow 28445/tcp && sudo ufw allow 28445/udp
+sudo ufw allow 28446/tcp && sudo ufw allow 28446/udp
+# Если используется --expose-legacy-ports, дополнительно откройте 8443/tcp, 9443/tcp, 10443/tcp.
 ```
 
 ### 5. Проверка после установки, Web Admin и экспорт клиентов
@@ -226,17 +231,17 @@ chmod 0600 "$BDIR"/*.json "$BDIR"/*.service
 
 ### 2. Обновление кода, модулей CLI и Web-панели без потери пользователей
 
-Обновите локальную копию репозитория и скопируйте обновлённые Python-модули в `/opt/3xui-work-sun/` (база данных `/var/lib/3xui-pro-fork/x-ui.db`, сертификаты, UUID и пиры не затрагиваются):
+Рекомендуемый способ обновления — запуск `quick-install.sh --upgrade` (автоматически обновляет все модули `/opt/3xui-work-sun/`, бинарники панели, Xray, OpenVPN и TrustTunnel с проверкой Ed25519 + SHA-256 и автоматическим откатом). Если нужно вручную синхронизировать все Python-модули из локального клона репозитория (база данных `/var/lib/3xui-pro-fork/x-ui.db`, сертификаты, UUID и пиры не затрагиваются):
 
 ```bash
 git pull --ff-only origin main
-cp -f release/path_safety.py release/xray_core_manager.py release/xray_preflight.py release/inbound_h2flow.py release/work_sun_cli.py /opt/3xui-work-sun/release/
-cp -f web/manager/admin_web.py web/manager/cli.py /opt/3xui-work-sun/web/manager/
+cp -f release/*.py /opt/3xui-work-sun/release/
+cp -f web/manager/*.py /opt/3xui-work-sun/web/manager/
 cp -f bin/3xui-work-sun /opt/3xui-work-sun/bin/3xui-work-sun
 chmod 0755 /opt/3xui-work-sun/bin/3xui-work-sun
 chmod 0644 /opt/3xui-work-sun/release/*.py /opt/3xui-work-sun/web/manager/*.py
 
-# Проверка, что системный враппер видит новые команды:
+# Проверка, что системный враппер видит актуальные команды:
 3xui-work-sun --help
 ```
 
@@ -293,7 +298,12 @@ sudo 3xui-work-sun inbound verify-h2flow --repair --json
   ```bash
   sudo 3xui-work-sun core rollback --json
   ```
-- **Полный откат из бэкапа (если нужно вернуть состояние до обновления):**
+- **Откат через встроенный CLI (`3xui-work-sun rollback`):**
+  ```bash
+  sudo 3xui-work-sun rollback list
+  sudo 3xui-work-sun rollback restore --latest --yes
+  ```
+- **Ручной откат из каталога бэкапа `$BDIR` (если делали ручной снапшот):**
   ```bash
   systemctl stop 3xui-pro-fork.service
   cp -a "$BDIR/xray-linux-amd64" /opt/3xui-pro-fork/panel/bin/xray-linux-amd64

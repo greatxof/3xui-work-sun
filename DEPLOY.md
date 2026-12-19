@@ -10,7 +10,7 @@
 |---|---|---|
 | **Local Dev** | Linux / macOS / Windows (WSL2 / PowerShell) | Разработка кода `panel-src/`, `release/`, `web/`, запуск оффлайн unit-тестов, статического анализа и локальная сборка артефактов. Без мутации хостового `systemd`/`nftables`. |
 | **Lab / Staging VM** | Одноразовая VM **Debian 13 (`trixie`)** `amd64` / `arm64` (QEMU/KVM или облачный стенд) | Предрелизная проверка `quick-install.sh`, `--upgrade`, `--ipv6 enable`, `SafeUpdater` (`H04`), матрицы MTU и аварийного восстановления до выкатки на боевые узлы. |
-| **Production VPS (`server`)** | **Debian 13 (`trixie`, `systemd`)**, `amd64` или `arm64`, `>= 512 MiB` свободно на диске, `>= 128 MiB` RAM | Боевой VPN-сервер с публичным IPv4 (и опционально глобальным IPv6 `/64`), двумя DNS-записями (`MAIN_DOMAIN` и `SUB_DOMAIN`), ACME TLS, панелью `x-ui` и 9 (или 14 при Dual-Stack) инбаундами. |
+| **Production VPS (`server`)** | **Debian 13 (`trixie`, `systemd`)**, `amd64` или `arm64`, `>= 512 MiB` свободно на диске, `>= 128 MiB` RAM | Боевой VPN-сервер с публичным IPv4 (и опционально глобальным IPv6 `/64`), двумя DNS-записями (`MAIN_DOMAIN` и `SUB_DOMAIN`), ACME TLS, панелью `x-ui` и 9 базовыми протоколами (12 стартовых IPv4 инбаундов при `suite` / 9 при `single`, плюс 5 IPv6 при `--ipv6 enable` = до 17 инбаундов). |
 | **RU-Relay Node (`ru-relay`)** | **Debian 13 (`trixie`, `systemd`)** | Минимальный транзитный ретранслятор TCP/UDP `:443` (`Nginx stream`) перед зарубежным `Production VPS` без локальной панели, БД и сертификатов. |
 
 ---
@@ -32,7 +32,7 @@
 
 ### Контур А. Пошаговый выпуск нового релиза (`vX.Y.Z`)
 
-Поскольку CI проверяет подпись манифеста на каждом пуше (`release-verify.yml`), а финальные бинарники `x-ui-linux-{amd64,arm64}` и `openvpn-errorfree-linux-{amd64,arm64}` собираются в GitHub Actions при пуше тега `vX.Y.Z` (`build-release.yml`), выпуск выполняется строго в две фазы:
+Поскольку CI проверяет подпись манифеста на каждом пуше (`release-verify.yml`), а финальные бинарники `x-ui-linux-{amd64,arm64}`, `openvpn-errorfree-linux-{amd64,arm64}` и `trusttunnel-endpoint-linux-{amd64,arm64}` собираются и верифицируются в GitHub Actions при пуше тега `vX.Y.Z` (`build-release.yml`), выпуск выполняется строго в две фазы:
 
 ```bash
 # Фаза 1: Подготовка и пуш подписанного CANDIDATE-манифеста + тега
@@ -90,33 +90,36 @@ rm -rf /tmp/release-vX.Y.Z
 curl -fsSLO https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh
 bash quick-install.sh --domain example.com --sub-domain sub.example.com --dry-run
 
-# 2. Чистая установка (IPv4-only, 8 стартовых инбаундов):
+# 2. Чистая установка (IPv4-only, 9 базовых протоколов / 12 стартовых инбаундов с 4-профильным TrustTunnel suite):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
   --domain example.com --sub-domain sub.example.com --acme-email admin@example.com --web-placeholder xonix
 
-# 3. Чистая установка с полным Dual-Stack IPv6 (8 базовых + 4 выделенных IPv6-инбаунда + NAT66):
+# 3. Чистая установка с полным Dual-Stack IPv6 (12 IPv4 + 5 выделенных IPv6-инбаундов + NAT66 = 17):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
   --domain example.com --sub-domain sub.example.com --acme-email admin@example.com --ipv6 enable
 
-# 4. Безопасное идемпотентное обновление существующего боевого сервера (создаёт бэкап, сохраняет БД/PKI/клиентов):
+# 4. Безопасное идемпотентное обновление (или пиннинг версии / контролируемый даунгрейд):
+# ВАЖНО для каскадных пар: всегда обновляйте сначала Exit-узлы, затем Entry-узел!
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade
-# (или с одновременным включением выделенных IPv6-инбаундов: --upgrade --ipv6 enable)
+# Фиксация точного подписанного тега (fail-closed):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade --version v1.11.1
+# Контролируемый даунгрейд с предварительным SQLite-бэкапом:
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade --version v1.11.0 --allow-downgrade
 
-# 5. Развёртывание каскадной пары DE VPS -> RU VPS (ADR-020 / ADR-021):
-# Вариант A — из браузера через панель (v1.9.0+): откройте раздел «Каскад (RU -> DE)» (/panel/cascade) на DE VPS,
-# скачайте de-cascade-bundle.json и загрузите его в том же разделе на RU VPS (без похода по SSH).
-# Вариант B — через CLI: на DE VPS выгрузить 0600 бандл спаривания:
-sudo 3xui-work-sun cascade export-bundle --out /root/de-cascade-bundle.json
-# На RU VPS: развернуть полный каскадный узел (или переключить DE командой `3xui-work-sun cascade set-exit`):
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
-  --domain ru.example.com --sub-domain sub-ru.example.com --acme-email admin@example.com \
-  --cascade-bundle /root/de-cascade-bundle.json
+# 5. Развёртывание Multi-Exit каскада (1 Entry -> до 8 Exits, ADR-022 / ADR-023):
+# Вариант A — из браузера через панель: откройте раздел «Каскад» (/panel/cascade) на Exit VPS,
+# скачайте exit-cascade-bundle.json и добавьте выход в том же разделе на Entry VPS.
+# Вариант B — через CLI: на Exit VPS выгрузить 0600 бандл спаривания (на активном Entry добавить --allow-on-entry):
+sudo 3xui-work-sun cascade export-bundle --out /root/exit-cascade-bundle.json
+# На Entry VPS: добавить/обновить Exit (или изменить настройки без перевыгрузки бандла через `cascade update-exit`):
+sudo 3xui-work-sun cascade set-exit --bundle /root/exit-cascade-bundle.json --exit-id eu1 --label "EU-1" --ip-family ipv4 --routing-preset ru-direct --json
+sudo 3xui-work-sun cascade update-exit --exit-id eu1 --with-hysteria2 --json
 
 # 6. Развёртывание лёгкого транзитного узла (RU-Relay):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
   --role ru-relay --domain relay.example.com --upstream 198.51.100.10:443 --relay-trusttunnel
 
-# 6. Пост-деплойная верификация целостности установленного релиза (H05) на VPS:
+# 7. Пост-деплойная верификация целостности установленного релиза (H05) на VPS:
 python3 /opt/3xui-work-sun/scripts/verify_release_consistency.py \
   --installed \
   --prefix /opt/3xui-pro-fork \
@@ -125,6 +128,12 @@ python3 /opt/3xui-work-sun/scripts/verify_release_consistency.py \
   --pubkey /opt/3xui-work-sun/configs/release/release-signing-pub.pem \
   --systemd-unit 3xui-pro-fork.service \
   --require-signature
+
+# 8. Безопасное полное удаление стека (ACME /var/lib/3xui-preview-acme сохраняется по умолчанию):
+sudo /opt/3xui-work-sun/uninstall.sh --confirm-uninstall --purge-data --confirm-purge-data --dry-run
+sudo 3xui-work-sun uninstall --full --yes
+# или удалённо одной командой:
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --uninstall --yes
 ```
 
 Для оффлайн-обновления из заранее скачанного локального бандла также доступен 9-стадийный оркестратор `./upgrade.sh` (`release/safe_updater.py`, см. [docs/UPGRADE_AND_ROLLBACK.md](docs/UPGRADE_AND_ROLLBACK.md)).
@@ -136,9 +145,9 @@ python3 /opt/3xui-work-sun/scripts/verify_release_consistency.py \
 | Название секрета / параметра | Где используется | Назначение |
 |---|---|---|
 | `secrets.GITHUB_TOKEN` | GitHub Actions (`build-release.yml`) | Автоматический токен GitHub для создания релиза и загрузки артефактов при пуше тега `v*` |
-| Внешний файл ключа `--signing-key` | Локальная машина релиз-менеджера (вне репозитория) | Приватный ключ `Ed25519` для подписания `release-manifest.json.sig` |
+| Внешний файл ключа `--sign-key` | Локальная машина релиз-менеджера (вне репозитория) | Приватный ключ `Ed25519` для подписания `release-manifest.json.sig` |
 | `GH_TOKEN` / `GITHUB_TOKEN` | Опционально на VPS или у релиз-менеджера | Обход анонимного rate-limit GitHub API при скачивании релизных ассетов и вызовах `gh release` |
-| `XUI_VERSION` | Опционально на VPS (`quick-install.sh`) | Фиксация конкретного тега версии (например `v1.5.5` вместо `latest`) |
+| `XUI_VERSION` / `--version <tag>` | Опционально на VPS (`quick-install.sh`) | Fail-closed фиксация конкретного подписанного тега версии (например `v1.11.1` вместо `latest`; даунгрейд требует `--allow-downgrade`) |
 | `--domain`, `--sub-domain`, `--acme-email` | CLI аргументы `quick-install.sh` при clean install | Публичные FQDN узла и контактный адрес для выпуска SAN-сертификата Let's Encrypt |
 
 ---
@@ -165,6 +174,13 @@ sudo 3xui-work-sun core rollback --json
 
 # 4. Мгновенный откат только активной HTML5 веб-заглушки (без рестарта панели и Xray):
 sudo 3xui-work-sun web rollback --reload-nginx
+
+# 5. Восстановление синхронизации Nginx/Xray каскада или чистый возврат в standalone:
+sudo 3xui-work-sun cascade resync --json
+sudo 3xui-work-sun cascade delete --exit-id <slug|all> --json
+
+# 6. Контролируемый даунгрейд на предыдущий подписанный тег:
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade --version v1.11.0 --allow-downgrade
 ```
 
 ---
@@ -178,7 +194,7 @@ sudo 3xui-work-sun web rollback --reload-nginx
    - проверка компиляции всех `.py` файлов;
    - сканирование секретов, БД, путей ОС и `CRLF` (`scripts/secret_scan.py --root .`);
    - полный прогон 6 оффлайн-сьютов Python внутри эталонного контейнера Debian 13 (`python:3.13-slim-trixie`);
-   - сборка и прогон Go-тестов с `CGO_ENABLED=0` (`go vet`, `config`, `database`, `amneziawgnet`, `openvpn`, `sub`, `service`, `TestVersionLdflagsInjection`, кросс-сборка `linux/amd64` и `linux/arm64`).
+   - сборка и прогон Go-тестов с `CGO_ENABLED=0` (`go vet`, `config`, `database`, `amneziawgnet`, `openvpn`, `trusttunnel`, `sub`, `service`, `controller`, `TestVersionLdflagsInjection`, кросс-сборка `linux/amd64` и `linux/arm64`).
 2. **[web-placeholders-ci.yml](.github/workflows/web-placeholders-ci.yml)** *(на каждый `push` и `pull_request` в `main`)*:
    - побайтовая сверка `SHA-256` и размеров всех 5 HTML5-заглушек с `web/placeholders/registry.json`;
    - запуск `tests/web` и полный smoke-цикл CLI `bin/3xui-work-sun web` (`list`, `set`, `verify`, `rollback`, `reset`, `status`).
@@ -207,7 +223,8 @@ sudo 3xui-work-sun web rollback --reload-nginx
 
 | Версия | Дата | Ключевые изменения деплоя и решённые эксплуатационные проблемы |
 |---|---|---|
-| **`v1.11.0`** | `2026-12-18` | Вариант 1A (`vless-tls-xhttp` + `vless-reality-vision` на `:443` без конфликта SNI, уникальный email `cascade-trunk-xhttp-tls`, авто-исключение легаси-коллизии `v1.10.0`) + Multi-Exit каскад (`cascade-state-v3`, до 8 независимых выходов, `cascade_xhttp_routes`, `POST /panel/api/cascade/update-exit`, `--allow-on-entry`, защита `CASCADE-*` тегов в `UpdateInbound`, 4-табличная синхронизация SQLite, канонический JSON AWG и фильтрация правил по `inboundTag`, `ADR-023`). |
+| **`v1.11.1`** | `2026-12-19` | Полный аудит и исправление контура деинсталляции (`ADR-024`): починка диспетчеров `3xui-work-sun uninstall` (`bin/3xui-work-sun`, `web/manager/cli.py`), очистка всех таблиц `nftables` (`inet xui_work_sun`, `inet xui_openvpn`, `ip/ip6 xui_openvpn_nat`, динамических `inet xui_awg*` и `xui-awg*`), `systemctl list-units --plain` + чистка `multi-user.target.wants/x-ui-*@*.service` + `reset-failed`, удаление `/etc/x-ui`, `/var/log/x-ui`, `/root/{exit,de}-cascade-bundle.json`, `/var/backups/3xui-work-sun`, нативный `uninstall.sh --dry-run`, устранение утечки `/tmp/.3xui-uninstall-*.sh`, сохранение локальных `OpenVPN`/`TrustTunnel` при `quick-install.sh --cascade-bundle` и полная синхронизация всей документации репозитория. |
+| **`v1.11.0`** | `2026-12-18` | Вариант 1A (`vless-tls-xhttp` + `vless-reality-vision` на `:443` без конфликта SNI, уникальный email `<trunk-email>-xhttp-tls`, по умолчанию `cascade-entry-trunk-xhttp-tls`, авто-исключение легаси-коллизии `v1.10.0`) + Multi-Exit каскад (`cascade-state-v3`, до 8 независимых выходов, `cascade_xhttp_routes`, `POST /panel/api/cascade/update-exit`, `--allow-on-entry`, защита `CASCADE-*` тегов в `UpdateInbound`, 4-табличная синхронизация SQLite, канонический JSON AWG и фильтрация правил по `inboundTag`, `ADR-023`). |
 | **`v1.10.0`** | `2026-12-16` | Каскад v2 (`ADR-022`): выделенные `CASCADE-*` инбаунды и нативный `CASCADE-TRUSTTUNNEL` (TT-B `[forward_protocol.socks5]` → Xray loopback `auth=password`) без отключения локальных сервисов, `CascadeTransaction` + `resync`/`delete`, `<AppSidebar />` на `/panel/cascade`, полный деинсталлятор (`quick-install.sh --uninstall`, `3xui-work-sun uninstall --full`, ACME сохраняется по умолчанию) и fail-closed `--version <tag>` (`refs/tags/<tag>.tar.gz`, проверка всех `releaseFiles` SHA-256, `--allow-downgrade`). |
 | **`v1.9.0`** | `2026-12-16` | Веб-интерфейс управления каскадом `/panel/cascade` и REST API `/panel/api/cascade/*` (`ADR-021`) с in-process `Reconcile()` без рестарта `MainPID`. |
 | **`v1.8.0`** | `2026-12-16` | Нативный каскад Xray L7 + TrustTunnel L4 (`ADR-020`), CLI `3xui-work-sun cascade` и синхронизация `uninstall.sh`. |

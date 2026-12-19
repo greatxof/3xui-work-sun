@@ -1,5 +1,8 @@
 # Candidate only — not a release
 
+> [!NOTE]
+> **Archived document (early candidate era).** Preserved for historical reference on the original disposable-VM candidate installer. For current production deployment (`v1.11.1`), see [../README.md](../README.md), [../docs/INSTALLATION.md](../docs/INSTALLATION.md), and [../DEPLOY.md](../DEPLOY.md).
+
 This candidate contains the pinned panel, Xray and AWG executables. It does not
 implement a safe upgrade or rollback or the required ordinary WireGuard inbound.
 The separate AWG service and fresh installer passed a scoped disposable Debian

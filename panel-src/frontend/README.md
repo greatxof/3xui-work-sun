@@ -44,8 +44,8 @@ production-style links work without round-tripping through Go.
 | `npm run gen:api` | Build `public/openapi.json` from `pages/api-docs/endpoints.ts` |
 | `npm run gen:zod` | Run the Go-side openapigen tool → `src/generated/{zod,types,schemas,examples}.ts` |
 
-CI runs `typecheck`, `lint`, `format:check`, `test`, `build`, and
-`build-storybook` on every PR (see `../.github/workflows/ci.yml`).
+CI runs `typecheck`, `lint`, `test`, and `build` on every PR (see
+`../../.github/workflows/core-ci.yml` and `../../TESTING.md`).
 
 ### One-off: scan for deprecated APIs
 
@@ -103,10 +103,11 @@ frontend/
 └── src/
     ├── entries/         # Per-page bootstrap (createRoot + render)
     ├── main.tsx         # Shared root for the admin SPA (index.html)
-    ├── routes.tsx       # react-router routes mounted under /panel/
-    ├── pages/           # One folder per route, page component + helpers
+    ├── routes/
+    │   └── panelRoutes.tsx  # react-router routes mounted under /panel/
+    ├── pages/               # One folder per route, page component + helpers
     │   ├── index/, login/, inbounds/, clients/, xray/, nodes/,
-    │   ├── settings/, api-docs/, sub/
+    │   ├── cascade/, settings/, api-docs/, sub/
     ├── layouts/         # AdminLayout (sidebar + header + outlet)
     ├── components/      # Cross-page React components (+ co-located *.stories.tsx)
     ├── hooks/           # useClients, useTheme, useWebSocket, …
@@ -212,11 +213,8 @@ via `import.meta.glob`.
 ## Storybook
 
 Reusable components in `src/components/` are developed and documented in
-**Storybook** (`@storybook/react-vite`). It is a component workbench, not part
-of the shipped panel — nothing here is embedded into the Go binary. The built
-Storybook is published with the docs site at
-[docs.sanaei.dev/storybook](https://docs.sanaei.dev/storybook/) by
-`.github/workflows/docs-deploy.yml`.
+**Storybook** (`@storybook/react-vite`). It is a local component workbench, not
+part of the shipped panel — nothing here is embedded into the Go binary.
 
 ```sh
 npm run storybook        # dev server on http://localhost:6006
@@ -242,10 +240,10 @@ Conventions for a story:
 ## Adding a new page
 
 Most new routes go inside the admin SPA (`index.html`) via
-`routes.tsx` — no new HTML or Vite entry needed.
+`src/routes/panelRoutes.tsx` — no new HTML or Vite entry needed.
 
 1. Add the page component under `src/pages/<page>/`.
-2. Register it in `src/routes.tsx` under the `/panel/...` tree.
+2. Register it in `src/routes/panelRoutes.tsx` under the `/panel/...` tree.
 3. If you need a brand-new top-level bundle (login-style standalone
    page), add the HTML at `frontend/<page>.html`, an entry at
    `src/entries/<page>.tsx`, and register it in `rollupOptions.input`

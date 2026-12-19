@@ -527,10 +527,10 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
         self.assertEqual(r_v4.returncode, 0, r_v4.stderr)
         p_v4 = json.loads(r_v4.stdout)
         self.assertFalse(p_v4['dedicatedIpv6Inbounds'])
-        self.assertEqual(p_v4['starterInboundCount'], 8)
+        self.assertEqual(p_v4['starterInboundCount'], 12)
         self.assertFalse(any('create-ipv6' in a for a in p_v4['actions']))
 
-        # --ipv6 enable clean install: 8 + 4 = 12 starter inbounds and create-ipv6 action
+        # --ipv6 enable clean install: 12 IPv4 + 5 IPv6 = 17 starter inbounds and create-ipv6 action
         r_v6 = subprocess.run(
             [
                 bash_bin, str(SCRIPT_PATH),
@@ -543,9 +543,9 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
         p_v6 = json.loads(r_v6.stdout)
         self.assertTrue(p_v6['dedicatedIpv6Inbounds'])
         self.assertEqual(p_v6['ipv6Mode'], 'enable')
-        self.assertEqual(p_v6['starterInboundCount'], 12)
+        self.assertEqual(p_v6['starterInboundCount'], 17)
         self.assertTrue(any('create-ipv6' in a for a in p_v6['actions']))
-        self.assertTrue(any('OPENVPN-UDP-IPV6' in a and 'OPENVPN-TCP-IPV6' in a for a in p_v6['actions']))
+        self.assertTrue(any('OPENVPN-UDP-IPV6' in a and 'OPENVPN-TCP-IPV6' in a and 'TRUSTTUNNEL-IPV6' in a for a in p_v6['actions']))
 
         # --upgrade --ipv6 enable: includes idempotent create-ipv6 action
         r_upg = subprocess.run(

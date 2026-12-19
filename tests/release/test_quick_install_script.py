@@ -64,7 +64,7 @@ class QuickInstallScriptTests(unittest.TestCase):
         ):
             self.assertIn(flag, help_res.stdout)
 
-        # Clean install dry-run enables full 8-inbound stack out of the box (incl. h2Flow + OpenVPN)
+        # Clean install dry-run enables full 12-inbound IPv4 stack out of the box (6 base + h2Flow + OpenVPN + 4 TrustTunnel suite)
         dr_clean = subprocess.run(
             [bash_bin, str(SCRIPT_PATH), '--domain', 'vpn.example.com', '--sub-domain', 'sub.example.com', '--dry-run'],
             capture_output=True, text=True, env=env,
@@ -78,10 +78,10 @@ class QuickInstallScriptTests(unittest.TestCase):
         self.assertTrue(payload1['withH2FlowInbound'])
         self.assertTrue(payload1['withOpenVPNInbound'])
         self.assertEqual(payload1['openVPNPort'], 41194)
-        self.assertEqual(payload1['starterInboundCount'], 8)
+        self.assertEqual(payload1['starterInboundCount'], 12)
         self.assertTrue(any('create-openvpn' in a for a in payload1['actions']))
 
-        # --no-openvpn skips OpenVPN while keeping 7 inbounds
+        # --no-openvpn skips OpenVPN while keeping 11 inbounds (6 base + h2Flow + 4 TrustTunnel suite)
         dr_no_ovpn = subprocess.run(
             [bash_bin, str(SCRIPT_PATH), '--domain', 'vpn.example.com', '--sub-domain', 'sub.example.com', '--no-openvpn', '--dry-run'],
             capture_output=True, text=True, env=env,
@@ -90,7 +90,7 @@ class QuickInstallScriptTests(unittest.TestCase):
         payload_no_ovpn = json.loads(dr_no_ovpn.stdout)
         self.assertFalse(payload_no_ovpn['withOpenVPNInbound'])
         self.assertTrue(payload_no_ovpn['withH2FlowInbound'])
-        self.assertEqual(payload_no_ovpn['starterInboundCount'], 7)
+        self.assertEqual(payload_no_ovpn['starterInboundCount'], 11)
 
         # --no-starter-inbounds keeps only 6 base inbounds
         dr_base6 = subprocess.run(

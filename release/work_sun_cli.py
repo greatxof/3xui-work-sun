@@ -1239,13 +1239,17 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 import os as _os
                 import shutil as _shutil
+                import subprocess as _subprocess
                 import tempfile as _tempfile
                 fd, tmp_script = _tempfile.mkstemp(prefix='.3xui-uninstall-', suffix='.sh')
                 _os.close(fd)
-                _shutil.copyfile(script_src, tmp_script)
-                _os.chmod(tmp_script, 0o700)
-                _os.execv('/bin/sh', ['/bin/sh', tmp_script, *u_args])
-                return 0
+                try:
+                    _shutil.copyfile(script_src, tmp_script)
+                    _os.chmod(tmp_script, 0o700)
+                    proc = _subprocess.run(['/bin/sh', tmp_script, *u_args], check=False)
+                    return int(proc.returncode)
+                finally:
+                    Path(tmp_script).unlink(missing_ok=True)
         else:
             parser.error(f'unsupported section: {args.section}')
             return 2
