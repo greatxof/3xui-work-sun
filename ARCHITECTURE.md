@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — Архитектура Проекта `3xui-work-sun`
 
-Этот документ описывает общую архитектуру системы, зоны ответственности ключевых модулей, потоки данных и неизменяемые технические ограничения проекта `3xui-work-sun` (`v1.7.0`). Главный документ проекта — [GEMINI.md](GEMINI.md). Дополнительные детали по подсистемам доступны в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) и [docs/hardening01/](docs/hardening01/).
+Этот документ описывает общую архитектуру системы, зоны ответственности ключевых модулей, потоки данных и неизменяемые технические ограничения проекта `3xui-work-sun` (`v1.11.1`). Главный документ проекта — [GEMINI.md](GEMINI.md). Дополнительные детали по подсистемам доступны в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) и [docs/hardening01/](docs/hardening01/).
 
 ---
 
@@ -24,19 +24,23 @@ flowchart LR
 
     NGINX -->|"Self-Steal / Decoy HTTPS"| WEB["/var/www/3xui-work-sun/active (HTML5 Placeholder)"]
     NGINX -->|"XHTTP stream-up"| XRAY_P1["Xray Child: P1 VLESS XHTTP TLS (127.0.0.1:19441)"]
+    NGINX -->|"cascade_xhttp_routes /cx-slug-rand/"| XRAY_CAS["Xray Child: CASCADE-SLUG-VLESS-XHTTP-TLS (127.0.0.1:19446+slot)"]
     NGINX -->|"ssl_preread -> loopback"| XRAY_REALITY["Xray Child: P0/P3/h2Flow REALITY (8443/9443/10443)"]
     NGINX -->|"ssl_preread mux443 SNI -> L4 TCP"| TT_MUX["x-ui-trusttunnel@ID: TT-MUX443-H2 (127.0.0.1:19445)"]
     NGINX -->|"https://main/<panel_path>/"| PANEL_UI["x-ui Web/API (127.0.0.1:<webPort>)"]
     NGINX -->|"https://sub/{sub,json,clash,mihomo}/"| PANEL_SUB["x-ui Sub Server (127.0.0.1:2096)"]
 
-    AWG -->|"Hot gRPC SOCKS5 Loopback"| XRAY_CORE["Jolymmiles / Upstream Xray-core"]
+    WAN -->|"CASCADE-SLUG-TRUSTTUNNEL (29443+slot)"| TT_CAS["x-ui-trusttunnel@ID (TT-B socks5 -> 127.0.0.1:62900+id)"]
+    TT_CAS -->|"Loopback SOCKS5 (auth=password, udp=true)"| XRAY_CORE["Jolymmiles / Upstream Xray-core (exit-slug-balancer)"]
+    XRAY_CAS -->|"exit-slug-xhttp (:443 TLS) + exit-slug-vision (:443 REALITY)"| EXIT_VPS["Exit VPS (до 8 независимых Exits)"]
+    AWG -->|"Hot gRPC SOCKS5 Loopback"| XRAY_CORE
     PANEL_UI <-->|"Pure-Go modernc.org/sqlite (WAL)"| DB[("/var/lib/3xui-pro-fork/x-ui.db")]
 ```
 
 ### Поддерживаемые роли развёртывания
-1. **`--role server` (по умолчанию):** Полноценный VPN-узел с панелью `x-ui`, SQLite БД, двухдоменным `Nginx` + ACME SAN TLS, веб-заглушкой, 9 стартовыми IPv4-инбаундами (включая `OpenVPN Error-Free` и `TrustTunnel`) и (при `--ipv6 enable`) 5 выделенными IPv6-инбаундами (`SubSortIndex` `1..14`).
-2. **`--role server` + каскадный режим (`--cascade-bundle` / `3xui-work-sun cascade`, `ADR-020`):** Полноценный RU VPS с панелью `x-ui`, серверным L7 split-routing в Xray (`RU → direct`, нероссийский трафик → fail-closed `de-exit` XHTTP + Vision на DE VPS, `domainStrategy: AsIs` + `sniffing routeOnly`), прозрачным L4-пробросом `TrustTunnel suite` через единый `Nginx stream` (`:443` `ssl_preread` + `28443/28445/28446/28444`) и `nftables` `inet xui_trusttunnel_relay`, а также выдачей переписанных профилей `TrustTunnel` (`ru-direct` preset) активным `subId` RU-панели.
-3. **`--role ru-relay`:** Лёгкий транзитный узел (`release/ru_relay.py`) — прозрачный `Nginx stream` TCP/UDP `:443` (и опционально `--relay-trusttunnel` для `28443..28446`) ретранслятор до зарубежного `--upstream` без установки панели, SQLite и ACME.
+1. **`--role server` (по умолчанию):** Полноценный VPN-узел с панелью `x-ui`, SQLite БД, двухдоменным `Nginx` + ACME SAN TLS, веб-заглушкой, 9 базовыми протоколами (12 стартовых IPv4-инбаундов при `--trusttunnel-profile suite`, 9 при `single`) и (при `--ipv6 enable`) 5 выделенными IPv6-инбаундами (`SubSortIndex` `1..17`).
+2. **`--role server` + Multi-Exit каскад (`--cascade-bundle` / `3xui-work-sun cascade` / `/panel/cascade`, `ADR-022` / `ADR-023`):** Полноценный входной узел (**Entry / Relay**) с поддержкой **до 8 независимых выходных узлов (Exits)** в `cascade-state-v3` (`slot 0..7`), детерминированным аллокатором портов/подсетей/путей Nginx (`cascade_xhttp_routes`) и выделенными инбаундами `CASCADE-<SLUG>-*` (`SubSortIndex` `18 + slot*5 .. 22 + slot*5`, включая нативный `CASCADE-<SLUG>-TRUSTTUNNEL` по схеме **TT-B** `[forward_protocol.socks5]` → loopback Xray `127.0.0.1:(62900+id)` с `auth: "password"`, `udp: true`, `sniffing.routeOnly: true`). Локальные сервисы (включая локальные `TrustTunnel` и `OpenVPN`) не отключаются; парные транки на `:443` (`vless-tls-xhttp` + `vless-reality-vision`) работают одновременно без конфликта SNI, а роль `Entry + Exit` поддерживается с предохранителем `--allow-on-entry` / `confirmActiveEntry`.
+3. **`--role ru-relay`:** Лёгкий транзитный узел (`release/ru_relay.py`) — прозрачный `Nginx stream` TCP/UDP `:443` (и опционально `--relay-trusttunnel` для `28443/28445/28446`) ретранслятор до зарубежного `--upstream` без установки панели, SQLite и ACME.
 
 ---
 
@@ -44,12 +48,12 @@ flowchart LR
 
 | Модуль / Каталог | Язык / Среда | Зона ответственности |
 |---|---|---|
-| `panel-src/` | Go `1.27.3` (`CGO_ENABLED=0`) | Статический сервер панели `x-ui`: HTTP API/UI, управление процессом Xray по gRPC, Pure-Go SQLite (`internal/database/`), embedded `AmneziaWG 3.1` (`internal/amneziawgnet/`), системный менеджер OpenVPN (`internal/openvpn/`), генератор подписок и Dual-Stack URI (`internal/sub/`), фоновая синхронизация `roscomvpn-routing`, расчёт трафика и WebSocket live speed (`internal/web/job/`). |
-| `panel-src/frontend/` | React 19 + TypeScript + Vite 8 | Веб-интерфейс панели управления: управление инбаундами и клиентами, QR/профили (`.ovpn`, `MikroTik .rsc`), настройки безопасности, `RoscomVPN`, `Multi-VPS Aggregator`, экран управления нативным каскадом `RU → DE` (`/panel/cascade`, `ADR-021`), live-телеметрия скорости по независимым бакетам источников. |
-| `release/` | Python 3 (stdlib) | Серверный оркестратор жизненного цикла: установка (`universal_installer.py`, `preview_install.py`), ACME HTTP-01 (`preview_acme.py`), двухдоменный Nginx (`preview_two_domain.py`), провижининг 8 IPv4 и 4 IPv6 инбаундов (`preview_vpn_inbounds.py`, `preview_openvpn.py`, `preview_ipv6_inbounds.py`, `inbound_h2flow.py`), `SafeUpdater` (`safe_updater.py`), транзакционные журналы (`recovery_journal.py`), откаты (`panel_rollback.py`), менеджер ядер Xray (`xray_core_manager.py`) и единый CLI (`work_sun_cli.py`). |
-| `bin/3xui-work-sun` & `quick-install.sh` | Bash / Python CLI | Публичный интерфейс администратора: однокомандная установка, `--upgrade`, `--rollback`, `--dry-run` и подкоманды `core`, `inbound`, `preflight`, `web`, `routing`, `security`, `router`, `sub-agg`, `rollback`. |
+| `panel-src/` | Go `1.27.3` (`CGO_ENABLED=0`) | Статический сервер панели `x-ui`: HTTP API/UI (включая `/panel/api/cascade/*` в `CascadeService`/`CascadeController`), управление процессом Xray по gRPC, Pure-Go SQLite (`internal/database/`), embedded `AmneziaWG 3.1` (`internal/amneziawgnet/`), системные менеджеры OpenVPN (`internal/openvpn/`) и TrustTunnel (`internal/trusttunnel/`), генератор подписок и Dual-Stack URI (`internal/sub/`), фоновая синхронизация `roscomvpn-routing`, расчёт трафика и WebSocket live speed (`internal/web/job/`). |
+| `panel-src/frontend/` | React 19 + TypeScript + Vite 8 | Веб-интерфейс панели управления: управление инбаундами и клиентами, QR/профили (`.ovpn`, `.toml`, `tt://?`, `MikroTik .rsc`), настройки безопасности, `RoscomVPN`, `Multi-VPS Aggregator`, экран управления Multi-Exit каскадом (`/panel/cascade`, `ADR-021..023`), live-телеметрия скорости по независимым бакетам источников. |
+| `release/` | Python 3 (stdlib) | Серверный оркестратор жизненного цикла: установка (`universal_installer.py`, `preview_install.py`), ACME HTTP-01 (`preview_acme.py`), двухдоменный Nginx (`preview_two_domain.py`), провижининг 9 базовых протоколов (12 IPv4 + 5 IPv6 инбаундов: `preview_vpn_inbounds.py`, `preview_openvpn.py`, `preview_trusttunnel.py`, `preview_ipv6_inbounds.py`, `inbound_h2flow.py`), Multi-Exit каскад (`cascade_relay.py`), `SafeUpdater` (`safe_updater.py`), транзакционные журналы (`recovery_journal.py`), откаты (`panel_rollback.py`), менеджер ядер Xray (`xray_core_manager.py`) и единый CLI (`work_sun_cli.py`). |
+| `bin/3xui-work-sun` & `quick-install.sh` | Bash / Python CLI | Публичный интерфейс администратора: однокомандная установка, `--upgrade`, `--version <tag>`, `--allow-downgrade`, `--rollback`, `--uninstall`, `--dry-run` и все 11 секций CLI (`web`, `cascade`, `core`, `inbound`, `preflight`, `rollback`, `routing`, `router`, `security`, `sub-agg`, `uninstall`). |
 | `web/` | Python 3 + автономный HTML5 | Система управления сайтами-прикрытиями (`web/manager/` и `web/placeholders/`): валидация SHA-256 по `registry.json`, атомарный деплой через symlink `/var/www/3xui-work-sun/active`, откат и локальная админка `127.0.0.1:18090`. |
-| `configs/` | Nginx, systemd, PEM | Эталонные шаблоны двухдоменного `Nginx`, unit-файлы `3xui-work-sun.service` / `x-ui-openvpn@.service` и открытый ключ проверки релизов `configs/release/release-signing-pub.pem`. |
+| `configs/` | Nginx, systemd, PEM | Эталонные шаблоны двухдоменного `Nginx`, unit-файлы `3xui-work-sun.service`, `x-ui-openvpn@.service`, `x-ui-trusttunnel@.service` и открытый ключ проверки релизов `configs/release/release-signing-pub.pem`. |
 | `scripts/` | Python 3 / Bash | Инфраструктура сборки и контроля целостности: `build_panel.sh`, `generate_release_manifest.py`, `verify_release_consistency.py`, `secret_scan.py`, `generate_release_notes.py`, `mtu_pqtls_matrix.py`. |
 | `tools/trusttunnel-import/` | HTML/JS, Python 3, PowerShell 7+ | Автономные офлайн-инструменты клиентского импорта профилей TrustTunnel (`TLV v2` `tt://?`, теги `0x00`..`0x10`) для Android (`import-tt.html`) и Windows (`import_toml_to_tt.py`, `import-tt.ps1`). |
 | `tests/` | Python `unittest`, Playwright | Контрактные, модульные, протокольные, security, recovery и браузерные тесты. |
@@ -61,10 +65,10 @@ flowchart LR
 ### 3.1. Обработка клиентского трафика и единый контур `:443`
 1. **Внешний TCP `:443`:** Принимается модулем `Nginx` (`ssl_preread` / TLS SAN):
    - Трафик REALITY маршрутизируется на внутренние слушатели Xray (`P0`, `P3`, `VLESS XHTTP h2Flow`), использующие живой локальный Self-Steal блок Nginx (`127.0.0.1:19444`, `proxy_protocol`, `200 OK`, заголовок `Alt-Svc: h3=":443"; ma=86400`).
-   - HTTPS-запросы к основному домену отдают активную HTML5-заглушку из `/var/www/3xui-work-sun/active`, проксируют рандомизированный путь XHTTP (`/assets/stream-<12hex>/`) в `127.0.0.1:19441` (`P1`) и закрытый путь панели `/<panel_path>/` в `127.0.0.1:<webPort>`.
-   - HTTPS-запросы к домену подписок (`sub.example.com`) проксируют `/sub-<12hex>/`, `/json-<12hex>/`, `/clash/`, `/mihomo/` и `/ovpn/` на внутренний HTTP-порт подписок `127.0.0.1:2096`.
-2. **Внешний UDP `:443`:** Таблица `nftables` (`inet xui_work_sun_hy2`) атомарно перенаправляет входящий IPv4/IPv6 UDP `:443` на порт `24443` (`Hysteria2` в Xray), не затрагивая выделенные UDP-порты `29177` (AWG 3.1), `41194` (OpenVPN) и `51820` (WireGuard).
-3. **Выделенные IPv6-инбаунды (`--ipv6 enable`):** Слушают непосредственно глобальный IPv6-адрес хоста на портах `20443/tcp` (REALITY Vision), `20444/tcp` (REALITY XHTTP), `21194/udp` (`OPENVPN-UDP-IPV6`, `fd00:10:8:11::/64`) и `21195/tcp` (`OPENVPN-TCP-IPV6`, `fd00:10:8:12::/64` с NAT66 через `table ip6 xui_openvpn_nat`).
+   - HTTPS-запросы к основному домену отдают активную HTML5-заглушку из `/var/www/3xui-work-sun/active`, проксируют рандомизированный путь XHTTP (`/assets/stream-<12hex>/`) в `127.0.0.1:19441` (`P1`), динамические каскадные маршруты `cascade_xhttp_routes` (`/cx-<slug>-<rand>/`) в `127.0.0.1:(19446+slot)` и закрытый путь панели `/<panel_path>/` в `127.0.0.1:<webPort>`.
+   - HTTPS-запросы к домену подписок (`sub.example.com`) проксируют `/sub-<12hex>/`, `/json-<12hex>/`, `/clash/`, `/mihomo/`, `/ovpn/` и `/trusttunnel/` на внутренний HTTP-порт подписок `127.0.0.1:2096`.
+2. **Внешний UDP `:443`:** Таблица `nftables` (`inet xui_work_sun_hy2` / `inet xui_work_sun`) атомарно перенаправляет входящий IPv4/IPv6 UDP `:443` на порт `24443` (`Hysteria2` в Xray), не затрагивая выделенные UDP-порты `29177` (AWG 3.1), `41194` (OpenVPN) и `51820` (WireGuard).
+3. **Выделенные IPv6-инбаунды (`--ipv6 enable`):** Слушают непосредственно глобальный IPv6-адрес хоста на 5 портах: `20443/tcp` (REALITY Vision), `20444/tcp` (REALITY XHTTP), `21194/udp` (`OPENVPN-UDP-IPV6`, `fd00:10:8:11::/64`), `21195/tcp` (`OPENVPN-TCP-IPV6`, `fd00:10:8:12::/64` с NAT66 через `table ip6 xui_openvpn_nat`) и `28444/tcp+udp` (`TRUSTTUNNEL-IPV6`).
 
 ### 3.2. Zero-Downtime Peer Reconcile для `AmneziaWG 3.1` (`H01`)
 1. CRUD-операция над клиентом записывается в SQLite (`x-ui.db`).
@@ -78,7 +82,7 @@ flowchart LR
 
 ### 3.4. Генерация подписок и автосинк `roscomvpn-routing`
 - Внутри процесса `x-ui` каждые 6 часов работает сериализованный планировщик `StartAutoSync`, скачивающий 36 файлов правил и гео-баз `hydraponique/roscomvpn-routing` во временный staging-каталог с атомарной подменой локального кеша (при сбое сети старый кеш сохраняется на 100%).
-- Сервис подписок (`internal/sub/`) отдаёт узлы в порядке приоритета `SubSortIndex` (`1..12`), формирует валидные квадратные скобки `[<ipv6>]:port` для выделенных IPv6-инбаундов, подставляет текущий рандомизированный `subPath` в ссылки `happ://routing/onadd/...`, `incy://routing/onadd/...` и `rule-providers` `Mihomo` (`interval: 43200`), а также объединяет внешние узлы через SSRF-защищённый `Multi-VPS Aggregator`.
+- Сервис подписок (`internal/sub/`) отдаёт узлы в порядке приоритета `SubSortIndex` (`1..17` для standalone/Dual-Stack и `18 + slot*5 .. 22 + slot*5`, т.е. `18..57`, для Multi-Exit каскада), формирует валидные квадратные скобки `[<ipv6>]:port` для выделенных IPv6-инбаундов, подставляет текущий рандомизированный `subPath` в ссылки `happ://routing/onadd/...`, `incy://routing/onadd/...` и `rule-providers` `Mihomo` (`interval: 43200`), а также объединяет внешние узлы через SSRF-защищённый `Multi-VPS Aggregator`.
 
 ### 3.5. Транзакционное обновление и откат (`H02` / `H04` / `H05`)
 - Любое обновление проходит стадии `CHECK → VERIFY (Ed25519 + SHA256) → BACKUP (VACUUM INTO + PRAGMA integrity_check) → DRY_RUN → STAGING → TEST (ELF64 + nginx -t) → DEPLOY (fsync + os.replace) → VERIFY_POST → COMPLETE`.
@@ -96,7 +100,8 @@ flowchart LR
 | `/usr/local/sbin/trusttunnel-endpoint` | Верифицированный бинарник TrustTunnel Endpoint (`v1.3.1`, Apache-2.0) | `0755`, `root` |
 | `/etc/x-ui/openvpn/` | Серверные конфиги, ECDSA P-256 PKI, CRL и ключи `tls-crypt` каждого инстанса | `0755` / `0600`, `root` |
 | `/etc/x-ui/trusttunnel/` | Изолированные каталоги `instance-<id>/` (`vpn.toml`, `hosts.toml`, `credentials.toml`, `rules.toml`, self-signed TLS) | `0700` / `0600`, `root` |
-| `/var/lib/3xui-pro-fork/` | Рабочая БД `x-ui.db` (25 таблиц: 24 прикладные + `sqlite_sequence`), state-файлы панели | `0700` / `0600`, `root` |
+| `/etc/3xui-work-sun/` | Стейт Multi-Exit каскада `cascade-exit.json` (`cascade-state-v3`, `0600`) и `hy2-udp443.nft` | `0700` / `0600`, `root` |
+| `/var/lib/3xui-pro-fork/` | Рабочая БД `x-ui.db` (25 таблиц: 24 прикладные + `sqlite_sequence`), `cascade.lock`, state-файлы панели | `0700` / `0600`, `root` |
 | `/var/lib/3xui-work-sun/` | `installed-release.json`, `web-state.json`, `xray-core-state.json`, `dualstack-state.json` | `0700` / `0600`, `root` |
 | `/root/backups/3xui-work-sun/` | Стандартизированные снапшоты `<UTC_STAMP>-<VERSION>/` для быстрого `rollback` | `0700` / `0600`, `root` |
 | `/var/www/3xui-work-sun/` | Каталоги `releases/<site>-<ts>-<hash>/` и атомарная ссылка `active` | `0755` / `0644` (чтение `www-data`) |
@@ -114,7 +119,7 @@ flowchart LR
 7. **`warp-masque` строго opt-in:** Исходящий туннель `warp-masque` и его пресеты (`ai`, `google`, `streaming`, `antibot`) никогда не включаются автоматически при чистой установке или `--upgrade`.
 8. **Каскад v2/v3 (`ADR-022` / `ADR-023`, `v1.10.0`–`v1.11.0`) — Multi-Exit (`1 Entry → до 8 Exits`), Вариант 1A и мост TT-B:**
    - Локальные инбаунды входного узла (включая локальные `TrustTunnel` и `OpenVPN`) никогда не отключаются каскадом и продолжают работать напрямую (`direct`).
-   - Основной XHTTP-транк экспортируется как `vless-tls-xhttp` (`:443` за Nginx HTTP/2 TLS 1.3 → `127.0.0.1:19441`, email `cascade-trunk-xhttp-tls`), не конфликтуя на `:443` с `vision-fallback` (`vless-reality-vision` через Nginx stream → `127.0.0.1:9443`). Для легаси-бандлов `v1.10.0` с коллизией `SNI:443` мёртвый дубликат `vless-reality-xhttp` автоматически исключается из балансировщика с предупреждением.
+   - Основной XHTTP-транк экспортируется как `vless-tls-xhttp` (`:443` за Nginx HTTP/2 TLS 1.3 → `127.0.0.1:19441`, email `<trunk-email>-xhttp-tls`, по умолчанию `cascade-entry-trunk-xhttp-tls`), не конфликтуя на `:443` с `vision-fallback` (`vless-reality-vision` через Nginx stream → `127.0.0.1:9443`). Для легаси-бандлов `v1.10.0` с коллизией `SNI:443` мёртвый дубликат `vless-reality-xhttp` автоматически исключается из балансировщика с предупреждением `LEGACY_V110_XHTTP_REALITY_443_COLLISION`.
    - Стейт `cascade-state-v3` (`0600`) поддерживает до `MAX_CASCADE_EXITS = 8` независимых выходов (`slot 0..7`) с детерминированным аллокатором портов, подсетей AWG `/24`, мульти-маршрутов Nginx HTTP (`layout.cascade_xhttp_routes` в `preview-web.json`), блоков `SubSortIndex` (`18+slot*5..22+slot*5`) и бесшовной авто-миграцией `v2 → v3`.
    - Стартовые клиенты `cascade-<slug>-*-starter` синхронизируются во все 4 таблицы SQLite (`clients`, `client_inbounds`, `client_traffics`, `hosts`), `CASCADE-*-AMNEZIAWG-3.1` использует канонический JSON `{"server": {...}, "clients": [...]}`, а `InboundService.UpdateInbound` защищает пользовательские и `CASCADE-*` теги от перезаписи.
    - Все мутации каскада (`set-exit`, `update-exit`, `mode`, `resync`, `disable`, `delete`) выполняются в all-or-nothing `CascadeTransaction` под `cascade.lock` с единой синхронизацией SHA-256 `Nginx stream` и `Nginx HTTP` в `preview-web.json`.

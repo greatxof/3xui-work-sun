@@ -4,7 +4,7 @@
 
 ```bash
 # Статус сервисов
-systemctl status 3xui-pro-fork.service nginx --no-pager
+systemctl status 3xui-pro-fork.service nginx 'x-ui-openvpn@*' 'x-ui-trusttunnel@*' --no-pager
 systemctl is-active 3xui-pro-fork-awg.service 3xui-preview-xray.service
 
 # Сетевые сокеты и владельцы PID
@@ -24,10 +24,10 @@ sqlite3 'file:/var/lib/3xui-pro-fork/x-ui.db?mode=ro' "PRAGMA integrity_check;"
 Ожидаемая картина:
 - `3xui-pro-fork.service` — `active`; `x-ui-openvpn@<ID>.service` и `x-ui-trusttunnel@<ID>.service` (для активных инбаундов OpenVPN Error-Free и TrustTunnel) — `active`; `nginx` — `active`; `3xui-pro-fork-awg.service` — `inactive`; `3xui-preview-xray.service` — `inactive`.
 - На UDP `:29177` слушает только `MainPID` процесса `x-ui`.
-- В режиме по умолчанию `1.5.0` (`--hide-legacy-ports`) внешние TCP-порты REALITY (`8443`, `9443`, `10443`) привязаны к `127.0.0.1`; внешний трафик `:443` идёт через Nginx `stream` (`ssl_preread`) → `VLESS-REALITY-VISION` → живой Self-Steal Nginx (`127.0.0.1:19444`, `proxy_protocol`, `200 OK`, `Alt-Svc: h3=":443"; ma=86400`). На UDP `:443` действует атомарный `nftables` редирект `table inet xui_work_sun_hy2` → `24443` (Hysteria2).
+- В режиме по умолчанию (`--hide-legacy-ports`) внешние TCP-порты REALITY (`8443`, `9443`, `10443`) привязаны к `127.0.0.1`; внешний трафик `:443` идёт через Nginx `stream` (`ssl_preread`) → `VLESS-REALITY-VISION` → живой Self-Steal Nginx (`127.0.0.1:19444`, `proxy_protocol`, `200 OK`, `Alt-Svc: h3=":443"; ma=86400`), а также мультиплексирует `TT-MUX443-H2` (`127.0.0.1:19445`) и HTTP/2 маршруты каскада `cascade_xhttp_routes` (`/cx-<slug>-<rand>/ -> 127.0.0.1:(19446+slot)`). На UDP `:443` действует атомарный `nftables` редирект `table inet xui_work_sun_hy2` / `table inet xui_work_sun` → `24443` (Hysteria2).
 - Управление `finalmask` и харденингом эндпоинтов: `3xui-work-sun security harden-endpoints [--dry-run]`, `3xui-work-sun security finalmask list|status|apply <preset> [--udphop-range <start-end>]|clear`.
 - На UDP `:41194` (или назначенном `--openvpn-port`) слушает системный процесс `openvpn-errorfree` (управляется `x-ui-openvpn@<ID>.service`, IPv4 туннель `10.8.0.0/24`).
-- На `127.0.0.1:18443`, публичном TCP `80`/`443` и `127.0.0.1:19444` слушает `nginx` (выполняет TLS-терминацию для панели и подписок; поля сертификата подписки в UI панели остаются пустыми намеренно).
+- На `127.0.0.1:18443`, публичном TCP `80`/`443` и `127.0.0.1:19444` слушает `nginx` (выполняет TLS-терминацию для рандомизированного `webPort` панели и подписок `subPath`/`subJsonPath`; поля сертификата подписки в UI панели остаются пустыми намеренно).
 
 ## 2. Проверка паритета установленного релиза (H05)
 
@@ -115,4 +115,33 @@ sudo 3xui-work-sun routing roscomvpn sync --json
 3xui-work-sun sub-agg render --format mihomo
 ```
 
-> Примечание по подпискам: профили `sub`/`json`/`clash`/`mihomo` и локальное зеркало `<subPath>roscomvpn/` обслуживаются панелью на `127.0.0.1:2096` за TLS-терминацией Nginx (`443`), а готовые Full `.ovpn`-профили OpenVPN отдаются по эндпоинту `panel/api/inbounds/<ID>/ovpn/<email>` с безопасным ASCII `Content-Disposition`.
+## 6. Управление Multi-Exit каскадом (`Entry → до 8 Exits`) и безопасное удаление
+
+```bash
+# На Exit VPS — экспорт 0600 бандла (на активном Entry добавить --allow-on-entry):
+sudo 3xui-work-sun cascade export-bundle --out /root/exit-cascade-bundle.json --json
+
+# На Entry VPS — предпросмотр (--dry-run) и подключение выхода (слоты 0..7):
+sudo 3xui-work-sun cascade set-exit --bundle /root/exit-cascade-bundle.json --exit-id eu1 --label "EU-1" \
+  --ip-family ipv4 --routing-preset ru-direct --dry-run --json
+sudo 3xui-work-sun cascade set-exit --bundle /root/exit-cascade-bundle.json --exit-id eu1 --label "EU-1" \
+  --ip-family ipv4 --routing-preset ru-direct --json
+
+# Редактирование параметров выхода без перевыгрузки бандла:
+sudo 3xui-work-sun cascade update-exit --exit-id eu1 --with-hysteria2 --with-amneziawg --json
+
+# Мониторинг, переключение режима, ресинхронизация Nginx и удаление:
+3xui-work-sun cascade status --json
+sudo 3xui-work-sun cascade mode direct --exit-id eu1 --json
+sudo 3xui-work-sun cascade resync --json
+sudo 3xui-work-sun cascade disable --exit-id eu1 --json
+sudo 3xui-work-sun cascade delete --exit-id eu1 --json
+
+# Полное безопасное удаление стека (ACME /var/lib/3xui-preview-acme сохраняется по умолчанию):
+sudo 3xui-work-sun uninstall --full --dry-run --json
+sudo 3xui-work-sun uninstall --full --yes
+sudo /opt/3xui-work-sun/uninstall.sh --confirm-uninstall --purge-data --confirm-purge-data --dry-run
+```
+
+> Примечание по подпискам: профили `sub`/`json`/`clash`/`mihomo`, локальное зеркало `<subPath>roscomvpn/`, профили OpenVPN (`<subPath>ovpn/<token>.ovpn`, `panel/api/inbounds/<ID>/ovpn/<email>`) и TrustTunnel (`<subPath>trusttunnel/<token>.toml`, `panel/api/inbounds/<ID>/trusttunnel/<email>`) обслуживаются панелью за TLS-терминацией Nginx (`443`).
+> Если в `cascade status` отображается предупреждение `LEGACY_V110_XHTTP_REALITY_443_COLLISION`, обновите Exit-узел до `v1.11.0+`, перевыгрузите бандл (`cascade export-bundle`) и обновите выход через `cascade set-exit`.

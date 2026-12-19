@@ -71,7 +71,7 @@ printf '<!doctype html><title>dev</title>\n' > panel-src/internal/web/dist/index
 |---|---|---|
 | `CGO_ENABLED` | Обязательно `0` при сборке/тестах Go | Гарантирует чистую Pure-Go сборку с драйвером `modernc.org/sqlite` без `glibc` |
 | `PYTHONDONTWRITEBYTECODE` | Рекомендуется (`1`) | Предотвращает засорение дерева каталогами `__pycache__` при тестовых прогонах |
-| `RELEASE_TAG` | При сборке релиза (`build_panel.sh`) | Инжектируемая в `-ldflags` версия панели (например `v1.5.5`) |
+| `RELEASE_TAG` | При сборке релиза (`build_panel.sh`) | Инжектируемая в `-ldflags` версия панели (например `v1.11.1`) |
 | `BUILD_COMMIT` | При сборке релиза (`build_panel.sh`) | Короткий SHA коммита сборки (12 символов) |
 | `BUILD_DATE` | При сборке релиза (`build_panel.sh`) | ISO-8601 дата коммита сборки |
 | `XUI_VERSION` | Опционально (`quick-install.sh`) | Переопределение целевого тега релиза при установке на тестовую VM |
@@ -107,8 +107,9 @@ printf '<!doctype html><title>dev</title>\n' > panel-src/internal/web/dist/index
 - Для **выпуска нового релиза** или обновления файлов из секции `releaseFiles` владелец релиза передаёт путь к внешнему оффлайн-ключу Ed25519 (расположенному строго за пределами дерева репозитория):
   ```bash
   python3 scripts/generate_release_manifest.py \
-    --signing-key /path/outside/repo/release-signing-key.pem \
-    --release-status CANDIDATE
+    --status CANDIDATE \
+    --release-tag v1.11.1 \
+    --sign-key /path/outside/repo/release-signing-key.pem
   ```
   *Модуль `release/release_contract.py` автоматически заблокирует попытку подписания, если приватный ключ лежит внутри репозитория.*
 
@@ -144,7 +145,7 @@ python3 -m unittest discover -s tests/release -p "test_*.py" -v
   mkdir -p internal/web/dist
   test -f internal/web/dist/index.html || printf '<!doctype html><title>ok</title>\n' > internal/web/dist/index.html
   CGO_ENABLED=0 go vet ./...
-  CGO_ENABLED=0 go test -count=1 ./internal/config/... ./internal/database/... ./internal/openvpn/... ./internal/trusttunnel/...
+  CGO_ENABLED=0 go test -count=1 ./internal/config/... ./internal/database/... ./internal/amneziawgnet/... ./internal/openvpn/... ./internal/trusttunnel/... ./internal/sub/... ./internal/web/controller/... ./internal/web/service/...
 )
 
 # 6. Проверка типизации, линтера и Vitest фронтенда
@@ -171,7 +172,7 @@ if (-not (Test-Path internal/web/dist/index.html)) {
   [System.IO.File]::WriteAllText((Join-Path $PWD "internal/web/dist/index.html"), "<!doctype html><title>ok</title>`n")
 }
 go vet ./...
-go test -count=1 ./internal/config/... ./internal/openvpn/... ./internal/trusttunnel/...
+go test -count=1 ./internal/config/... ./internal/database/... ./internal/amneziawgnet/... ./internal/openvpn/... ./internal/trusttunnel/... ./internal/sub/... ./internal/web/controller/... ./internal/web/service/...
 Pop-Location
 ```
 

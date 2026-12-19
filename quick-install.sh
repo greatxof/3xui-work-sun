@@ -96,7 +96,7 @@ Core modes:
   --upgrade                        Upgrade modules/CLI/panel in-place over an existing host (preserves DB, PKI, and all inbounds)
   --uninstall, --purge-all         Full stack uninstall via unified uninstall.sh (preserves ACME by default; non-interactive requires --yes)
   --purge-acme                     With --uninstall: also delete /var/lib/3xui-preview-acme certificate lineage
-  --purge-backups                  With --uninstall: also delete /var/backups/3xui-pro-fork and /root/backups/3xui-work-sun
+  --purge-backups                  With --uninstall: also delete /var/backups/3xui-pro-fork, /var/backups/3xui-work-sun, and /root/backups/3xui-work-sun
   --rollback [backup-id]           Safely roll back panel binary and SQLite DB to latest (or specified) backup
   --list-backups                   List discovered backups under /root/backups/3xui-work-sun and legacy paths
   --version <tag|latest>           Pin exact signed GitHub Release tag to install/upgrade/downgrade (default: XUI_VERSION or latest)
@@ -121,7 +121,7 @@ Core modes:
   --trusttunnel-out-file <path>    Output path for starter client .toml profile (default: /root/starter-trusttunnel.toml)
   --no-trusttunnel                 Skip starter TrustTunnel inbound provisioning
   --ensure-trusttunnel             On --upgrade, idempotently create TrustTunnel inbound(s) only if missing
-  --no-starter-inbounds            Skip both starter h2Flow and OpenVPN inbounds on clean install (6 base inbounds only)
+  --no-starter-inbounds            Skip starter h2Flow, OpenVPN, and TrustTunnel inbounds on clean install (6 base inbounds only)
   --branch <ref>                   Git branch or tag to fetch (default: main)
 
 Clean-install & domain flags (passed to install.sh):
@@ -139,11 +139,11 @@ Clean-install & domain flags (passed to install.sh):
   --role <server|ru-relay>         Node role (default: server)
   --upstream <host[:port]>         Upstream server for --role ru-relay (e.g. vpn.example.com:443)
   --relay-trusttunnel              In --role ru-relay, also relay TrustTunnel L4 ports (28443/28445/28446)
-  --cascade-bundle <path>          Configure full RU cascade node from DE pairing bundle (disables local OpenVPN & TrustTunnel by default)
+  --cascade-bundle <path>          Configure Entry cascade exit from an Exit pairing bundle (preserves local OpenVPN & TrustTunnel unless --no-openvpn/--no-trusttunnel is passed)
   --cascade-ip-family <ipv4|ipv6|auto>
-                                   RU -> DE trunk IP family (default: ipv4)
+                                   Entry -> Exit trunk IP family (default: ipv4)
   --cascade-tt-preset <ru-direct|full>
-                                   Client .toml split-routing preset for relayed TrustTunnel (default: ru-direct)
+                                   Client .toml split-routing preset for cascade TrustTunnel (default: ru-direct)
 
 REALITY / bundle overrides:
   --self-steal-dest <dest>         Override Self-Steal target (loopback host:port or Unix socket)
@@ -535,13 +535,6 @@ parse_args() {
     WITH_H2FLOW=0
     WITH_OPENVPN=0
     WITH_TRUSTTUNNEL=0
-  elif [[ -n "${CASCADE_BUNDLE}" ]]; then
-    if (( OPENVPN_EXPLICIT == 0 )); then
-      WITH_OPENVPN=0
-    fi
-    if (( TRUSTTUNNEL_EXPLICIT == 0 )); then
-      WITH_TRUSTTUNNEL=0
-    fi
   fi
 }
 
@@ -1209,7 +1202,7 @@ provision_ipv6_inbounds() {
   if (( UDP_443_HY2 == 0 )); then
     cmd+=(--no-udp-443-hysteria2)
   fi
-  log_info "Ensuring dedicated IPv6 starter inbounds (VLESS-REALITY-VISION-IPV6 :20443, VLESS-REALITY-XHTTP-H2-IPV6 :20444, OPENVPN-UDP-IPV6 :21194, OPENVPN-TCP-IPV6 :21195)..."
+  log_info "Ensuring dedicated IPv6 starter inbounds (VLESS-REALITY-VISION-IPV6 :20443, VLESS-REALITY-XHTTP-H2-IPV6 :20444, OPENVPN-UDP-IPV6 :21194, OPENVPN-TCP-IPV6 :21195, TRUSTTUNNEL-IPV6 :28444)..."
   "${cmd[@]}" >/dev/null
 }
 
@@ -1576,7 +1569,7 @@ print_dry_run_plan() {
       actions+=("preserve /var/lib/3xui-preview-acme certificate lineage")
     fi
     if (( PURGE_BACKUPS == 1 )); then
-      actions+=("remove /var/backups/3xui-pro-fork and /root/backups/3xui-work-sun (--purge-backups requested)")
+      actions+=("remove /var/backups/3xui-pro-fork, /var/backups/3xui-work-sun, and /root/backups/3xui-work-sun (--purge-backups requested)")
     else
       actions+=("write final SQLite backup under /var/backups/3xui-pro-fork/")
     fi
@@ -1584,9 +1577,17 @@ print_dry_run_plan() {
     actions+=("fetch public repo ${REPO_URL} (ref: ${BRANCH}, version: ${TARGET_VERSION})")
     if [[ "${MODE}" == "install" ]]; then
       actions+=("run install.sh (--version ${TARGET_VERSION} --domain ${DOMAIN:-<required>} --sub-domain ${SUB_DOMAIN:-<required>} --web-placeholder ${WEB_PLACEHOLDER}) [6 base inbounds]")
-      starter_count=$(( 6 + WITH_H2FLOW + WITH_OPENVPN ))
+      local tt_count=0
+      if (( WITH_TRUSTTUNNEL == 1 )); then
+        if [[ "${TRUSTTUNNEL_PROFILE}" == "suite" ]]; then
+          tt_count=4
+        else
+          tt_count=1
+        fi
+      fi
+      starter_count=$(( 6 + WITH_H2FLOW + WITH_OPENVPN + tt_count ))
       if [[ "${IPV6_MODE}" == "enable" ]]; then
-        starter_count=$(( starter_count + 4 ))
+        starter_count=$(( starter_count + 5 ))
       fi
       if [[ "${CORE_PROFILE}" == "jolymmiles-h2flow" ]]; then
         actions+=("run 3xui-work-sun core switch jolymmiles-h2flow")
@@ -1619,7 +1620,7 @@ print_dry_run_plan() {
       actions+=("preserve any existing TrustTunnel inbound and certs untouched")
     fi
     if [[ "${IPV6_MODE}" == "enable" ]]; then
-      actions+=("run 3xui-work-sun inbound create-ipv6 (idempotent: VLESS-REALITY-VISION-IPV6 :20443, VLESS-REALITY-XHTTP-H2-IPV6 :20444, OPENVPN-UDP-IPV6 :21194, OPENVPN-TCP-IPV6 :21195)")
+      actions+=("run 3xui-work-sun inbound create-ipv6 (idempotent: VLESS-REALITY-VISION-IPV6 :20443, VLESS-REALITY-XHTTP-H2-IPV6 :20444, OPENVPN-UDP-IPV6 :21194, OPENVPN-TCP-IPV6 :21195, TRUSTTUNNEL-IPV6 :28444)")
     fi
     if [[ -n "${CASCADE_BUNDLE}" ]]; then
       actions+=("run 3xui-work-sun cascade set-exit --bundle ${CASCADE_BUNDLE} --ip-family ${CASCADE_IP_FAMILY} --tt-preset ${CASCADE_TT_PRESET}")

@@ -12,7 +12,7 @@
 - **Серверный MTU**: `1420` (неизменный инвариант).
 
 ## Клиентский формат и API
-- Экспортирует стандартные `.conf`, `wireguard://` и подписки `/sub/`, `/json/`, `/clash/`.
+- Экспортирует стандартные `.conf`, `wireguard://`, скрипт конфигурации роутеров **MikroTik RouterOS (`.rsc`)** (`panel/api/inbounds/<id>/mikrotik/<email>`) и подписки `/sub-<12hex>/`, `/json-<12hex>/`, `/clash/`, `/mihomo/`.
 - Note по API: `clients/get` и `clients/list` возвращают `allowedIPs` как CSV-строку, а `inbounds/list` — как список; добавление/обновление ожидает массив `[]string`.
 
 ## Верификация

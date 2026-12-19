@@ -20,6 +20,7 @@ web/
     rollback.py                   # rollback / reset (xonix) / repair
     selector.py                   # Интерактивный выбор заглушки
     nginx_integrator.py           # Генерация конфигов Mode 1 / Mode 2, map-domain / unmap-domain
+    admin_web.py                  # Локальный loopback Web Admin UI (127.0.0.1:18090)
     cli.py                        # Полный CLI-интерфейс + --json вывод
 ```
 
@@ -45,4 +46,5 @@ web/
 3xui-work-sun web repair [--reload-nginx] [--verify-url URL] [--json]
 3xui-work-sun web map-domain <host> <site_id> --cert CERT --key KEY [--no-nginx] [--json]
 3xui-work-sun web unmap-domain <host> [--no-nginx] [--json]
+3xui-work-sun web admin [--port 18090]
 ```

@@ -5,13 +5,13 @@
 
 ## 1. Цепочка криптографического соответствия
 
-`GitHub Source Commit → Artifact Bundle → GitHub Release v1.0.0 → Production Installed Binaries/SQLite/Symlink`
+`GitHub Source Commit → Artifact Bundle → GitHub Release vX.Y.Z → Production Installed Binaries/SQLite/Symlink`
 
 - Генератор `scripts/generate_release_manifest.py` собирает детерминированный JSON (`sort_keys=True`) содержащий:
   - `project` (`3xui-work-sun`), `version` (`3.11.0-work-sun`), `releaseStatus` (`CANDIDATE` | `RELEASED`);
-  - `git` (`repository`, `sourceCommit`, `buildCommit`, `branch`);
+  - `git` (`repository`, `sourceCommit`, `buildCommit`, `branch`, `releaseTag`);
   - `compiler` (`go`, `node`, `python`);
-  - `components` и `artifactFiles` (SHA256 всех 6 бинарников: `panel/x-ui`, `panel/bin/xray-linux-amd64`, `panel/bin/geoip.dat`, `panel/bin/geosite.dat`, `awg/awg`, `awg/amneziawg-go`);
+  - `components` и `artifactFiles` (SHA256 бинарников `amd64`/`arm64`: `panel/x-ui`, `panel/bin/xray-linux-*`, `panel/bin/geoip.dat`, `panel/bin/geosite.dat`, `awg/awg`, `awg/amneziawg-go`, `openvpn-errorfree`, `trusttunnel-endpoint v1.3.1`);
   - `releaseFiles` (SHA256 всех скриптов установки, оркестрации, systemd и release-контрактов);
   - `webPlaceholders` (хэш `registry.json` и контрольные суммы всех 5 заглушек);
   - `databaseSchema` (`tableCount = 25`, 24 таблицы приложения + `sqlite_sequence`, криптографический `schemaFingerprint`);

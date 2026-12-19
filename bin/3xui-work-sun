@@ -14,15 +14,16 @@ def _print_top_help() -> None:
         'usage: 3xui-work-sun <section> ...\n\n'
         'sections:\n'
         '  web        Manage multi-site web placeholders\n'
-        '  cascade    Manage native RU -> DE cascade relay (Xray L7 + TrustTunnel L4)\n'
+        '  cascade    Manage native Entry -> Exit Multi-Exit cascade (Xray L7 + TrustTunnel TT-B)\n'
         '  core       Manage Xray core profiles (upstream vs Jolymmiles h2Flow)\n'
-        '  inbound    Create and export xhttp-reality-encryption-xtls-h2Flow inbounds\n'
+        '  inbound    Create and export starter, h2Flow, OpenVPN, TrustTunnel, and IPv6 inbounds\n'
         '  preflight  Validate Xray v26.11.9+ configs, probe REALITY targets, and safer-apply\n'
         '  rollback   List backups and roll back panel binary + SQLite DB safely\n'
         '  routing    Manage warp-masque presets and roscomvpn-routing local cache\n'
         '  router     Export MikroTik RouterOS 7 profiles (.rsc)\n'
         '  security   Harden default webPort, subPath, and subJsonPath endpoints\n'
         '  sub-agg    Manage multi-VPS subscription aggregation sources\n'
+        '  uninstall  Safely uninstall the 3xui-work-sun stack via unified uninstall.sh\n'
     )
 
 
@@ -36,7 +37,7 @@ def main(argv: list[str] | None = None) -> int:
     if section == 'web':
         from web.manager.cli import main as web_main
         return web_main(args)
-    if section in ('cascade', 'core', 'inbound', 'preflight', 'rollback', 'routing', 'router', 'security', 'sub-agg'):
+    if section in ('cascade', 'core', 'inbound', 'preflight', 'rollback', 'routing', 'router', 'security', 'sub-agg', 'uninstall'):
         from release.work_sun_cli import main as release_main
         return release_main(args)
 

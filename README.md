@@ -14,18 +14,19 @@
 
 ---
 
-## ⚡ Запуск одной командой (`v1.7.0` / TrustTunnel TSPU Suite)
+## ⚡ Запуск одной командой (`v1.11.1` / Multi-Exit Cascade + TrustTunnel TSPU Suite)
 
-При чистом запуске `quick-install.sh` автоматически разворачивает панель, `Nginx` + ACME SAN TLS + `stream ssl_preread`, веб-заглушку, ядро `Jolymmiles/Xray-core`, базовые стартовые инбаунды + **4 специализированных ТСПУ-профиля TrustTunnel `v1.3.1`** (`--trusttunnel-profile suite|single`, по умолчанию `suite`: `TT-H2-STEALTH` `:28443`, `TT-QUIC-MOBILE` `:28445`, `TT-DECOY-SNI` `:28446`, `TT-MUX443-H2` за `Nginx :443 -> 127.0.0.1:19445`) и **5 выделенных IPv6-инбаундов** при `--ipv6 enable` (VLESS REALITY Vision/XHTTP + OpenVPN UDP/TCP с NAT66 + `TRUSTTUNNEL-IPV6` `:28444`), проверяя Ed25519-подпись + SHA-256 всех бинарников:
+При чистом запуске `quick-install.sh` автоматически разворачивает панель, `Nginx` + ACME SAN TLS + `stream ssl_preread`, веб-заглушку, ядро `Jolymmiles/Xray-core`, **9 базовых протоколов** (12 стартовых IPv4-инбаундов при `--trusttunnel-profile suite`, 9 при `single`), **5 выделенных IPv6-инбаундов** при `--ipv6 enable` (`SubSortIndex 1..17`) и поддерживает **Multi-Exit каскад (`1 Entry → до 8 Exits`)**, проверяя Ed25519-подпись + SHA-256 всех бинарников:
 
 ```bash
 # 1) Чистая установка (IPv4-only, интерактивный запрос доменов или с --domain / --sub-domain):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash
 
-# 2) Чистая установка с полным IPv6 (Dual-Stack: Xray VLESS-REALITY Vision/XHTTP + OpenVPN UDP/TCP + NAT66):
+# 2) Чистая установка с полным IPv6 (Dual-Stack: 12 IPv4 + 5 IPv6: VLESS-REALITY Vision/XHTTP + OpenVPN UDP/TCP + TrustTunnel IPv6 + NAT66):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --ipv6 enable
 
 # 3) Обновление существующего сервера до последней версии (создаёт бэкап, сохраняет БД/PKI/клиентов, досоздаёт IPv6):
+#    ВАЖНО для каскадных пар: сначала обновляйте Exit-узлы, затем Entry-узел!
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade --ipv6 enable
 
 # 4) Неинтерактивный пример с RFC-параметрами (A и AAAA для example.com / sub.example.com -> 198.51.100.10 / 2001:db8::10):
@@ -51,32 +52,43 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
    ss -tulnp | grep -E "443|19445|20443|20444|21194|21195|24443|28443|28444|28445|28446|29177|41194|51820"
    nft list ruleset
 
-   # Основные команды CLI 3xui-work-sun (каскадом также можно управлять из браузера в разделе «Каскад»):
-   3xui-work-sun inbound create-trusttunnel-suite  # идемпотентно создать/восстановить 4 ТСПУ-профиля TrustTunnel
-   3xui-work-sun inbound create-ipv6               # идемпотентно создать/проверить 5 IPv6-инбаундов и фаервол
-   3xui-work-sun cascade status                    # статус каскада Entry -> Exit (без вывода секретов)
-   3xui-work-sun cascade mode direct               # временно переключить Entry в direct-режим (обратно: cascade mode cascade)
-   3xui-work-sun cascade resync                    # восстановить синхронизацию Nginx stream/http и состояния каскада
-   3xui-work-sun cascade delete                    # полностью удалить каскад и вернуть сервер в чистый standalone
-   3xui-work-sun uninstall --full --yes            # полностью удалить стек панели (ACME сохраняется по умолчанию)
-   3xui-work-sun core status                       # статус ядра Xray (jolymmiles-h2flow / upstream)
-   3xui-work-sun rollback --list                   # список бэкапов для отката
+   # Основные команды CLI 3xui-work-sun (каскадом также можно управлять из браузера в разделе «Каскад» /panel/cascade):
+   3xui-work-sun inbound create-trusttunnel-suite                          # идемпотентно создать/восстановить 4 ТСПУ-профиля TrustTunnel
+   3xui-work-sun inbound create-ipv6                                       # идемпотентно создать/проверить 5 IPv6-инбаундов и фаервол
+   3xui-work-sun cascade export-bundle --out /root/exit-cascade-bundle.json # выгрузить 0600 бандл Exit (на Entry: --allow-on-entry)
+   3xui-work-sun cascade set-exit --bundle /root/exit-cascade-bundle.json --exit-id eu1 --label "EU-1" --dry-run --json
+   3xui-work-sun cascade update-exit --exit-id eu1 --with-hysteria2 --json # изменить настройки/протоколы выхода без перевыгрузки бандла
+   3xui-work-sun cascade status --json                                     # статус Multi-Exit каскада (без вывода секретов)
+   3xui-work-sun cascade mode direct --exit-id eu1                         # переключить конкретный выход или all в direct (обратно: cascade)
+   3xui-work-sun cascade resync                                            # восстановить синхронизацию Nginx stream/http и состояния каскада
+   3xui-work-sun cascade delete --exit-id eu1                              # удалить один выход (или --exit-id all для полного возврата в standalone)
+   3xui-work-sun uninstall --full --yes                                    # полностью удалить стек панели (ACME сохраняется по умолчанию)
+   3xui-work-sun core status                                               # статус ядра Xray (jolymmiles-h2flow / upstream)
+   3xui-work-sun rollback --list                                           # список бэкапов для отката
    ```
 
-### Варианты установки, обновления и отката
+### Варианты установки, обновления, отката и удаления
 
 ```bash
-# Установка конкретной подписанной версии (--version или переменная XUI_VERSION):
+# Установка конкретной подписанной версии (--version или переменная XUI_VERSION, fail-closed):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
-  --version v1.5.0 --domain example.com --sub-domain sub.example.com --acme-email admin@example.com
+  --version v1.11.1 --domain example.com --sub-domain sub.example.com --acme-email admin@example.com
 
-# Установка без OpenVPN (7 инбаундов) или без стартовых h2Flow/OpenVPN (6 базовых инбаундов):
+# Контролируемый даунгрейд с предварительным SQLite-бэкапом и проверкой совместимости схемы:
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
+  --upgrade --version v1.11.0 --allow-downgrade
+
+# Установка без OpenVPN (11 инбаундов) или только 6 базовых инбаундов (--no-starter-inbounds пропускает h2Flow, OpenVPN и TrustTunnel):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
   --domain example.com --sub-domain sub.example.com --no-openvpn
 
 # Просмотр бэкапов и откат в один клик (без повторного скачивания при наличии локального CLI):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --list-backups
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --rollback --yes
+
+# Безопасное полное удаление стека (ACME /var/lib/3xui-preview-acme сохраняется по умолчанию; предпросмотр через --dry-run):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --uninstall --yes --dry-run
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --uninstall --yes
 
 # Безопасный dry-run перед боевым запуском (без root и без мутаций):
 curl -fsSLO https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh
@@ -92,7 +104,7 @@ bash quick-install.sh --domain example.com --sub-domain sub.example.com --dry-ru
 |---|---|---|
 | `--domain` / `--sub-domain` | — | Основной домен (decoy/P1/панель) и домен подписок (обязательны для clean install) |
 | `--acme-email` / `--web-placeholder` | `—` / `xonix` | Email для SAN-сертификата Let's Encrypt и стартовая HTML5-заглушка |
-| `--version <tag\|latest>` | `latest` | Строгий fail-closed пиннинг подписанного тега (`refs/tags/<tag>.tar.gz`, Ed25519 + SHA-256 всех `releaseFiles`; для даунгрейда требуется `--allow-downgrade`) |
+| `--version <tag\|latest>` / `--allow-downgrade` | `latest` / выкл | Строгий fail-closed пиннинг подписанного тега (`refs/tags/<tag>.tar.gz`, Ed25519 + SHA-256 всех `releaseFiles`); даунгрейд разрешается только с `--allow-downgrade` |
 | `--core <profile>` | `jolymmiles-h2flow` *(clean)* | Профиль ядра Xray (`jolymmiles-h2flow` или `upstream`; на `--upgrade` сохраняется текущий) |
 | `--with-h2flow-inbound` / `--no-h2flow-inbound` | вкл *(clean)* | Управление созданием стартового `VLESS XHTTP h2Flow` инбаунда (`--h2flow-port 10443`) |
 | `--reality-mode <auto\|self-steal\|external>` | `auto` | Режим REALITY для `h2Flow` (локальный Self-Steal с fallback на внешний SNI) |
@@ -111,12 +123,35 @@ bash quick-install.sh --domain example.com --sub-domain sub.example.com --dry-ru
 | `--finalmask-preset` / `--udphop-range` | `none` | Клиентские пресеты `subJsonFinalMask` (`tlshello-6-98`, `tlshello-0-len`) и UDP hopping |
 | `--role <server\|ru-relay>` / `--upstream` | `server` | Полный сервер или лёгкий прозрачный TCP/UDP `:443` ретранслятор |
 | `--rollback [id]` / `--list-backups` | выкл | Безопасный откат бинарника `panel/x-ui` и SQLite БД / список бэкапов (`--yes` без запроса) |
-| `--uninstall` (`--purge-all`) | выкл | Полное удаление стека через `uninstall.sh` (`--yes` для non-interactive; ACME сохраняется по умолчанию, `--purge-acme` / `--purge-backups` опционально) |
-| `--dry-run` / `--help` | выкл | Показать JSON-план действий / справку без изменения хоста |
+| `--uninstall` (`--purge-all`) / `--yes` (`-y`) | выкл | Полное удаление стека через `uninstall.sh` (`--yes` обязателен в non-interactive shell; ACME сохраняется по умолчанию) |
+| `--purge-acme` / `--purge-backups` | выкл | С `--uninstall`: также удалить `/var/lib/3xui-preview-acme` и/или все каталоги бэкапов (`/var/backups/3xui-{pro-fork,work-sun}`, `/root/backups/3xui-work-sun`) |
+| `--dry-run` / `--help` (`-h`) | выкл | Показать JSON-план действий / справку без изменения хоста |
 
 ---
 
-## 🆕 Что нового в `v1.7.0` (`feat/trusttunnel-advanced-tspu`, PR #2)
+## 🌐 Нативный Multi-Exit Каскад (`v1.11.0`–`v1.11.1`, `ADR-022` / `ADR-023` / `ADR-024`)
+
+Начиная с `v1.10.0`–`v1.11.1` один входной сервер (**Entry / Relay**) поддерживает подключение **до 8 независимых выходных серверов (Exits)** без отключения локальных инбаундов (`TrustTunnel`, `OpenVPN`, `VLESS`, `Hysteria2`, `AWG`, `WG`):
+
+1. **Парные транки `:443` без коллизии SNI (Вариант 1A):**
+   - `xhttp-primary` экспортируется как `vless-tls-xhttp` (`:443` за Nginx HTTP/2 TLS 1.3 → `127.0.0.1:19441`, сервисный email `<trunk-email>-xhttp-tls`, по умолчанию `cascade-entry-trunk-xhttp-tls`) рядом с `vision-fallback` (`vless-reality-vision`, `:443` через Nginx stream → `127.0.0.1:9443`). Оба транка одновременно работают в `alive: true` под контролем `burstObservatory` (`leastPing`, строго fail-closed).
+   - Для старых бандлов `v1.10.0` с коллизией `SNI:443` выдаётся предупреждение `LEGACY_V110_XHTTP_REALITY_443_COLLISION`, а мёртвый дубликат автоматически исключается из балансировщика (`skippedTrunks`).
+2. **Детерминированный аллокатор 8 слотов (`cascade-state-v3`, `slot 0..7`):**
+   - Каждый выход получает уникальный `exitId` (`[a-z0-9-]{2,16}`) и изолированные ресурсы (с проверкой `x-ui.db`, `RESERVED_PORTS`, `ss` и `ip route`):
+     - `CASCADE-<SLUG>-VLESS-XHTTP-TLS`: loopback `127.0.0.1:(19446 + slot)` + уникальный Nginx HTTP/2 маршрут `cascade_xhttp_routes` `/cx-<slug>-<rand>/` (`SubSortIndex = 18 + slot*5`);
+     - `CASCADE-<SLUG>-VLESS-REALITY-VISION`: `20445 + slot` TCP (`SubSortIndex = 19 + slot*5`);
+     - `CASCADE-<SLUG>-TRUSTTUNNEL` (схема **TT-B**): `29443 + slot` TCP+UDP, `[forward_protocol.socks5]` → Xray loopback `127.0.0.1:(62900 + id)` с `auth: "password"`, `udp: true` и `sniffing.routeOnly: true` (`SubSortIndex = 20 + slot*5`);
+     - `CASCADE-<SLUG>-HYSTERIA2` *(опционально `--with-hysteria2`)*: `24444 + slot` UDP (`SubSortIndex = 21 + slot*5`);
+     - `CASCADE-<SLUG>-AMNEZIAWG-3.1` *(опционально `--with-amneziawg`)*: `29178 + slot` UDP + подсеть `10.88.(33 + slot + offset).0/24` (`SubSortIndex = 22 + slot*5`).
+3. **Одновременная роль `Entry + Exit`, редактирование без бандла и транзакционный откат:**
+   - `cascade update-exit --exit-id <slug>` (и `POST /panel/api/cascade/update-exit` в `/panel/cascade`) меняет `label`, `ipFamily`, `routingPreset` (`full` / `ru-direct` Bypass РФ) и набор протоколов без повторной загрузки бандла.
+   - `cascade export-bundle --allow-on-entry` (в UI: `confirmActiveEntry: true`) разрешает экспорт локальных direct-инбаундов на активном Entry-узле со строгим исключением всех `CASCADE-*` и `socks5`-инбаундов (транзитные петли исключены).
+   - Все мутации защищены `CascadeTransaction` (онлайн-снимок SQLite WAL через Backup API + конфиги Nginx/Xray + `cascade.lock`), а `cascade resync` устраняет любой дрейф `Nginx stream/http`.
+   - **Порядок обновления каскадной пары:** всегда обновляйте **сначала Exit-узлы**, а затем **Entry-узел**.
+
+---
+
+## 🆕 Дополнительно: TrustTunnel `v1.3.1` TSPU Suite (`v1.7.0+`)
 
 Релиз `v1.7.0` раскрывает полный потенциал **TrustTunnel `v1.3.1`** против глубокой фильтрации трафика (ТСПУ) и активного зондирования:
 
@@ -171,7 +206,7 @@ bash quick-install.sh --domain example.com --sub-domain sub.example.com --dry-ru
 | 9c | `<FLAG> 🚇 TT-DECOY-SNI` *(suite #3)* | TCP `28446` | TrustTunnel HTTP/2 (`http2_only`), `firefox`, self-signed `CA:TRUE` + `customSni`, `0x0B` mask | `x-ui-trusttunnel@<id>.service` | `tt://?` / `.toml` (`SubSortIndex: 15`) |
 | 9d | `<FLAG> 🚇 TT-MUX443-H2` *(suite #4)* | TCP `443` → `127.0.0.1:19445` | TrustTunnel HTTP/2 за `Nginx stream ssl_preread`, `safari`, self-signed `CA:TRUE`, `0x0F` auth key | Nginx stream + `x-ui-trusttunnel@<id>.service` | `tt://?` / `.toml` (`externalPort: 443`, `SubSortIndex: 16`) |
 
-#### Выделенные IPv6-инбаунды при `--ipv6 enable` (`v1.5.2`–`v1.7.0`)
+#### Выделенные IPv6-инбаунды при `--ipv6 enable` (`v1.5.2`–`v1.11.1`)
 
 При установке или обновлении (`--upgrade --ipv6 enable`) на сервере с глобальным IPv6-адресом (например, IPv4 `198.51.100.10` + IPv6 `2001:db8::10`, домены `example.com` и `sub.example.com`) дополнительно идемпотентно создаются **пять** отдельных IPv6-инбаундов (2 VLESS REALITY + 2 OpenVPN раздельно для UDP и TCP + 1 TrustTunnel IPv6). **В IPv4-only режиме (без `--ipv6 enable`) эти инбаунды не создаются** — поведение установки полностью сохраняется.
 
@@ -183,7 +218,7 @@ bash quick-install.sh --domain example.com --sub-domain sub.example.com --dry-ru
 | 13 | `<FLAG> 🛡️ OpenVPN [IPv6 TCP]` (`openvpn-errorfree`, `proto tcp6-server`, `fd00:10:8:12::/64`) | `OPENVPN-TCP-IPV6` (`12`) | TCP `21195` / `2001:db8::10` | `starter-openvpn-tcp-v6` | `.ovpn` (`proto tcp6-client`, `remote 2001:db8::10 21195`) |
 | 14 | `<FLAG> 🚇 TrustTunnel [IPv6]` (`trusttunnel-endpoint v1.3.1`, `antiDpi`, `0x0F` auth key) | `TRUSTTUNNEL-IPV6` (`17`) | TCP+UDP `28444` / `2001:db8::10` | `starter-trusttunnel-v6` | `tt://?` / `.toml` (`[2001:db8::10]:28444`) |
 
-- **Изоляция сокетов и фаервол:** `listen` привязывается к конкретному глобальному IPv6-адресу сервера (исключая конфликт сокетов с IPv4-инбаундами, Nginx и Hysteria2), а правила фаервола (`nftables` `table inet xui_work_sun`: `meta nfproto ipv6 tcp dport { 20443, 20444, 21195 } accept` и `meta nfproto ipv6 udp dport { 21194 } accept`, плюс `table inet xui_openvpn` / `table ip6 xui_openvpn_nat` для NAT66 и `net.ipv6.conf.all.forwarding=1`, а также `ufw` и `ip6tables`) настраиваются автоматически.
+- **Изоляция сокетов и фаервол:** `listen` привязывается к конкретному глобальному IPv6-адресу сервера (исключая конфликт сокетов с IPv4-инбаундами, Nginx и Hysteria2), а правила фаервола (`nftables` `table inet xui_work_sun`: `meta nfproto ipv6 tcp dport { 20443, 20444, 21195 } accept` и `meta nfproto ipv6 udp dport { 21194 } accept`, плюс `table inet xui_trusttunnel` для `28444/tcp+udp`, `table inet xui_openvpn` / `table ip6 xui_openvpn_nat` для NAT66 и `net.ipv6.conf.all.forwarding=1`, а также `ufw` и `ip6tables`) настраиваются автоматически.
 - **OpenVPN IPv6 (раздельно UDP и TCP):** каждый инбаунд получает собственный `tun-ovpn-<id>`, изолированную IPv4-подсеть (`10.8.11.0/24` / `10.8.12.0/24`) и уникальную ULA IPv6-подсеть `/64` (`fd00:10:8:11::/64` / `fd00:10:8:12::/64`), директивы `server-ipv6`, `push "route-ipv6 2000::/3"`, `push "redirect-gateway def1 ipv6 bypass-dhcp"` и IPv6 DNS (`push "dhcp-option DNS6 ..."`).
 - **Нет коллизий в БД и честный IPv6 в подписках:** стартовые клиенты получают уникальные `email` с суффиксом `-v6` и отдельные `subId` (исключая конфликт `UNIQUE(email)` / `UNIQUE(sub_id)` с раздельным учётом трафика и live speed); в VLESS-ссылках подставляется `[2001:db8::10]:port`, а в `.ovpn` — `proto udp6` / `proto tcp6-client` с `remote 2001:db8::10 <port>`.
 
@@ -191,21 +226,23 @@ bash quick-install.sh --domain example.com --sub-domain sub.example.com --dry-ru
 # Чистая установка с отдельными IPv6-инбаундами:
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --ipv6 enable
 
-# Идемпотентное обновление существующего сервера до v1.5.2 с созданием IPv6-инбаундов:
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade --version v1.5.2 --ipv6 enable
+# Идемпотентное обновление существующего сервера до v1.11.1 с созданием IPv6-инбаундов:
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade --version v1.11.1 --ipv6 enable
 
 # Ручное / повторное (идемпотентное) создание через CLI:
 3xui-work-sun inbound create-ipv6
 
 # Проверка сокетов и правил фаервола на сервере:
-ss -tulnp | grep -E "20443|20444|21194|21195"
+ss -tulnp | grep -E "20443|20444|21194|21195|28444"
 nft list table inet xui_work_sun
 nft list table ip6 xui_openvpn_nat
 ```
 
 ---
 
-## ✨ Ключевые возможности платформы (`v1.7.0`)
+## ✨ Ключевые возможности платформы (`v1.11.1`)
+
+- **🌐 Нативный Multi-Exit Каскад (`1 Entry → до 8 Exits`, `/panel/cascade`):** парные транки `:443` (`vless-tls-xhttp` + `vless-reality-vision`), выделенные `CASCADE-<SLUG>-*` инбаунды с мостом TT-B `socks5` (`auth=password`, `udp=true`), сохранение локальных сервисов, роль `Entry + Exit` (`--allow-on-entry`), редактирование выхода без бандла (`update-exit`), `CascadeTransaction` и `resync`.
 
 - **🚇 TrustTunnel `v1.3.1` + 4-профильная ТСПУ-матрица:** HTTP/2 + HTTP/3 (QUIC) с маскировкой браузерных TLS-стеков (`chrome`, `safari`, `firefox`, `okhttp`), авторизацией в TLS `client_random` (`0x0F` / `0x0B`), пинингом `CA:TRUE` сертификатов (`0x08`), L4-мультиплексированием `TT-MUX443-H2` на внешнем `TCP :443`, селективным `nftables` (`table inet xui_trusttunnel`) и клиентскими импортерами [`tools/trusttunnel-import/`](tools/trusttunnel-import/README.md).
 - **🌐 Dual-Stack IPv4+IPv6, единый внешний контур `:443`, Self-Steal & Alt-Svc и UDP `:443` Hysteria2:** сквозная поддержка IPv6 (`--ipv6 auto|enable|disable`), скрытие не-443 портов REALITY за `:443`, живой Self-Steal decoy с заголовком `Alt-Svc: h3=":443"; ma=86400`, атомарный `nftables` редирект `UDP 443 -> 24443` для Hysteria2, anti-16KB XHTTP hardening, приоритетный `SubSortIndex` (`1..17`), CLI `security finalmask` и роль транзитного узла `--role ru-relay`.
@@ -255,16 +292,40 @@ sudo 3xui-work-sun web verify --url https://vpn.example.com/
 sudo 3xui-work-sun web rollback --reload-nginx
 3xui-work-sun web admin --port 18090
 
-# Пресеты warp-masque (строго opt-in после ручного добавления исходящего warp-masque в панели)
+# Multi-Exit Каскад (Entry -> до 8 Exits; все операции также доступны в /panel/cascade и /panel/api/cascade/*)
+sudo 3xui-work-sun cascade export-bundle --out /root/exit-cascade-bundle.json [--allow-on-entry] --json
+sudo 3xui-work-sun cascade set-exit --bundle /root/exit-cascade-bundle.json --exit-id eu1 --label "EU-1" --ip-family ipv4 --routing-preset ru-direct --dry-run --json
+sudo 3xui-work-sun cascade update-exit --exit-id eu1 --with-hysteria2 --with-amneziawg --json
+3xui-work-sun cascade status --json
+sudo 3xui-work-sun cascade mode direct --exit-id eu1 --json
+sudo 3xui-work-sun cascade resync --json
+sudo 3xui-work-sun cascade disable --exit-id eu1 --json
+sudo 3xui-work-sun cascade delete --exit-id eu1 --json
+
+# Пресеты warp-masque (opt-in) и кеш roscomvpn-routing
 3xui-work-sun routing warp-preset list --json
 3xui-work-sun routing warp-preset status --json
 sudo 3xui-work-sun routing warp-preset apply all --json
-sudo 3xui-work-sun routing warp-preset apply google --json
 sudo 3xui-work-sun routing warp-preset clear --json
+3xui-work-sun routing roscomvpn status --json
+sudo 3xui-work-sun routing roscomvpn sync --json
 
-# Харденинг дефолтных эндпоинтов на существующем сервере (webPort, subPath, subJsonPath)
+# Экспорт WireGuard для MikroTik RouterOS 7 (.rsc) и Multi-VPS агрегация подписок
+sudo 3xui-work-sun router export --inbound 4 --out /root/mikrotik-wg.rsc
+3xui-work-sun sub-agg list --json
+sudo 3xui-work-sun sub-agg add --name "EU-2" --url "https://sub2.example.com/sub-abc/token" --country DE --json
+3xui-work-sun sub-agg render --format raw --json
+
+# Харденинг эндпоинтов и клиентский finalmask
 sudo 3xui-work-sun security harden-endpoints --dry-run --json
 sudo 3xui-work-sun security harden-endpoints --json
+3xui-work-sun security finalmask status --json
+sudo 3xui-work-sun security finalmask apply tlshello-6-98 --udphop-range 20000-20100 --json
+
+# Полное безопасное удаление стека (ACME сохраняется по умолчанию; предпросмотр через --dry-run)
+sudo 3xui-work-sun uninstall --full --dry-run --json
+sudo 3xui-work-sun uninstall --full --yes
+sudo /opt/3xui-work-sun/uninstall.sh --confirm-uninstall --purge-data --confirm-purge-data --dry-run
 ```
 
 ---
@@ -277,12 +338,14 @@ Internet / WAN
    │                    ├── ssl_preread (REALITY SNI)  -> 127.0.0.1:8443 / 9443 / 10443 (P0 / P3 / h2Flow + Self-Steal :19444)
    │                    ├── ssl_preread (mux443 SNI)   -> 127.0.0.1:19445 (TrustTunnel TT-MUX443-H2, raw L4 TLS passthrough)
    │                    ├── https://vpn.example.com/assets/stream-<hex>/ -> 127.0.0.1:19441 (P1 VLESS XHTTP TLS)
+   │                    ├── https://vpn.example.com/cx-<slug>-<rand>/    -> 127.0.0.1:(19446+slot) (CASCADE-*-VLESS-XHTTP-TLS)
    │                    ├── https://vpn.example.com/<PANEL_PATH>/        -> http://127.0.0.1:<WEB_PORT> (3x-ui Web/API)
-   │                    └── https://sub.example.com/{sub-<hex>,json-<hex>,clash,mihomo}/ -> http://127.0.0.1:2096 (3x-ui Sub)
+   │                    └── https://sub.example.com/{sub-<hex>,json-<hex>,clash,mihomo,ovpn,trusttunnel}/ -> 127.0.0.1:2096
    ├── UDP 443 -> 24443 / 51820 ──► xray (Hysteria2 через nftables DNAT / WireGuard noKernelTun)
    ├── UDP 29177                ──► x-ui MainPID (embedded amneziawgnet 3.1 -> Xray loopback)
    ├── UDP 41194 (+ IPv6 21194/21195) ──► openvpn-errorfree (x-ui-openvpn@<id>.service, ECDSA PKI + NAT/NAT66)
-   └── TCP/UDP 28443, 28445, 28446 (+ IPv6 28444) ──► trusttunnel-endpoint (x-ui-trusttunnel@<id>.service, inet xui_trusttunnel)
+   ├── TCP/UDP 28443, 28445, 28446 (+ IPv6 28444) ──► trusttunnel-endpoint (x-ui-trusttunnel@<id>.service, inet xui_trusttunnel)
+   └── Multi-Exit CASCADE-<SLUG>-* (slot 0..7) ──► Vision 20445+s / TT-B 29443+s -> socks5 127.0.0.1:(62900+id) / Hy2 24444+s / AWG 29178+s -> exit-<slug>-balancer (:443 TLS+REALITY)
 ```
 
 - **Почему поля сертификата подписок в UI панели остаются пустыми:** публичный TLS на `443/tcp` завершается на `Nginx`, который проксирует запросы на внутренний HTTP-слушатель `127.0.0.1:2096`. Это предотвращает двойной TLS и конфликт порта `443`.
@@ -290,13 +353,13 @@ Internet / WAN
 
 ---
 
-## 📦 Закреплённый стек (`v1.7.2`)
+## 📦 Закреплённый стек (`v1.11.1`)
 
 | Компонент | Версия / Режим | Детали |
 |---|---|---|
-| `panel/x-ui` | `v1.7.2` (`3.11.0-work-sun`) | Pure-Go `CGO_ENABLED=0`, `modernc.org/sqlite`, статические `linux/amd64` и `linux/arm64` |
-| `trusttunnel-endpoint` | `1.3.1` (`linux/amd64` и `arm64`) | Верифицирован по GPG AdGuard + SHA-256, `x-ui-trusttunnel@.service`, 4-профильная ТСПУ-матрица |
-| `openvpn-errorfree` | `2.6.14-errorfree` (`linux/amd64` и `arm64`) | AntiZapret `Error-Free` UDP + `x-ui-openvpn@.service` + IPv6 UDP6/TCP6 NAT66 |
+| `panel/x-ui` | `v1.11.1` (`3.11.0-work-sun`) | Pure-Go `CGO_ENABLED=0`, `modernc.org/sqlite`, статические `linux/amd64` и `linux/arm64` |
+| `trusttunnel-endpoint` | `1.3.1` (`linux/amd64` и `arm64`) | Верифицирован по GPG AdGuard + SHA-256, `x-ui-trusttunnel@.service`, 4-профильная ТСПУ-матрица + TT-B `socks5` каскад |
+| `openvpn-errorfree` | `2.6-errorfree` (`linux/amd64` и `arm64`) | AntiZapret `Error-Free` UDP + `x-ui-openvpn@.service` + IPv6 UDP6/TCP6 NAT66 |
 | `xray-linux-*` | `26.11.9` (`upstream`) / `Jolymmiles/Xray-core` | Автообновление/переключение через `3xui-work-sun core` |
 | `awg/amneziawg-go` + `awg` | `3.1.20260828` + `3.1.20260812` | Embedded `AMNEZIAWG-3.1` + `HeaderProtectionKey` (`< 1 с` hot reconcile) |
 | `nginx` (Debian 13 Security) | `1.26.3-3+deb13u11+` (`debian13-apt-signed`) | Двухдоменная SAN TLS изоляция + L4 `stream ssl_preread` мультиплексор `:443` |

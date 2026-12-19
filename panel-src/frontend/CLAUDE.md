@@ -1,7 +1,7 @@
 # frontend/CLAUDE.md
 
-Frontend agent guide. Full detail: `frontend/README.md` and the root
-`CONTRIBUTING.md` ("Working on the frontend"). This is the short version.
+Frontend agent guide. Full detail: `frontend/README.md`, root `GEMINI.md`,
+`AGENTS.md`, and `CONTRIBUTING.md`. This is the short version.
 
 ## What this is
 React 19 + Ant Design 6 + Vite 8 + TypeScript. The Vite config is
@@ -32,7 +32,7 @@ The `@` import alias maps to `src/`.
   Design's `Form` store.
 - Function components + hooks only; no class components.
 - Comments in committed TS/TSX: 2 lines MAX per comment block, spent on the
-  *why* a name cannot hold (same rule as root CLAUDE.md). HTML comments are fine.
+  *why* a name cannot hold (see root `GEMINI.md` / `CONTRIBUTING.md`). HTML comments are fine.
 - TS strict; oxlint's `typescript/no-explicit-any` is an error. Build forms with React Hook
   Form's `useForm` + `FormField` from `@/components/form/rhf` (wrap the tree in
   `FormProvider`) and validate each field with
@@ -71,5 +71,5 @@ Only standalone bundles (login/subpage) need a new `.html` + `src/entries/*` +
   compile-checks every story). Reusable `src/components/` get a co-located
   `<Component>.stories.tsx` with `tags: ['autodocs']`; document props via
   `argTypes` / `parameters.docs` string metadata, never JSDoc.
-- After `npm run build`, RESTART `go run .` (see the XUI_DEBUG gotcha in root
-  CLAUDE.md) before checking the panel.
+- After `npm run build`, RESTART `go run .` (so embedded `internal/web/dist/`
+  reloads) before checking the panel.

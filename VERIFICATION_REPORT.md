@@ -1,5 +1,8 @@
 # Live Verification Report — `staging-vps`
 
+> [!NOTE]
+> **Архивный отчёт (снимок состояния на 2026-11-30).** Содержит исторический протокол живой проверки раннего этапа интеграции `Jolymmiles/Xray-core` (`h2Flow`). Актуальные процедуры тестирования и состояние релизов см. в [TESTING.md](TESTING.md) и [CHANGELOG.md](CHANGELOG.md).
+
 **Date (UTC):** 2026-11-30  
 **Host OS & Arch:** Debian GNU/Linux 13 (`trixie`), kernel `6.12.85+deb13-amd64`, `x86_64` (`amd64`)  
 **Panel Service:** `3xui-pro-fork.service` (`3x-ui 3.11.0-work-sun`)  

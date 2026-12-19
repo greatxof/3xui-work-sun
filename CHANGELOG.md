@@ -2,6 +2,21 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [v1.11.1] — 2026-12-19
+
+### Fixed
+- **Топ-левел CLI-диспетчеры (`bin/3xui-work-sun`, `web/manager/cli.py`, `ADR-024`):** добавлена секция `'uninstall'` в маршрутизацию команд (устранена ошибка `unknown section 'uninstall'` при вызове `3xui-work-sun uninstall --full`), обновлена справка `bin/3xui-work-sun --help` под нейтральную терминологию Multi-Exit (`Entry -> Exit`).
+- **Полная очистка `nftables`, `systemd` и файлов в `uninstall.sh` (`ADR-024`):**
+  - удаляются из памяти ядра все управляемые таблицы `nftables`: `inet xui_work_sun` (снимает перехват `UDP :443 -> :24443`, `drop` на `8443/9443/10443` и IPv6 `masquerade`), `inet xui_work_sun_hy2`, `inet xui_trusttunnel`, `inet xui_trusttunnel_relay`, `inet xui_openvpn`, `ip xui_openvpn_nat`, `ip6 xui_openvpn_nat`, динамические `inet xui_awg*` и kernel-интерфейсы `xui-awg*`;
+  - добавлен флаг `--plain` в `systemctl list-units` (устраняет поломку `awk '{print $1}'` на маркере `●` у `failed` Multi-Exit инстансов `x-ui-trusttunnel@*.service` / `x-ui-openvpn@*.service`), очистка симлинков в `multi-user.target.wants/` и `systemctl reset-failed`;
+  - при `--purge-data` дополнительно удаляются `/etc/x-ui` целиком (включая `node_token_key.json`), `/var/log/x-ui`, `/etc/nginx/conf.d/3xui-work-sun-preview.conf`, `/root/exit-cascade-bundle.json` и `/root/de-cascade-bundle.json`, а при `--purge-backups` — также `/var/backups/3xui-work-sun`; `/var/lib/3xui-preview-acme` по-прежнему сохраняется по умолчанию;
+  - добавлен нативный флаг `uninstall.sh --dry-run` и явное предупреждение `UNINSTALL_WARN` в `stderr` при ошибке `nginx -t`; в `release/work_sun_cli.py` гарантировано удаление временного `/tmp/.3xui-uninstall-*.sh`.
+- **`quick-install.sh`:** исправлены расчёт `starterInboundCount` в `--dry-run` (учтены `TrustTunnel` `suite`/`single` и `+5` для `--ipv6 enable`) и лог `TRUSTTUNNEL-IPV6 :28444`; убрано устаревшее автоотключение локальных `OpenVPN` и `TrustTunnel` при передаче `--cascade-bundle`.
+
+### Documentation & Tests
+- **Тотальная синхронизация документации под `v1.11.1`:** актуализированы все корневые документы, витрины `README.md` / `README.en.md`, `THIRD_PARTY_NOTICES.md`, `docs/*`, `tools/trusttunnel-import/README.md`, `release/distribution/README.md`, `panel-src/frontend/{CLAUDE,README}.md` и `.github/*`; устранена коллизия нумерации ADR в `docs/DECISIONS.md`; 4 исторических отчёта снабжены архивной плашкой.
+- **Mock-rootfs тесты и `shellcheck`:** расширен `tests/release/test_uninstall_and_version_pin.py` (изолированный `mock-rootfs` с `● failed` Multi-Exit инстансами, всеми таблицами `nftables`, WAL-бэкапом, сохранением ACME, проверкой `bin/3xui-work-sun uninstall` и идемпотентностью).
+
 ## [v1.11.0] — 2026-12-18
 
 ### Added
@@ -14,7 +29,7 @@
   - Обновлённый React UI `/panel/cascade` (карточки всех выходов, модалка редактирования настроек, выбор протоколов, предупреждение о легаси-бандлах, чекбокс подтверждения экспорта на активном Entry) и синхронизированная спецификация OpenAPI (`endpoints.ts` + `public/openapi.json`).
 
 ### Fixed
-- **Устранён баг `xhttp-primary: Недоступен` (Вариант 1A):** `export-bundle` экспортирует `xhttp-primary` как `vless-tls-xhttp` (`:443` за Nginx HTTP/2 TLS 1.3 → `127.0.0.1:19441`) с уникальным email `cascade-trunk-xhttp-tls` (без конфликта с легаси `cascade-trunk-xhttp`), рядом с `vision-fallback` (`vless-reality-vision`, `:443` через Nginx stream). Для старых бандлов `v1.10.0` с коллизией `SNI:443` выдаётся предупреждение `LEGACY_V110_XHTTP_REALITY_443_COLLISION`, а недостижимый дубликат автоматически исключается из балансировщика.
+- **Устранён баг `xhttp-primary: Недоступен` (Вариант 1A):** `export-bundle` экспортирует `xhttp-primary` как `vless-tls-xhttp` (`:443` за Nginx HTTP/2 TLS 1.3 → `127.0.0.1:19441`) с уникальным email `<trunk-email>-xhttp-tls` (по умолчанию `cascade-entry-trunk-xhttp-tls`), рядом с `vision-fallback` (`vless-reality-vision`, `:443` через Nginx stream). Для старых бандлов `v1.10.0` с коллизией `SNI:443` выдаётся предупреждение `LEGACY_V110_XHTTP_REALITY_443_COLLISION`, а недостижимый дубликат автоматически исключается из балансировщика.
 - **Защита пользовательских и `CASCADE-*` тегов в Go `InboundService.UpdateInbound`:** сохраняется `oldInbound.Tag` при пустом `tag` из UI-формы и отклоняется переименование `CASCADE-*` тегов; глобальный `cascade delete` дополнительно зачищает осиротевшие `Cascade *` (`in-*`, `sub_sort_index >= 18`).
 - **Полная синхронизация стартовых клиентов и канонический JSON AWG:** стартовые клиенты `cascade-<slug>-*-starter` синхронизируются во все 4 таблицы SQLite (`clients`, `client_inbounds`, `client_traffics`, `hosts`); `CASCADE-*-AMNEZIAWG-3.1` использует каноническую схему `{"server": {...}, "clients": [...]}`; удаление правил каскада в Xray опирается также на `inboundTag` (на случай стирания `comment` функцией `stripDisabledRules()`).
 

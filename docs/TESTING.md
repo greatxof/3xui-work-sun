@@ -1,38 +1,49 @@
-# Методология и наборы тестирования (`TESTING.md`)
+# Методология и наборы тестирования (`docs/TESTING.md`)
 
-## 1. Быстрые offline-наборы (запускаются в CI и контейнере `--network none`)
+> Подробное руководство по тестированию, предкоммитный чек-лист и правила оформления фикстур см. в корневом [TESTING.md](../TESTING.md).
+
+## 1. Быстрые offline-наборы (запускаются в CI и контейнере Debian 13)
 
 ```bash
-python3 -m unittest discover -s tests/web -p "test_*.py" -v
-python3 -m unittest discover -s tests/recovery -p "test_*.py" -v
-python3 -m unittest discover -s tests/security -p "test_*.py" -v
-python3 -m unittest discover -s tests/protocols -p "test_*.py" -v
-python3 -m unittest discover -s tests/release -p "test_*.py" -v
+export PYTHONDONTWRITEBYTECODE=1
+for s in tests/web tests/recovery tests/security tests/protocols tests/release tests/integration; do
+  python3 -m unittest discover -s "$s" -p "test_*.py" -v
+done
 python3 scripts/secret_scan.py --root .
 python3 scripts/verify_release_consistency.py --local --require-signature
 ```
 
-Отдельные Go-тесты `H01` (`panel-src`):
+Тесты Go-панели строго в режиме Pure-Go (`CGO_ENABLED=0`) и фронтенда (`Vitest`):
 
 ```bash
 cd panel-src
-go test -race -count=1 ./internal/xray/... ./internal/web/runtime/...
-go test -count=1 ./internal/amneziawgnet/... ./internal/web/service/... ./internal/web ./internal/web/controller
+CGO_ENABLED=0 go vet ./...
+CGO_ENABLED=0 go test -count=1 ./internal/config/... ./internal/database/... ./internal/amneziawgnet/... ./internal/openvpn/... ./internal/trusttunnel/... ./internal/sub/... ./internal/web/controller/... ./internal/web/service/...
+cd frontend && npm run typecheck && npm run lint && npm test
+```
+
+Статический анализ shell-скриптов (`uninstall.sh`, `quick-install.sh`):
+
+```bash
+sh -n uninstall.sh install.sh upgrade.sh
+bash -n quick-install.sh scripts/build_panel.sh
+shellcheck -s sh uninstall.sh
+shellcheck -s bash quick-install.sh
 ```
 
 ## 2. Изолированная лаборатория Debian 13 (QEMU KVM/WHPX VM)
 
-Для полной квалификации изменений на уровне ядра, `systemd`, `Nginx`, `CAP_NET_ADMIN` и жёсткого отключения питания используется одноразовая виртуальная машина Debian 13:
-- **Step 3A**: чистая установка через `./install.sh` + проверка 6 inbounds + `xonix` + `/favicon.ico == 204` + Ed25519 паритет.
-- **Step 3B**: `preview08_existing_smoke.py`, `tests/protocols/wireguard/test_e2e.py`, `tests/protocols/amneziawg31/test_e2e.py`, `tests/protocols/hysteria2/test_e2e.py`, `tests/integration/test_six_inbounds.py` + live H01 zero-downtime proof под 6-канальной непрерывной нагрузкой.
-- **Step 3C**: `tests/recovery/test_veth_guard.py` под реальным `CAP_NET_ADMIN` (`0 skips`).
-- **Step 3D**: `H04` `safe_updater.py` (`--dry-run`, tamper refusal, happy-path и forced post-deploy auto-rollback `SAFE_ROLLBACK_SUCCEEDED`).
-- **Step 3E**: `WEB-12` live-переключение заглушек + `H03` матрица MTU для WG и AWG 3.1.
-- **Step 3F**: реальное жёсткое выключение процесса QEMU во время `DEPLOYING` → перезагрузка диска → проверка `PRAGMA integrity_check`, fail-closed `RECOVERY_REQUIRED`, явный `--restore-backup --confirm-restore` и сохранность активной заглушки.
+Для полной квалификации изменений на уровне ядра, `systemd`, `Nginx`, `CAP_NET_ADMIN` и жёсткого отключения питания используется одноразовая виртуальная машина Debian 13 (`amd64` / `arm64`):
+- Чистая установка `quick-install.sh` (9 протоколов / 12 IPv4 + 5 IPv6 инбаундов + `xonix` + `/favicon.ico == 204` + Ed25519 паритет).
+- Live `H01` zero-downtime proof для `AMNEZIAWG-3.1` под многоканальной нагрузкой.
+- `tests/recovery/test_veth_guard.py` под реальным `CAP_NET_ADMIN` (`0 skips`).
+- `H04` `safe_updater.py` (`--dry-run`, tamper refusal, happy-path и forced post-deploy auto-rollback `SAFE_ROLLBACK_SUCCEEDED`).
+- `WEB-12` live-переключение заглушек + `H03` матрица MTU для WG и AWG 3.1.
+- Жёсткое выключение VM во время `DEPLOYING` → проверка `PRAGMA integrity_check`, fail-closed `RECOVERY_REQUIRED` и явный `--restore-backup --confirm-restore`.
 
 ## 3. Browser QA веб-заглушек (Playwright Chromium)
 
-Playwright-тест `tests/xonix/web_placeholders_qa.cjs` проверяет все 5 заглушек на отсутствие `console.error`, `pageerror`, внешних сетевых запросов, валидный рендеринг Canvas/SVG, интерактивные сценарии (`8–15` действий на сайт) и вёрстку на desktop (`1024..1920`) и mobile (`320×568`..`414×896`) вьюпортах.
+Playwright-тест `tests/xonix/web_placeholders_qa.cjs` проверяет все 5 заглушек на отсутствие `console.error`, `pageerror`, внешних сетевых запросов, валидный рендеринг Canvas/SVG и вёрстку на desktop (`1024..1920`) и mobile (`320×568`..`414×896`) вьюпортах.
 
 ## 4. Production Verification Rules
 

@@ -46,31 +46,18 @@
 
 ---
 
-## 3. Текущее состояние проекта (Handoff — смена `2026-12-18` / релиз `v1.11.0` в `main`)
+## 3. Текущее состояние проекта (Handoff — смена `2026-12-19` / подготовка патч-релиза `v1.11.1`)
 
-- **Актуальная ветка:** `main` (подписанный релиз `v1.11.0`, `ADR-023`; PR #9 смержен, `feat/cascade-multi-exit` удалена).
-- **Последний опубликованный и подписанный релиз в `main`:** `v1.11.0` (`releaseStatus: "RELEASED"`, подпись `release-manifest.json.sig` валидна, GitHub Release `v1.11.0` опубликован с мультиархитектурными артефактами `amd64`/`arm64`).
-- **Статус проверок (на `feat/cascade-multi-exit`):**
-  - Go (`CGO_ENABLED=0 go vet ./...`, `TestRouteRegistryContract`, `internal/web/{service,controller}`, `internal/config`, `internal/database`, `internal/amneziawgnet`, `internal/openvpn`, `internal/trusttunnel`, `internal/sub`) — **PASS**.
-  - Frontend (`tsc --noEmit`, `oxlint` по файлам каскада/API, `vitest` `cascade-page.test.tsx` 3/3, `vite build`, `build-openapi.mjs` 211 paths / 224 ops) — **PASS**.
-  - Все 6 наборов Python-тестов на Linux Debian 13 (`ssh hl`) — **375/375 PASS** (`tests/web` 18, `tests/recovery` 22, `tests/security` 7, `tests/protocols` 76, `tests/release` 237, `tests/integration` 15).
-  - Живая двухсерверная E2E-приёмка на Debian 13 (`ssh hl` Entry ↔ `ssh de119` Exit; `ssh ee2` и `ssh h126` не затрагивались; без `--purge-acme`) — **6/6 PASS** (`E2E-0..E2E-5`):
-    - Оба транка (`exit-de119-xhttp` `vless-tls-xhttp` и `exit-de119-vision` `vless-reality-vision`) одновременно вышли в `alive: true` (`107 ms` / `89 ms`);
-    - Multi-Exit из 2 независимых выходов (`de119` IPv4 слот 0 + `de119v6` IPv6 слот 1) — **4/4 транка одновременно `alive: true`** (`142/141/393/392 ms`), непересекающиеся порты и маршруты Nginx (`cascade_xhttp_routes`);
-    - `update-exit` без перевыгрузки бандла, канонический JSON `CASCADE-*-AMNEZIAWG-3.1`, предохранитель `--allow-on-entry` (0 утечек `CASCADE-*`), изолированное удаление одного выхода, `resync` и чистый возврат в `standalone`;
-    - Оба стенда (`hl` и `de119`) возвращены в чистое исходное состояние `v1.10.0` (`3xui-pro-fork` и `nginx` активны, временные файлы удалены).
-
-### 3.1. Что сделано в этой смене (конкретно)
-1. **Исправлен баг `xhttp-primary: Недоступен` (Вариант 1A, `ADR-023`):**
-   - `export-bundle` в `release/cascade_relay.py` экспортирует `xhttp-primary` как `vless-tls-xhttp` (`:443`, `VLESS-TLS-XHTTP-H2` за Nginx HTTP/2 TLS 1.3) с отдельным email `cascade-trunk-xhttp-tls` (исключая конфликт дубликата email при обновлении Exit-серверов с `v1.10.0`), рядом с `vision-fallback` (`vless-reality-vision`, `:443` через Nginx stream).
-   - Для легаси-бандлов `v1.10.0` с коллизией `vless-reality-xhttp` + `vless-reality-vision` на одном `SNI:443` выдаётся предупреждение `LEGACY_V110_XHTTP_REALITY_443_COLLISION`, а мёртвый дубликат автоматически исключается из балансировщика (`skippedTrunks`).
-2. **Реализован Multi-Exit каскад (`1 Entry → до 8 Exits`, `cascade-state-v3`) и 4 фикса `v1.10.0`:**
-   - **Python SSOT (`release/cascade_relay.py`, `preview_two_domain.py`, `preview_transport.py`, `sub_sort_order.py`, `work_sun_cli.py`):** детерминированный аллокатор 8 слотов (`slot 0..7`) с проверкой коллизий (`x-ui.db`, `RESERVED_PORTS`, `ss`, `ip route`), мульти-маршруты `cascade_xhttp_routes` в `preview-web.json`, `SubSortIndex` блоками `18 + slot*5 .. 22 + slot*5`, авто-миграция `cascade-state-v2 → v3` (`slot: 0`, `legacyTagLayout: true`), синхронизация стартовых клиентов во все 4 таблицы SQLite (`clients`, `client_inbounds`, `client_traffics`, `hosts`), каноническая схема `{"server": {...}, "clients": [...]}` для `CASCADE-*-AMNEZIAWG-3.1`, фильтрация правил каскада по `inboundTag` (на случай стирания `comment` функцией `stripDisabledRules()`), зачистка осиротевших `CASCADE-*`/`in-*` инбаундов при глобальном `delete`, команды `update-exit` и `--allow-on-entry`.
-   - **Go Backend (`panel-src/internal/web/service/{inbound,cascade}.go`, `controller/cascade.go`):** защита пользовательских и `CASCADE-*` тегов от перезаписи при `UpdateInbound` с пустым `tag`, добавлен `POST /panel/api/cascade/update-exit`, поддержка `exitId`/`label`/`enableXhttp`/`enableVision`/`confirmActiveEntry` и per-exit обогащение `ObservatorySnapshot()`.
-   - **React UI + OpenAPI (`CascadePage.tsx`, `types.ts`, `endpoints.ts`, `public/openapi.json`, `ru-RU.json`, `en-US.json`):** карточки подключённых выходов с индивидуальным `Observatory`, переключением `cascade ↔ direct`, модалкой редактирования настроек без перевыгрузки бандла, обновлением бандла и изолированным удалением одного выхода; форма добавления выхода с `exitId`/`label` и чекбоксами всех 5 протоколов; подтверждение экспорта на активном Entry-узле.
+- **Актуальная ветка:** `fix/v1.11.1-uninstall-and-docs` (от `main` @ `v1.11.0`, `1cb439a`; `ADR-024`).
+- **Последний опубликованный и подписанный релиз в `main`:** `v1.11.0` (`releaseStatus: "RELEASED"`, подпись `release-manifest.json.sig` валидна, GitHub Release `v1.11.0` опубликован с мультиархитектурными артефактами `amd64`/`arm64`). В ветке PR подготовлен подписанный `CANDIDATE`-манифест `v1.11.1`.
+- **Что сделано в текущей смене (`v1.11.1`, `ADR-024`):**
+  1. **Починен контур деинсталляции и CLI-обёртки:** добавлена секция `'uninstall'` в диспетчеры `bin/3xui-work-sun` и `web/manager/cli.py`; в `uninstall.sh` добавлены очистка всех таблиц `nftables` (`inet xui_work_sun`, `inet xui_openvpn`, `ip/ip6 xui_openvpn_nat`, `inet xui_work_sun_hy2`, `inet xui_trusttunnel`, `inet xui_trusttunnel_relay`, динамических `inet xui_awg*`) и интерфейсов `xui-awg*`, флаг `--plain` в `systemctl list-units` + зачистка `multi-user.target.wants/x-ui-{openvpn,trusttunnel}@*.service` + `systemctl reset-failed`, удаление `/etc/x-ui`, `/var/log/x-ui`, `/etc/nginx/conf.d/3xui-work-sun-preview.conf`, `/root/{exit,de}-cascade-bundle.json`, `/var/backups/3xui-work-sun`, нативный `--dry-run` и предупреждение при сбое `nginx -t`; в `release/work_sun_cli.py` устранена утечка `/tmp/.3xui-uninstall-*.sh`; в `quick-install.sh` исправлены `starterInboundCount` / лог IPv6 (`+5`, с `TRUSTTUNNEL-IPV6 :28444`) и убрано автоотключение локальных сервисов при `--cascade-bundle`.
+  2. **Mock-rootfs тесты и `shellcheck`:** расширен `tests/release/test_uninstall_and_version_pin.py` (изолированный `mock-rootfs` + `mock PATH` для `● failed` Multi-Exit инстансов, всех таблиц `nftables`, WAL-бэкапа, сохранения ACME и идемпотентности) + прогон `shellcheck` в контейнере Debian 13.
+  3. **Тотальный аудит и актуализация всей документации репозитория под `v1.11.1`:** обновлены все корневые `.md`, `README.md`, `README.en.md`, `THIRD_PARTY_NOTICES.md`, `docs/*`, `tools/trusttunnel-import/README.md`, `release/distribution/README.md`, `panel-src/frontend/{CLAUDE,README}.md` и `.github/*`; устранена коллизия нумерации ADR в `docs/DECISIONS.md`; 4 архивных отчёта помечены `> [!NOTE]`; 5 захешированных `web/placeholders/*/README.md` не изменялись.
+  4. **Предыдущий релиз `v1.11.0` (`ADR-023`):** Вариант 1A (`vless-tls-xhttp` на `:443` с email `<trunk-email>-xhttp-tls`, по умолчанию `cascade-entry-trunk-xhttp-tls` + `vless-reality-vision` на `:443` без конфликта SNI) + Multi-Exit каскад (`1 Entry → до 8 Exits`, `cascade-state-v3`, `cascade_xhttp_routes`, `update-exit`, `--allow-on-entry`, защита `CASCADE-*` тегов в Go, 4-табличная синхронизация SQLite, канонический JSON `CASCADE-*-AMNEZIAWG-3.1`).
 
 ### 3.2. Что незавершено / в работе
-- Релиз `v1.11.0` опубликован в `main` и GitHub Release, развёрнут на стендах `de119` и `hl`; активных незавершённых задач нет.
+- Ветка `fix/v1.11.1-uninstall-and-docs` готова к ревью PR и выпуску подписанного патч-релиза `v1.11.1` после подтверждения владельца.
 
 ### 3.3. Известные баги, ограничения и техдолг
 1. **Ложные срабатывания `S1313` (Hardcoded IP) в New Code (`8` замечаний `MINOR` / `LOW`):** В `panel-src/internal/openvpn/types.go` и `release/preview_ipv6_inbounds.py` анализатор отмечает дефолтные RFC 1918 / ULA подсети туннелей (`10.8.11.0`, `10.8.12.0`) и публичные DNS-резолверы (`1.1.1.1`, `8.8.8.8`, `2606:4700:4700::1111`, `2001:4860:4860::8888`). На прохождение Quality Gate не влияют, но требуют либо вынесения в именованные константы/конфиг, либо статуса `Accepted` в UI SonarCloud.
@@ -82,15 +69,15 @@
 ### 3.4. Важные принятые решения
 - Полный реестр решений с датами, причинами и последствиями ведётся в [DECISIONS.md](DECISIONS.md).
 - Ключевые инварианты последних смен:
-  - Режим IPv6 Dual-Stack создаёт 4 отдельных инбаунда (`SubSortIndex` `9..12`) с явной привязкой `listen` к глобальному IPv6 хоста и уникальными клиентами `*-v6` / отдельными `subId`, не затрагивая IPv4-only установки.
-  - Любое изменение файлов, перечисленных в секции `releaseFiles` файла `release-manifest.json` (`release/*`, `scripts/*.py`, `configs/systemd/*`, `install.sh`, `upgrade.sh`, `uninstall.sh`, `quick-install.sh`), **требует перегенерации и переподписания** `release-manifest.json` оффлайн-ключом Ed25519; документация `*.md` в корне в `releaseFiles` не входит и не ломает подпись текущего релиза.
+  - Режим IPv6 Dual-Stack создаёт 5 отдельных выделенных инбаундов (`SubSortIndex` `9..12` и `17` для `TRUSTTUNNEL-IPV6`) с явной привязкой `listen` к глобальному IPv6 хоста и уникальными клиентами `*-v6` / отдельными `subId`, не затрагивая IPv4-only установки.
+  - Любое изменение файлов, перечисленных в секциях `releaseFiles` и `webPlaceholders` (включая 5 файлов `web/placeholders/*/README.md`) файла `release-manifest.json`, **требует перегенерации и переподписания** `release-manifest.json` оффлайн-ключом Ed25519; документация `*.md` в корне и `docs/` в манифест не входит и не ломает подпись текущего релиза.
   - Файл `sonar-project.properties` внесён в `.gitignore`, чтобы исключить случайный коммит локальных путей или токенов агентов.
 
 ### 3.5. Что следующий агент должен сделать в первую очередь (приоритетный список)
 1. **Прочитать контекст смены:** Ознакомиться с `GEMINI.md`, `SECURITY.md`, `ARCHITECTURE.md`, `DEPLOY.md` и `SonarQube.md`, проверить `git status`, `git log -n 5` и убедиться в чистоте рабочего дерева.
 2. **Проверить окружение и тесты перед началом новых задач:** Запустить `python scripts/secret_scan.py --root .` и `python scripts/verify_release_consistency.py --local --require-signature`, а также проверить статус Quality Gate через `sonar quality-gate status -p greatxof_3xui-work-sun --branch main --format json`.
 3. **Закрыть мелкий техдолг `S1313` / `json:S6418` при следующем цикле правок кода:** При следующей модификации `release/preview_ipv6_inbounds.py` или `panel-src/internal/openvpn/types.go` устранить или задокументировать срабатывания `S1313`, а для `release-manifest.json` настроить узкое исключение правила `json:S6418` в SonarCloud.
-4. **При работе над новыми фичами `v1.7.1+` / `v1.8.0`:** Строго соблюдать двухэтапный конвейер релиза (см. [DEPLOY.md](DEPLOY.md)) и не модифицировать файлы из `releaseFiles` без наличия доступа к оффлайн-ключу подписи релиза либо без явного согласования выпуска нового тега.
+4. **При работе над новыми фичами `v1.11.2+` / `v1.12.0`:** Строго соблюдать двухэтапный конвейер релиза (см. [DEPLOY.md](DEPLOY.md)) и не модифицировать файлы из `releaseFiles` без наличия доступа к оффлайн-ключу подписи релиза либо без явного согласования выпуска нового тега.
 5. **По завершении своей смены:** Выполнить обязательный протокол передачи смены (раздел 6 ниже).
 
 ---
@@ -110,7 +97,7 @@ for s in tests/web tests/recovery tests/security tests/protocols tests/release t
 done
 
 # 4. Запуск проверок и тестов Go-панели (Pure-Go SQLite, CGO_ENABLED=0)
-cd panel-src && CGO_ENABLED=0 go vet ./... && CGO_ENABLED=0 go test -count=1 ./internal/config/... ./internal/database/... ./internal/amneziawgnet/... ./internal/openvpn/... ./internal/sub/...
+cd panel-src && CGO_ENABLED=0 go vet ./... && CGO_ENABLED=0 go test -count=1 ./internal/config/... ./internal/database/... ./internal/amneziawgnet/... ./internal/openvpn/... ./internal/trusttunnel/... ./internal/sub/... ./internal/web/controller/... ./internal/web/service/...
 
 # 5. Проверки и тесты фронтенда панели
 cd panel-src/frontend && npm run typecheck && npm run lint && npm test
