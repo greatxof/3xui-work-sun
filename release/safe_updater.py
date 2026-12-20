@@ -45,12 +45,12 @@ STAGES = (
 
 DEFAULT_PATHS = {
     'prefix': Path('/opt/3xui-work-sun'),
-    'data_dir': Path('/var/lib/3xui-pro-fork'),
+    'data_dir': Path('/var/lib/3xui-work-sun'),
     'work_sun_state_dir': Path('/var/lib/3xui-work-sun'),
-    'backup_root': Path('/var/backups/3xui-pro-fork'),
+    'backup_root': Path('/var/backups/3xui-work-sun'),
     'staging_root': Path('/var/lib/3xui-work-sun/staging'),
     'systemd_dir': Path('/etc/systemd/system'),
-    'nginx_conf': Path('/etc/nginx/conf.d/3xui-pro-fork-preview.conf'),
+    'nginx_conf': Path('/etc/nginx/conf.d/3xui-work-sun-preview.conf'),
     'web_root': Path('/var/www/3xui-work-sun'),
     'pubkey': Path(__file__).resolve().parents[1] / contract.DEFAULT_SIGNING_PUBKEY_REL,
 }

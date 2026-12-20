@@ -35,12 +35,12 @@ DEFAULT_XHTTP_PATH = '/xhttp-h2f/'
 DEFAULT_XHTTP_MODE = 'stream-up'
 DEFAULT_PRIMARY_TARGET = 'www.microsoft.com:443'
 DEFAULT_FALLBACK_TARGETS = ('www.apple.com:443', 'dl.google.com:443')
-DEFAULT_PANEL_STATE_FILE = Path('/var/lib/3xui-pro-fork/preview-panel.json')
-DEFAULT_DB_FILE = Path('/var/lib/3xui-pro-fork/x-ui.db')
-DEFAULT_XRAY_CONFIG_FILE = Path('/opt/3xui-pro-fork/panel/bin/config.json')
+DEFAULT_PANEL_STATE_FILE = Path('/var/lib/3xui-work-sun/preview-panel.json')
+DEFAULT_DB_FILE = Path('/var/lib/3xui-work-sun/x-ui.db')
+DEFAULT_XRAY_CONFIG_FILE = Path('/opt/3xui-work-sun/panel/bin/config.json')
 REALITY_MODES = ('auto', 'self-steal', 'external')
 DEFAULT_NGINX_DECOY_CONFS = (
-    Path('/etc/nginx/conf.d/3xui-pro-fork-preview.conf'),
+    Path('/etc/nginx/conf.d/3xui-work-sun-preview.conf'),
     Path('/etc/nginx/conf.d/3xui-work-sun-preview.conf'),
 )
 
@@ -613,7 +613,7 @@ def build_h2flow_inbound(
     compat_mode: str = 'strict',
     tag: str = DEFAULT_TAG,
     remark: str | None = None,
-    email: str = 'h2flow-client',
+    email: str = 'starter-vless-xhttp-h2flow',
     client_uuid: str | None = None,
     private_key: str | None = None,
     public_key: str | None = None,
@@ -1100,8 +1100,8 @@ def apply_inbound_via_panel_api(
     bundle: dict,
     *,
     panel_state_file: Path = DEFAULT_PANEL_STATE_FILE,
-    config_path: Path = Path('/opt/3xui-pro-fork/panel/bin/config.json'),
-    xray_bin: Path = Path('/opt/3xui-pro-fork/panel/bin/xray-linux-amd64'),
+    config_path: Path = Path('/opt/3xui-work-sun/panel/bin/config.json'),
+    xray_bin: Path = Path('/opt/3xui-work-sun/panel/bin/xray-linux-amd64'),
     api_client=None,
     wait_seconds: float = 20.0,
     run_cmd_fn=None,
@@ -1344,10 +1344,10 @@ def verify_h2flow_drift(
     expected_mux_keepalive_secs: str = '25-45',
     expected_mux_keepalive_bytes: str = '64-256',
     panel_state_file: Path = DEFAULT_PANEL_STATE_FILE,
-    db_path: Path = Path('/var/lib/3xui-pro-fork/x-ui.db'),
-    config_path: Path = Path('/opt/3xui-pro-fork/panel/bin/config.json'),
-    xray_bin: Path = Path('/opt/3xui-pro-fork/panel/bin/xray-linux-amd64'),
-    service: str | None = '3xui-pro-fork.service',
+    db_path: Path = Path('/var/lib/3xui-work-sun/x-ui.db'),
+    config_path: Path = Path('/opt/3xui-work-sun/panel/bin/config.json'),
+    xray_bin: Path = Path('/opt/3xui-work-sun/panel/bin/xray-linux-amd64'),
+    service: str | None = '3xui-work-sun.service',
     restart: bool = True,
     api_client=None,
     run_cmd_fn=None,

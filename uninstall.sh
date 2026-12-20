@@ -44,9 +44,9 @@ for arg in "$@"; do
 Usage: uninstall.sh --confirm-uninstall [--purge-data --confirm-purge-data [--purge-acme] [--purge-backups]] [--dry-run]
 
 Safe uninstall of 3xui-work-sun components, nftables tables, and managed routes.
-Data directories (/var/lib/3xui-pro-fork, /var/lib/3xui-work-sun, /etc/x-ui) are preserved
+Data directories (/var/lib/3xui-work-sun, /etc/x-ui) are preserved
 unless BOTH --purge-data and --confirm-purge-data are supplied, and a final backup
-is written under /var/backups/3xui-pro-fork before purge (unless --purge-backups is set).
+is written under /var/backups/3xui-work-sun before purge (unless --purge-backups is set).
 ACME lineage (/var/lib/3xui-preview-acme) is preserved by default for clean reinstall
 on the same domain; pass --purge-acme together with --purge-data to remove it too.
 Pass --dry-run to inspect the validated uninstall plan without mutating the host.
@@ -94,7 +94,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
         if [ "$PURGE_BACKUPS" -eq 1 ]; then
             echo "UNINSTALL_DRY_RUN: would purge data directories, /etc/x-ui, cascade bundles, and all backup roots"
         else
-            echo "UNINSTALL_DRY_RUN: would write final SQLite backup under /var/backups/3xui-pro-fork and purge data directories, /etc/x-ui, and cascade bundles"
+            echo "UNINSTALL_DRY_RUN: would write final SQLite backup under /var/backups/3xui-work-sun and purge data directories, /etc/x-ui, access card, and cascade bundles"
         fi
         if [ "$PURGE_ACME" -eq 1 ]; then
             echo "UNINSTALL_DRY_RUN: would remove /var/lib/3xui-preview-acme (--purge-acme)"
@@ -199,12 +199,18 @@ if [ "$PURGE_DATA" -eq 1 ]; then
     FINAL_BACKUP=""
     if [ "$PURGE_BACKUPS" -ne 1 ]; then
         STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
-        FINAL_BACKUP="${ROOT_PREFIX}/var/backups/3xui-pro-fork/uninstall-final-${STAMP}"
+        FINAL_BACKUP="${ROOT_PREFIX}/var/backups/3xui-work-sun/uninstall-final-${STAMP}"
         mkdir -p "$FINAL_BACKUP"
         chmod 0700 "$FINAL_BACKUP"
-        if [ -f "${ROOT_PREFIX}/var/lib/3xui-pro-fork/x-ui.db" ]; then
+        SRC_DB=""
+        if [ -f "${ROOT_PREFIX}/var/lib/3xui-work-sun/x-ui.db" ]; then
+            SRC_DB="${ROOT_PREFIX}/var/lib/3xui-work-sun/x-ui.db"
+        elif [ -f "${ROOT_PREFIX}/var/lib/3xui-pro-fork/x-ui.db" ]; then
+            SRC_DB="${ROOT_PREFIX}/var/lib/3xui-pro-fork/x-ui.db"
+        fi
+        if [ -n "$SRC_DB" ]; then
             if command -v python3 >/dev/null 2>&1; then
-                python3 - "${ROOT_PREFIX}/var/lib/3xui-pro-fork/x-ui.db" "${FINAL_BACKUP}/x-ui.db" <<'PY'
+                python3 - "$SRC_DB" "${FINAL_BACKUP}/x-ui.db" <<'PY'
 import sqlite3, sys
 from contextlib import closing
 src_p, dst_p = sys.argv[1], sys.argv[2]
@@ -214,7 +220,7 @@ with closing(sqlite3.connect(f'file:{src_p}?mode=ro', uri=True)) as src, closing
         raise SystemExit('final backup SQLite integrity check failed')
 PY
             else
-                cp -p "${ROOT_PREFIX}/var/lib/3xui-pro-fork/x-ui.db" "${FINAL_BACKUP}/x-ui.db"
+                cp -p "$SRC_DB" "${FINAL_BACKUP}/x-ui.db"
             fi
             chmod 0600 "${FINAL_BACKUP}/x-ui.db"
         fi
@@ -235,6 +241,7 @@ PY
         "${ROOT_PREFIX}/etc/x-ui/openvpn" \
         "${ROOT_PREFIX}/etc/x-ui/trusttunnel" \
         "${ROOT_PREFIX}/etc/x-ui" \
+        "${ROOT_PREFIX}/root/3xui-work-sun-access.txt" \
         "${ROOT_PREFIX}/root/h2flow-client-bundle.json" \
         "${ROOT_PREFIX}/root/starter-openvpn.ovpn" \
         "${ROOT_PREFIX}/root/starter-trusttunnel.toml" \

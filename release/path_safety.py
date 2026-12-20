@@ -26,6 +26,7 @@ _STATIC_ALLOWED_ROOTS = (
     '/var/lib/3xui-work-sun',
     '/var/lib/3xui-pro-fork',
     '/var/lib/3xui-preview-acme',
+    '/var/log/3xui-work-sun',
     '/var/www/3xui-work-sun',
     '/var/backups/3xui-pro-fork',
     '/var/backups/3xui-work-sun',

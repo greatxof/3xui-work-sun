@@ -24,7 +24,7 @@ except ImportError:  # pragma: no cover
     serialization = None
 
 
-DEFAULT_DB_FILE = Path('/var/lib/3xui-pro-fork/x-ui.db')
+DEFAULT_DB_FILE = Path('/var/lib/3xui-work-sun/x-ui.db')
 RFC1918_BYPASS_CIDRS = (
     str(ipaddress.IPv4Network((0x0A000000, 8))),
     str(ipaddress.IPv4Network((0xAC100000, 12))),

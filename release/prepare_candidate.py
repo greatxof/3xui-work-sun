@@ -26,10 +26,10 @@ import upgrade_candidate as ownership
 
 DATA = ownership.DATA
 PREFIX = ownership.PREFIX
-STATE_ROOT = Path('/var/lib/3xui-pro-fork-transactions')
-BACKUP_ROOT = Path('/var/backups/3xui-pro-fork')
-LOCK = Path('/run/3xui-pro-fork-prepare.lock')
-STOP_ORDER = ('3xui-pro-fork.service', '3xui-pro-fork-awg.service')
+STATE_ROOT = Path('/var/lib/3xui-work-sun-transactions')
+BACKUP_ROOT = Path('/var/backups/3xui-work-sun')
+LOCK = Path('/run/3xui-work-sun-prepare.lock')
+STOP_ORDER = ('3xui-work-sun.service', '3xui-work-sun-awg.service')
 START_ORDER = tuple(reversed(STOP_ORDER))
 TERMINAL = {'PREPARED', 'FAILED_RECOVERED'}
 
@@ -88,7 +88,7 @@ def checked_unit(unit, expected_state, pid=None, start=None):
         proc = Path('/proc') / str(pid)
         if proc.stat().st_uid != 0:
             raise RuntimeError('service process owner changed: ' + unit)
-        if unit == '3xui-pro-fork.service':
+        if unit == '3xui-work-sun.service':
             if not os.path.samefile(proc / 'exe', PREFIX / 'panel/x-ui'):
                 raise RuntimeError('panel executable changed')
         else:

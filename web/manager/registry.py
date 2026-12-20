@@ -13,7 +13,7 @@ DEFAULT_PLACEHOLDERS_DIR = REPO_ROOT / 'web' / 'placeholders'
 DEFAULT_REGISTRY_PATH = DEFAULT_PLACEHOLDERS_DIR / 'registry.json'
 DEFAULT_WEB_ROOT = Path('/var/www/3xui-work-sun')
 DEFAULT_STATE_FILE = Path('/var/lib/3xui-work-sun/web-state.json')
-DEFAULT_NGINX_CONF = Path('/etc/nginx/conf.d/3xui-pro-fork-preview.conf')
+DEFAULT_NGINX_CONF = Path('/etc/nginx/conf.d/3xui-work-sun-preview.conf')
 
 
 def _read_json(path: Path) -> dict:

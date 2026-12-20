@@ -18,7 +18,7 @@ WG_DEFAULT_PORT = 51820
 WG_DEFAULT_MTU = 1420
 WG_DEFAULT_KEEPALIVE = 25
 AWG_RESERVED_PORT = 29177
-XRAY_BIN = '/opt/3xui-pro-fork/panel/bin/xray-linux-amd64'
+XRAY_BIN = '/opt/3xui-work-sun/panel/bin/xray-linux-amd64'
 
 RFC1918_NETWORKS = (
     ipaddress.IPv4Network('10.0.0.0/8'),

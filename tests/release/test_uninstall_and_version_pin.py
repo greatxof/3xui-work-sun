@@ -371,7 +371,7 @@ exit 0
             # Preserved artifacts
             self.assertTrue((rootfs / 'var/lib/3xui-preview-acme/live/example.com/fullchain.pem').is_file())
             self.assertTrue((rootfs / 'etc/nginx/conf.d/unrelated-site.conf').is_file())
-            backups = list((rootfs / 'var/backups/3xui-pro-fork').glob('uninstall-final-*'))
+            backups = list((rootfs / 'var/backups/3xui-work-sun').glob('uninstall-final-*'))
             self.assertEqual(len(backups), 1)
             with closing(sqlite3.connect(str(backups[0] / 'x-ui.db'))) as chk:
                 self.assertEqual(chk.execute('PRAGMA integrity_check').fetchall(), [('ok',)])

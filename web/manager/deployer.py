@@ -108,7 +108,7 @@ def atomic_swap_symlink(link_path: Path, target_dir: Path) -> None:
 def state_lock(state_file: Path):
     """Acquire an exclusive advisory lock protecting state_file transitions."""
     state_file = Path(state_file)
-    state_file.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    state_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     lock_path = state_file.with_suffix(state_file.suffix + '.lock')
     flags = os.O_CREAT | os.O_RDWR | getattr(os, 'O_NOFOLLOW', 0)
     fd = os.open(lock_path, flags, 0o600)

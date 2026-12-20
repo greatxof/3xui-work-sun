@@ -15,11 +15,11 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent
-PREFIX = Path('/opt/3xui-pro-fork')
-DATA = Path('/var/lib/3xui-pro-fork')
-LOG = Path('/var/log/3xui-pro-fork')
-UNIT = Path('/etc/systemd/system/3xui-pro-fork.service')
-AWG_UNIT = Path('/etc/systemd/system/3xui-pro-fork-awg.service')
+PREFIX = Path('/opt/3xui-work-sun')
+DATA = Path('/var/lib/3xui-work-sun')
+LOG = Path('/var/log/3xui-work-sun')
+UNIT = Path('/etc/systemd/system/3xui-work-sun.service')
+AWG_UNIT = Path('/etc/systemd/system/3xui-work-sun-awg.service')
 FILES = {'panel/x-ui', 'panel/bin/xray-linux-amd64', 'panel/bin/geoip.dat',
          'panel/bin/geosite.dat', 'awg/awg', 'awg/amneziawg-go'}
 
@@ -108,7 +108,7 @@ def main():
         else:
             raise RuntimeError('AWG interface name already exists')
     check_components(ROOT)
-    for path in (PREFIX, DATA, LOG, UNIT, AWG_UNIT, Path('/etc/x-ui'), Path('/usr/local/x-ui'),
+    for path in (PREFIX / 'panel', PREFIX / 'awg', DATA / 'x-ui.db', Path('/etc/x-ui'), Path('/usr/local/x-ui'),
                  Path('/etc/systemd/system/x-ui.service')):
         if path.exists() or path.is_symlink():
             raise RuntimeError('existing path refused: ' + str(path))
@@ -120,9 +120,12 @@ def main():
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
             probe.bind(('0.0.0.0', args.awg_port))
     os.umask(0o077)
-    PREFIX.mkdir(mode=0o700)
-    DATA.mkdir(mode=0o700)
-    LOG.mkdir(mode=0o700)
+    PREFIX.mkdir(mode=0o755, parents=True, exist_ok=True)
+    os.chmod(PREFIX, 0o755)
+    DATA.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(DATA, 0o700)
+    LOG.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(LOG, 0o700)
     for name in ('panel', 'awg'):
         shutil.copytree(ROOT / name, PREFIX / name, symlinks=False)
     shutil.copyfile(ROOT / 'awg_config_candidate.py', PREFIX / 'awg/config_candidate.py')
@@ -144,8 +147,8 @@ def main():
         run(sys.executable, str(PREFIX / 'awg/config_candidate.py'), '--awg', str(PREFIX / 'awg/awg'),
             '--output', str(DATA / 'awg'), '--endpoint-host', args.awg_endpoint, '--port', str(args.awg_port),
             '--subnet', str(subnet))
-    shutil.copyfile(ROOT / '3xui-pro-fork.service', UNIT)
-    shutil.copyfile(ROOT / '3xui-pro-fork-awg.service', AWG_UNIT)
+    shutil.copyfile(ROOT / '3xui-work-sun.service', UNIT)
+    shutil.copyfile(ROOT / '3xui-work-sun-awg.service', AWG_UNIT)
     UNIT.chmod(0o644)
     AWG_UNIT.chmod(0o644)
     run('systemctl', 'daemon-reload')
@@ -160,7 +163,7 @@ def main():
             run('systemctl', 'enable', '--now', service.name)
             run('systemctl', 'is-active', '--quiet', service.name)
         print('Candidate panel service started on loopback. Initial credentials are in its root-readable journal.')
-        print('AWG client configuration is root-only under /var/lib/3xui-pro-fork/awg/client.conf.')
+        print('AWG client configuration is root-only under /var/lib/3xui-work-sun/awg/client.conf.')
     print('Upgrade and rollback are not implemented; do not use as a production release.')
 
 

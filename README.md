@@ -14,7 +14,7 @@
 
 ---
 
-## ⚡ Запуск одной командой (`v1.11.1` / Multi-Exit Cascade + TrustTunnel TSPU Suite)
+## ⚡ Запуск одной командой (`v1.12.0` / Единый стек `3xui-work-sun` + TUI-инсталлятор + Multi-Exit Cascade)
 
 При чистом запуске `quick-install.sh` автоматически разворачивает панель, `Nginx` + ACME SAN TLS + `stream ssl_preread`, веб-заглушку, ядро `Jolymmiles/Xray-core`, **9 базовых протоколов** (12 стартовых IPv4-инбаундов при `--trusttunnel-profile suite`, 9 при `single`), **5 выделенных IPv6-инбаундов** при `--ipv6 enable` (`SubSortIndex 1..17`) и поддерживает **Multi-Exit каскад (`1 Entry → до 8 Exits`)**, проверяя Ed25519-подпись + SHA-256 всех бинарников:
 
@@ -37,8 +37,8 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
 ### Что делать дальше (после установки)
 
 1. **Открыть панель управления и получить учётные данные:**
-   - В финальном выводе `quick-install.sh` печатаются сгенерированный URL панели (`https://example.com/<panel_path>/`), логин, пароль и токен API.
-   - Повторно посмотреть сохранённый путь панели и конфигурацию можно на сервере (права `0600`): `sudo cat /var/lib/3xui-pro-fork/preview-panel.json`.
+   - В финальном выводе `quick-install.sh` печатается полная таблица в рамке (URL панели `https://example.com/<panel_path>/`, логин, пароль, API-токен, подписки и все 12/17+ активных протоколов), а её текстовая копия сохраняется в `/root/3xui-work-sun-access.txt` (`chmod 0600`).
+   - Повторно вывести сводную таблицу сервера можно в любой момент командой `sudo 3xui-work-sun info` (конфигурация панели хранится в `/var/lib/3xui-work-sun/preview-panel.json`, права `0600`).
 2. **Подключить клиентов:**
    - **Подписка Xray / VLESS / Hysteria2 / AWG / WG:** скопируйте ссылку подписки `https://sub.example.com/<subPath>/<subId>` из карточки клиента в панели и импортируйте в клиент (`Happ`, `Incy`, `v2rayN`, `v2rayNG`, `Mihomo`, `sing-box`). При `--ipv6 enable` в подписке автоматически доступны `VLESS-REALITY-VISION-IPV6` (`[2001:db8::10]:20443`) и `VLESS-REALITY-XHTTP-H2-IPV6` (`[2001:db8::10]:20444`).
    - **OpenVPN `.ovpn`-профили (IPv4, IPv6 UDP и IPv6 TCP):** стартовый IPv4-профиль сохраняется в `/root/starter-openvpn.ovpn`; профили всех OpenVPN-инбаундов (`OpenVPN (Error-Free)` IPv4 `:41194`, `OPENVPN-UDP-IPV6` `:21194`, `OPENVPN-TCP-IPV6` `:21195`) скачиваются прямо из карточки клиента в панели или по URL `https://sub.example.com/<subPath>/ovpn/<subId>.ovpn`.
@@ -46,7 +46,7 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
 3. **Базовая проверка работы на VPS и основные команды CLI `3xui-work-sun`:**
    ```bash
    # Статус панели, Nginx, OpenVPN и TrustTunnel-инстансов:
-   systemctl status 3xui-pro-fork.service nginx.service 'x-ui-openvpn@*' 'x-ui-trusttunnel@*' --no-pager
+   systemctl status 3xui-work-sun.service nginx.service 'x-ui-openvpn@*' 'x-ui-trusttunnel@*' --no-pager
 
    # Слушающие сокеты (443, 19445, 20443, 20444, 21194, 21195, 24443, 28443..28446, 29177, 41194, 51820) и правила фаервола:
    ss -tulnp | grep -E "443|19445|20443|20444|21194|21195|24443|28443|28444|28445|28446|29177|41194|51820"

@@ -150,7 +150,7 @@
     },
     "backup": {
       "type": "string",
-      "pattern": "^/var/lib/3xui-pro-fork/preview-panel-migration-backups/before-[a-f0-9]{16}$"
+      "pattern": "^/var/lib/3xui-work-sun/preview-panel-migration-backups/before-[a-f0-9]{16}$"
     },
     "previous_enabled": {
       "type": "string"

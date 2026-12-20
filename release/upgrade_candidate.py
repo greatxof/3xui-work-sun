@@ -11,14 +11,14 @@ import stat
 import subprocess
 
 
-PREFIX = Path('/opt/3xui-pro-fork')
-DATA = Path('/var/lib/3xui-pro-fork')
+PREFIX = Path('/opt/3xui-work-sun')
+DATA = Path('/var/lib/3xui-work-sun')
 UNITS = {
-    '3xui-pro-fork.service': '4dab75591a00295e56b10f2a96a65e585bbe78216c332123e96aad1cd4f5bea1',
-    '3xui-pro-fork-awg.service': '42cd710c66589711a7464e251beb57dba3e495ba78b1aca50e8154638a8bdcd4',
+    '3xui-work-sun.service': 'ddcaeecc0abd2ef76ed253348e744d6e4c3b2a01f7a92a986a9d1d1ba933d674',
+    '3xui-work-sun-awg.service': '326e46917054d8351738d6c15937d012952959a691f9d7559fcfc2482ee65c8a',
 }
 BASELINE_SCRIPTS = {
-    'awg/awg_service.py': '2e9e06dbbcb1958cc04c30e12d033a56abe29fedffc85f266cf4440f6cc1e404',
+    'awg/awg_service.py': 'fd2b9a8694ba067bafb83202e755fe685f699197fffe1e280266b6dd7a07938a',
     'awg/config_candidate.py': 'db1c55707a0fcf1b3557a8a91ffab4dc9d4f900c1f6d4d63371320a733a06a7b',
 }
 PINNED_FILES = {
@@ -119,7 +119,8 @@ def inspect_installed(candidate_manifest, *, require_standalone_awg=True):
         raise RuntimeError('unsupported component tuple')
     if not matches_pinned_files(candidate_manifest.get('files')):
         raise RuntimeError('component manifest does not match the pinned baseline')
-    private_dirs = (PREFIX, DATA, DATA / 'awg') if require_standalone_awg else (PREFIX, DATA)
+    root_dir(PREFIX)
+    private_dirs = (DATA, DATA / 'awg') if require_standalone_awg else (DATA,)
     for path in private_dirs:
         root_dir(path, private=True)
     for path in (PREFIX / 'panel', PREFIX / 'panel/bin', PREFIX / 'awg'):
@@ -144,7 +145,7 @@ def inspect_installed(candidate_manifest, *, require_standalone_awg=True):
     processes = {}
     for unit, expected in UNITS.items():
         path = Path('/etc/systemd/system') / unit
-        if not require_standalone_awg and unit == '3xui-pro-fork-awg.service':
+        if not require_standalone_awg and unit == '3xui-work-sun-awg.service':
             if path.exists() or path.is_symlink():
                 regular_root_file(path)
                 if sha(path) != expected:
@@ -165,7 +166,7 @@ def inspect_installed(candidate_manifest, *, require_standalone_awg=True):
             raise RuntimeError('service process identity unavailable: ' + unit)
         executable = Path('/proc') / str(pid) / 'exe'
         cmdline = (Path('/proc') / str(pid) / 'cmdline').read_bytes().split(b'\0')
-        if unit == '3xui-pro-fork.service':
+        if unit == '3xui-work-sun.service':
             if not os.path.samefile(executable, PREFIX / 'panel/x-ui'):
                 raise RuntimeError('panel process executable mismatch')
         elif (not os.path.samefile(executable, '/usr/bin/python3') or

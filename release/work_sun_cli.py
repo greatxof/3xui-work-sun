@@ -320,10 +320,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_vfy.add_argument('--inbound-id', type=int)
     p_vfy.add_argument('--repair', action='store_true', help='Repair detected drift via Panel API and safer_apply_xray_config')
     p_vfy.add_argument('--panel-state-file', type=Path, default=h2flow_mod.DEFAULT_PANEL_STATE_FILE)
-    p_vfy.add_argument('--db-path', type=Path, default=Path('/var/lib/3xui-pro-fork/x-ui.db'))
-    p_vfy.add_argument('--config-path', type=Path, default=Path('/opt/3xui-pro-fork/panel/bin/config.json'))
-    p_vfy.add_argument('--bin-path', type=Path, default=Path('/opt/3xui-pro-fork/panel/bin/xray-linux-amd64'))
-    p_vfy.add_argument('--service', default='3xui-pro-fork.service')
+    p_vfy.add_argument('--db-path', type=Path, default=Path('/var/lib/3xui-work-sun/x-ui.db'))
+    p_vfy.add_argument('--config-path', type=Path, default=Path('/opt/3xui-work-sun/panel/bin/config.json'))
+    p_vfy.add_argument('--bin-path', type=Path, default=Path('/opt/3xui-work-sun/panel/bin/xray-linux-amd64'))
+    p_vfy.add_argument('--service', default='3xui-work-sun.service')
     p_vfy.add_argument('--no-restart', action='store_true')
     p_vfy.add_argument('--json', action='store_true')
 
@@ -455,7 +455,7 @@ def build_parser() -> argparse.ArgumentParser:
         wp_mut.add_argument(
             '--service',
             default=warp_mod.DEFAULT_PANEL_SERVICE,
-            choices=('3xui-pro-fork.service', '3xui-pro-fork', 'x-ui.service', 'x-ui'),
+            choices=('3xui-work-sun.service', '3xui-work-sun', '3xui-pro-fork.service', '3xui-pro-fork', 'x-ui.service', 'x-ui'),
         )
         wp_mut.add_argument('--no-restart', action='store_true')
         wp_mut.add_argument('--dry-run', action='store_true')
@@ -468,7 +468,7 @@ def build_parser() -> argparse.ArgumentParser:
     wp_clear.add_argument(
         '--service',
         default=warp_mod.DEFAULT_PANEL_SERVICE,
-        choices=('3xui-pro-fork.service', '3xui-pro-fork', 'x-ui.service', 'x-ui'),
+        choices=('3xui-work-sun.service', '3xui-work-sun', '3xui-pro-fork.service', '3xui-pro-fork', 'x-ui.service', 'x-ui'),
     )
     wp_clear.add_argument('--no-restart', action='store_true')
     wp_clear.add_argument('--dry-run', action='store_true')
@@ -548,7 +548,7 @@ def build_parser() -> argparse.ArgumentParser:
     sec_harden.add_argument(
         '--service',
         default=sec_mod.DEFAULT_PANEL_SERVICE,
-        choices=('3xui-pro-fork.service', '3xui-pro-fork', 'x-ui.service', 'x-ui'),
+        choices=('3xui-work-sun.service', '3xui-work-sun', '3xui-pro-fork.service', '3xui-pro-fork', 'x-ui.service', 'x-ui'),
     )
     sec_harden.add_argument('--backup-root', type=Path, default=sec_mod.DEFAULT_BACKUP_ROOT)
     sec_harden.add_argument('--dry-run', action='store_true', help='Preview endpoint hardening without mutating files')
@@ -575,7 +575,7 @@ def build_parser() -> argparse.ArgumentParser:
     fm_apply.add_argument(
         '--service',
         default=fm_mod.DEFAULT_PANEL_SERVICE,
-        choices=('3xui-pro-fork.service', '3xui-pro-fork', 'x-ui.service', 'x-ui'),
+        choices=('3xui-work-sun.service', '3xui-work-sun', '3xui-pro-fork.service', '3xui-pro-fork', 'x-ui.service', 'x-ui'),
     )
     fm_apply.add_argument('--no-restart', action='store_true')
     fm_apply.add_argument('--dry-run', action='store_true')
@@ -587,7 +587,7 @@ def build_parser() -> argparse.ArgumentParser:
     fm_clear.add_argument(
         '--service',
         default=fm_mod.DEFAULT_PANEL_SERVICE,
-        choices=('3xui-pro-fork.service', '3xui-pro-fork', 'x-ui.service', 'x-ui'),
+        choices=('3xui-work-sun.service', '3xui-work-sun', '3xui-pro-fork.service', '3xui-pro-fork', 'x-ui.service', 'x-ui'),
     )
     fm_clear.add_argument('--no-restart', action='store_true')
     fm_clear.add_argument('--dry-run', action='store_true')
@@ -616,7 +616,7 @@ def build_parser() -> argparse.ArgumentParser:
     uninstall_p.add_argument(
         '--purge-backups',
         action='store_true',
-        help='Also delete /var/backups/3xui-pro-fork and /root/backups/3xui-work-sun',
+        help='Also delete /var/backups/3xui-work-sun and /root/backups/3xui-work-sun',
     )
     uninstall_p.add_argument(
         '--script-path',
@@ -626,6 +626,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     uninstall_p.add_argument('--dry-run', action='store_true')
     uninstall_p.add_argument('--json', action='store_true')
+
+    for info_name in ('info', 'status'):
+        info_p = sub_root.add_parser(
+            info_name,
+            help='Show formatted server summary table (panel URL, domains, subscriptions, all protocols & clients)',
+        )
+        info_p.add_argument('--data-dir', type=Path, default=Path('/var/lib/3xui-work-sun'))
+        info_p.add_argument('--opt-dir', type=Path, default=Path('/opt/3xui-work-sun'))
+        info_p.add_argument('--save-card', type=Path, default=None, help='Also save plain-text access card (mode 0600)')
+        info_p.add_argument('--no-color', action='store_true')
+        info_p.add_argument('--json', action='store_true')
 
     return parser
 
@@ -793,7 +804,7 @@ def main(argv: list[str] | None = None) -> int:
                     apply_res = h2flow_mod.apply_inbound_via_panel_api(
                         bundle,
                         panel_state_file=args.panel_state_file,
-                        config_path=cpath or Path('/opt/3xui-pro-fork/panel/bin/config.json'),
+                        config_path=cpath or Path('/opt/3xui-work-sun/panel/bin/config.json'),
                         xray_bin=bpath,
                     )
                     bundle['panelApply'] = apply_res
@@ -1250,6 +1261,33 @@ def main(argv: list[str] | None = None) -> int:
                     return int(proc.returncode)
                 finally:
                     Path(tmp_script).unlink(missing_ok=True)
+        elif args.section in ('info', 'status'):
+            import os as _os
+            try:
+                import install_ui as ui_mod
+            except ImportError:
+                from release import install_ui as ui_mod
+            summary = ui_mod.collect_full_summary(
+                data_dir=args.data_dir,
+                opt_dir=args.opt_dir,
+            )
+            saved_card = None
+            if args.save_card is not None:
+                saved_card = ui_mod.save_access_card(summary, args.save_card, mode='info')
+                summary['access_card'] = str(saved_card)
+            if args.json:
+                print(json.dumps(summary, indent=2, ensure_ascii=False))
+            else:
+                use_color = (not args.no_color) and (not _os.environ.get('NO_COLOR')) and sys.stdout.isatty()
+                print(
+                    ui_mod.render_summary_card(
+                        summary,
+                        use_color=use_color,
+                        mode='info',
+                        access_card_path=saved_card or (ui_mod.DEFAULT_ACCESS_CARD if ui_mod.DEFAULT_ACCESS_CARD.is_file() else None),
+                    )
+                )
+            return 0
         else:
             parser.error(f'unsupported section: {args.section}')
             return 2

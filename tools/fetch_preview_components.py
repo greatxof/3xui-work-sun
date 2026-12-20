@@ -30,10 +30,12 @@ _CANDIDATE_FILES = frozenset({
     'backup_candidate.py',
     'upgrade_candidate.py',
     'prepare_candidate.py',
-    '3xui-pro-fork.service',
-    '3xui-pro-fork-awg.service',
     'README-CANDIDATE.md',
 })
+_CANDIDATE_SYSTEMD_FILES = (
+    '3xui-work-sun.service',
+    '3xui-work-sun-awg.service',
+)
 
 
 class HTTPSRedirects(urllib.request.HTTPRedirectHandler):
@@ -115,4 +117,9 @@ def prepare(scratch):
     for item in (ROOT / 'release').iterdir():
         if item.is_file() and item.name in _CANDIDATE_FILES:
             shutil.copyfile(item, path_safety.safe_confined_path(output / item.name))
+    systemd_dir = ROOT / 'configs' / 'systemd'
+    for name in _CANDIDATE_SYSTEMD_FILES:
+        src_unit = systemd_dir / name
+        if src_unit.is_file():
+            shutil.copyfile(src_unit, path_safety.safe_confined_path(output / name))
     return output

@@ -107,7 +107,7 @@ class InstallAndRepeatTests(unittest.TestCase):
             fake_unit.write_text('unit')
 
             def props(unit):
-                if unit == '3xui-pro-fork-awg.service':
+                if unit == '3xui-work-sun-awg.service':
                     return {'ActiveState': 'active', 'MainPID': '1234'}
                 return {
                     'FragmentPath': str(Path('/etc/systemd/system') / unit),
@@ -128,7 +128,7 @@ class InstallAndRepeatTests(unittest.TestCase):
                  mock.patch.object(ownership, 'regular_root_file'), \
                  mock.patch.object(ownership.os.path, 'samefile', return_value=True), \
                  mock.patch.object(Path, 'stat', patched_stat), \
-                 mock.patch.object(ownership, 'sha', side_effect=lambda p: ownership.PINNED_FILES.get(str(p).replace('\\', '/').split('/3xui-pro-fork/')[-1], ownership.BASELINE_SCRIPTS.get(str(p).replace('\\', '/').split('/3xui-pro-fork/')[-1], ownership.UNITS.get(p.name, '')))), \
+                 mock.patch.object(ownership, 'sha', side_effect=lambda p: ownership.PINNED_FILES.get(str(p).replace('\\', '/').split('/3xui-work-sun/')[-1], ownership.BASELINE_SCRIPTS.get(str(p).replace('\\', '/').split('/3xui-work-sun/')[-1], ownership.UNITS.get(p.name, '')))), \
                  mock.patch.object(ownership, 'service_properties', side_effect=props):
                 with self.assertRaisesRegex(RuntimeError, 'must remain inactive'):
                     ownership.inspect_installed(manifest, require_standalone_awg=False)

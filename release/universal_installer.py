@@ -36,7 +36,7 @@ import security_hardening
 OPT_ROOT = Path('/opt/3xui-work-sun')
 WRAPPER_BIN = Path('/usr/local/bin/3xui-work-sun')
 WORK_SUN_DATA = Path('/var/lib/3xui-work-sun')
-LEGACY_DATA = Path('/var/lib/3xui-pro-fork')
+LEGACY_DATA = WORK_SUN_DATA
 WEB_ROOT = Path('/var/www/3xui-work-sun')
 SYSTEMD_DIR = Path('/etc/systemd/system')
 MIN_DISK_BYTES = 512 * 1024 * 1024
@@ -675,7 +675,7 @@ def collect_install_summary(
     if journal_fn is not None:
         journal_text = journal_fn()
     elif shutil.which('journalctl'):
-        cmd = ['journalctl', '-u', '3xui-pro-fork.service', '--no-pager', '-o', 'cat']
+        cmd = ['journalctl', '-u', '3xui-work-sun.service', '--no-pager', '-o', 'cat']
         if install_started_epoch is not None:
             cmd.extend(['--since', f'@{max(0, int(install_started_epoch) - 2)}'])
         else:
@@ -796,9 +796,9 @@ def format_install_summary(summary):
         sep,
         '  3XUI-WORK-SUN — УСТАНОВКА ЗАВЕРШЕНА',
         sep,
-        f"  URL панели        : {summary.get('panel_url') or 'см. /var/lib/3xui-pro-fork/preview-panel.json'}",
+        f"  URL панели        : {summary.get('panel_url') or 'см. /var/lib/3xui-work-sun/preview-panel.json'}",
         f"  Loopback порт     : 127.0.0.1:{summary.get('web_port') or '2053'}",
-        f"  Логин             : {summary.get('username') or 'см. journalctl -u 3xui-pro-fork.service'}",
+        f"  Логин             : {summary.get('username') or 'см. journalctl -u 3xui-work-sun.service'}",
         f"  Пароль            : {summary.get('password') or 'используется существующий / смените в панели'}",
         f"  API Token         : {summary.get('api_token') or 'не задан'}",
         '',
@@ -863,8 +863,8 @@ def _run_web_cli(repo_root, argv, *, check=True):
 def preflight_system(
     *,
     prefix=OPT_ROOT,
-    data_dir=LEGACY_DATA,
-    backup_root=Path('/var/backups/3xui-pro-fork'),
+    data_dir=WORK_SUN_DATA,
+    backup_root=Path('/var/backups/3xui-work-sun'),
     min_disk_bytes=MIN_DISK_BYTES,
     min_ram_bytes=MIN_RAM_BYTES,
     check_ports=(),
@@ -1327,13 +1327,6 @@ def main():
                         github_repo=args.github_repo,
                     )
                     subprocess.run([*cmd, '--components', str(staged_dir)], check=True)
-            for subdir in ('panel', 'awg'):
-                src_sub = Path('/opt/3xui-pro-fork') / subdir
-                dst_sub = OPT_ROOT / subdir
-                if src_sub.is_dir() and not src_sub.is_symlink():
-                    if dst_sub.exists():
-                        shutil.rmtree(dst_sub)
-                    shutil.copytree(src_sub, dst_sub, symlinks=False)
 
         if not args.skip_panel_install:
             install_openvpn_errorfree_binary(
@@ -1389,10 +1382,10 @@ def main():
                 sig_path=installed_sig,
                 pubkey_path=installed_pubkey,
                 installed_json=WORK_SUN_DATA / 'installed-release.json',
-                prefix=Path('/opt/3xui-pro-fork'),
-                data_dir=LEGACY_DATA,
+                prefix=OPT_ROOT,
+                data_dir=WORK_SUN_DATA,
                 web_active=WEB_ROOT / 'active',
-                systemd_unit='3xui-pro-fork.service',
+                systemd_unit='3xui-work-sun.service',
                 require_signature=True,
             )
 

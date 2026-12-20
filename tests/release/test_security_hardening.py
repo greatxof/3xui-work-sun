@@ -158,7 +158,7 @@ class SecurityHardeningTests(unittest.TestCase):
                 calls,
                 [
                     ['nginx', '-t'],
-                    ['systemctl', 'restart', '3xui-pro-fork.service'],
+                    ['systemctl', 'restart', '3xui-work-sun.service'],
                     ['systemctl', 'reload', 'nginx'],
                 ],
             )

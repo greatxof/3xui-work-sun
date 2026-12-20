@@ -11,7 +11,7 @@ Standalone, production-hardened Debian 13 (`systemd`) stack combining a Pure-Go 
 
 Repository: `https://github.com/greatxof/3xui-work-sun` (public standalone repository, no `GH_TOKEN` or SSH keys required).
 
-## ⚡ One-Command Quickstart (`v1.11.1` / Multi-Exit Cascade + TrustTunnel TSPU Suite)
+## ⚡ One-Command Quickstart (`v1.12.0` / Unified `3xui-work-sun` Stack + TUI Installer + Multi-Exit Cascade)
 
 ```bash
 # 1) Clean install (IPv4-only, 12 starter inbounds with 4-profile TrustTunnel suite):
@@ -39,14 +39,14 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
 
 ### What to Do Next (Post-Install)
 
-1. **Open the panel & retrieve credentials:** copy the randomized panel URL (`https://example.com/<panel_path>/`) and generated credentials printed at the end of `quick-install.sh` (or inspect `sudo cat /var/lib/3xui-pro-fork/preview-panel.json`, mode `0600`).
+1. **Open the panel & retrieve credentials:** copy the full Unicode summary table printed at the end of `quick-install.sh` (also saved to `/root/3xui-work-sun-access.txt`, mode `0600`, and available anytime via `sudo 3xui-work-sun info` or `/var/lib/3xui-work-sun/preview-panel.json`).
 2. **Connect clients:**
    - **Subscriptions (VLESS REALITY Vision/XHTTP IPv4 & IPv6, Hysteria2, AWG, WG):** copy `https://sub.example.com/<subPath>/<subId>` from the client card and import into `Happ`, `Incy`, `v2rayN`, `v2rayNG`, `Mihomo`, or `sing-box`.
    - **OpenVPN `.ovpn` profiles (IPv4, IPv6 UDP, IPv6 TCP):** starter IPv4 profile is saved to `/root/starter-openvpn.ovpn`; download IPv4 (`:41194`), IPv6 UDP (`:21194`), and IPv6 TCP (`:21195`) `.ovpn` files from the panel client card or `https://sub.example.com/<subPath>/ovpn/<subId>.ovpn`.
    - **TrustTunnel (`tt://?` & `.toml`):** starter `.toml` profiles are saved under `/root/starter-trusttunnel*.toml`; download QR/links from the panel or `https://sub.example.com/<subPath>/trusttunnel/<subId>.toml`. For offline Android & Windows batch import, use [`tools/trusttunnel-import/`](tools/trusttunnel-import/README.md).
 3. **Verify services & CLI on the VPS:**
    ```bash
-   systemctl status 3xui-pro-fork.service nginx.service 'x-ui-openvpn@*' 'x-ui-trusttunnel@*' --no-pager
+   systemctl status 3xui-work-sun.service nginx.service 'x-ui-openvpn@*' 'x-ui-trusttunnel@*' --no-pager
    ss -tulnp | grep -E "443|19445|20443|20444|21194|21195|24443|28443|28444|28445|28446|29177|41194|51820"
    nft list ruleset
    3xui-work-sun cascade status --json

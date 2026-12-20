@@ -63,19 +63,19 @@ DEFAULT_CASCADE_DIR = Path('/etc/3xui-work-sun')
 DEFAULT_CASCADE_STATE_FILE = DEFAULT_CASCADE_DIR / 'cascade-exit.json'
 DEFAULT_TT_RELAY_NFT_PATH = DEFAULT_CASCADE_DIR / 'tt-relay.nft'
 DEFAULT_TT_RELAY_UNIT_PATH = Path('/etc/systemd/system/3xui-work-sun-tt-relay.service')
-DEFAULT_DB_FILE = Path('/var/lib/3xui-pro-fork/x-ui.db')
-DEFAULT_XRAY_CONFIG_FILE = Path('/opt/3xui-pro-fork/panel/bin/config.json')
-DEFAULT_XRAY_BIN = Path('/opt/3xui-pro-fork/panel/bin/xray-linux-amd64')
-DEFAULT_PANEL_STATE_FILE = Path('/var/lib/3xui-pro-fork/preview-panel.json')
-DEFAULT_WEB_STATE_FILE = Path('/var/lib/3xui-pro-fork/preview-web.json')
-DEFAULT_WEB_LOCK_FILE = Path('/var/lib/3xui-pro-fork/preview-web.lock')
-DEFAULT_CASCADE_LOCK_FILE = Path('/var/lib/3xui-pro-fork/cascade.lock')
+DEFAULT_DB_FILE = Path('/var/lib/3xui-work-sun/x-ui.db')
+DEFAULT_XRAY_CONFIG_FILE = Path('/opt/3xui-work-sun/panel/bin/config.json')
+DEFAULT_XRAY_BIN = Path('/opt/3xui-work-sun/panel/bin/xray-linux-amd64')
+DEFAULT_PANEL_STATE_FILE = Path('/var/lib/3xui-work-sun/preview-panel.json')
+DEFAULT_WEB_STATE_FILE = Path('/var/lib/3xui-work-sun/preview-web.json')
+DEFAULT_WEB_LOCK_FILE = Path('/var/lib/3xui-work-sun/preview-web.lock')
+DEFAULT_CASCADE_LOCK_FILE = Path('/var/lib/3xui-work-sun/cascade.lock')
 DEFAULT_DUALSTACK_STATE_FILE = Path('/var/lib/3xui-work-sun/dualstack-state.json')
 DEFAULT_STREAM_CONF = preview_transport.STREAM
 DEFAULT_HTTP_CONF = preview_transport.HTTP_CONF
 DEFAULT_TT_OUT_DIR = Path('/root/cascade-trusttunnel')
 DEFAULT_WEB_TT_OUT_DIR = Path('/var/lib/3xui-work-sun/cascade-trusttunnel')
-DEFAULT_PANEL_SERVICE = '3xui-pro-fork.service'
+DEFAULT_PANEL_SERVICE = '3xui-work-sun.service'
 MAX_BUNDLE_STDIN_BYTES = 256 * 1024
 SQLITE_TIMEOUT_SECONDS = 15.0
 SQLITE_BUSY_TIMEOUT_MS = 15000
@@ -2049,7 +2049,7 @@ def _ensure_cascade_inbounds_in_db(
     effective_legacy = legacy_layout or (not exit_id)
     disp_label = normalize_exit_label(label, exit_id) if exit_id else ''
     prefix_remark = f'Cascade [{disp_label}] ' if disp_label else 'Cascade '
-    email_slug = f'cascade-{exit_id}-' if (exit_id and not effective_legacy) else 'cascade-'
+    email_slug = f'starter-cascade-{exit_id}-' if (exit_id and not effective_legacy) else 'starter-cascade-'
     base_sort = 18 + int(slot) * 5
     ports_map = dict(allocated_ports or {})
 
@@ -2135,7 +2135,7 @@ def _ensure_cascade_inbounds_in_db(
         if enable_xhttp:
             xhttp_starter = {
                 'id': str(uuid_mod.uuid4()),
-                'email': f'{email_slug}xhttp-starter',
+                'email': f'{email_slug}vless-xhttp-tls',
                 'enable': True,
                 'flow': '',
                 'subId': secrets.token_hex(8),
@@ -2181,7 +2181,7 @@ def _ensure_cascade_inbounds_in_db(
         if enable_vision:
             vision_starter = {
                 'id': str(uuid_mod.uuid4()),
-                'email': f'{email_slug}vision-starter',
+                'email': f'{email_slug}vless-reality-vision',
                 'enable': True,
                 'flow': 'xtls-rprx-vision',
                 'subId': secrets.token_hex(8),
@@ -2228,9 +2228,9 @@ def _ensure_cascade_inbounds_in_db(
 
         if enable_trusttunnel:
             tt_starter = {
-                'id': f'{email_slug}tt-starter',
-                'email': f'{email_slug}tt-starter',
-                'username': f'{email_slug}tt-starter',
+                'id': f'{email_slug}trusttunnel',
+                'email': f'{email_slug}trusttunnel',
+                'username': f'{email_slug}trusttunnel',
                 'password': secrets.token_urlsafe(24),
                 'enable': True,
                 'subId': secrets.token_hex(8),
@@ -2273,7 +2273,7 @@ def _ensure_cascade_inbounds_in_db(
 
         if enable_hysteria2:
             hy2_starter = {
-                'email': f'{email_slug}hy2-starter',
+                'email': f'{email_slug}hysteria2',
                 'auth': secrets.token_urlsafe(20),
                 'enable': True,
                 'subId': secrets.token_hex(8),
@@ -2322,7 +2322,7 @@ def _ensure_cascade_inbounds_in_db(
             peer_ip = f'{ipaddress.IPv4Address(int(net_obj.network_address) + 2)}/32'
             awg_starter = {
                 'id': str(uuid_mod.uuid4()),
-                'email': f'{email_slug}awg-starter',
+                'email': f'{email_slug}amneziawg',
                 'privateKey': peer_priv,
                 'publicKey': peer_pub,
                 'allowedIPs': [peer_ip],
@@ -2538,7 +2538,7 @@ def _rebuild_entry_http_conf(
     dualstack_state_file: Path,
     run_cmd_fn,
 ) -> dict[str, Any] | None:
-    """Re-render /etc/nginx/conf.d/3xui-pro-fork-preview.conf with active cascade XHTTP routes and sync SHA-256."""
+    """Re-render /etc/nginx/conf.d/3xui-work-sun-preview.conf with active cascade XHTTP routes and sync SHA-256."""
     domain = str(web_state.get('domain') or '').strip()
     layout = web_state.get('layout') if isinstance(web_state.get('layout'), dict) else None
     public_addr = str(web_state.get('public_address') or '').strip()
@@ -3110,7 +3110,7 @@ def _active_xhttp_routes_from_exits(exits: list[dict[str, Any]]) -> list[dict[st
 def export_de_bundle(
     *,
     out_path: Path,
-    trunk_email: str = 'cascade-ru-trunk',
+    trunk_email: str = 'cascade-entry-trunk',
     api=None,
     panel_state_file: Path = DEFAULT_PANEL_STATE_FILE,
     web_state_file: Path = DEFAULT_WEB_STATE_FILE,
