@@ -61,6 +61,7 @@ class QuickInstallScriptTests(unittest.TestCase):
             '--core', '--with-h2flow-inbound', '--no-h2flow-inbound',
             '--no-openvpn', '--ensure-openvpn', '--openvpn-port', '--no-starter-inbounds',
             '--reality-mode', '--upgrade', '--rollback', '--list-backups', '--version', '--branch', '--dry-run',
+            '--detach', '--foreground', '--no-detach', '--attach', '--no-attach', '--status',
         ):
             self.assertIn(flag, help_res.stdout)
 
