@@ -46,10 +46,10 @@
 
 ---
 
-## 3. Текущее состояние проекта (Handoff — смена `2026-12-20` / ветка `feat/v1.12.0-unified-work-sun`)
+## 3. Текущее состояние проекта (Handoff — смена `2026-12-20` / релиз `v1.12.0`)
 
-- **Актуальная ветка:** `feat/v1.12.0-unified-work-sun` (подготовка релиза `v1.12.0`, `ADR-025`).
-- **Последний опубликованный и подписанный релиз в `main`:** `v1.11.1` (для `v1.12.0` подготовлены все изменения кода, тестов и документации; осталось переподписать `release-manifest.json` оффлайн-ключом Ed25519 и выпустить тег `v1.12.0` по [DEPLOY.md](DEPLOY.md)).
+- **Актуальная ветка:** `main` (`v1.12.0`, PR #11 смержен).
+- **Последний опубликованный и подписанный релиз в `main`:** `v1.12.0` (`releaseStatus: "RELEASED"`, подпись `release-manifest.json.sig` валидна, GitHub Release `v1.12.0` опубликован с мультиархитектурными артефактами `amd64`/`arm64`, SonarQube Cloud Quality Gate: `OK`).
 - **Что сделано в текущей смене (`v1.12.0`, `ADR-025`):**
   1. **Полное устранение зависимости от `3xui-pro-fork` во всех слоях ОС:** удалены `release/3xui-pro-fork*.service`; весь стек консолидирован в `/opt/3xui-work-sun/`, `/var/lib/3xui-work-sun/`, `/var/log/3xui-work-sun/`, `/var/www/3xui-work-sun/` (`active` + `decoy/`), `/var/backups/3xui-work-sun/`, `/etc/nginx/conf.d/3xui-work-sun-preview.conf` и единую службу `3xui-work-sun.service` (`configs/systemd/3xui-work-sun.service` переведена на `XUI_DB_FOLDER=/var/lib/3xui-work-sun`).
   2. **Транзакционный авто-мигратор `release/host_migration.py`:** при `quick-install.sh --upgrade` на серверах `<= v1.11.1` выполняется резервный снапшот, перенос БД/state/Nginx/Certbot renewal (`webroot_path` и `flock`) в `3xui-work-sun`, переключение на `3xui-work-sun.service`, авто-откат при ошибке и полная зачистка всех legacy-путей `3xui-pro-fork` после проверки здоровья.
@@ -58,7 +58,7 @@
   5. **Автотесты:** добавлены `tests/release/test_host_migration.py` и `tests/release/test_install_ui_and_summary.py`, обновлены регрессионные тесты; проверены Go-тесты (`CGO_ENABLED=0`), `bash -n`, `secret_scan.py` и эталонный контейнер Debian 13.
 
 ### 3.2. Что незавершено / в работе
-- Для финального выпуска `v1.12.0` в `main` осталось перегенерировать и подписать `release-manifest.json` внешним оффлайн-ключом `Ed25519` (`scripts/generate_release_manifest.py --status CANDIDATE --release-tag v1.12.0 --sign-key ...`) и провести двухфазный релиз по [DEPLOY.md](DEPLOY.md).
+- Незавершённых задач нет; релиз `v1.12.0` полностью опубликован, верифицирован и проверен вживую на Debian 13 VPS.
 
 ### 3.3. Известные баги, ограничения и техдолг
 1. **Ложные срабатывания `S1313` (Hardcoded IP) в New Code (`8` замечаний `MINOR` / `LOW`):** В `panel-src/internal/openvpn/types.go` и `release/preview_ipv6_inbounds.py` анализатор отмечает дефолтные RFC 1918 / ULA подсети туннелей (`10.8.11.0`, `10.8.12.0`) и публичные DNS-резолверы (`1.1.1.1`, `8.8.8.8`, `2606:4700:4700::1111`, `2001:4860:4860::8888`). На прохождение Quality Gate не влияют, но требуют либо вынесения в именованные константы/конфиг, либо статуса `Accepted` в UI SonarCloud.
