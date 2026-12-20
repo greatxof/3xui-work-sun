@@ -38,9 +38,11 @@ _CANDIDATE_RELEASE_FILES = (
     'backup_candidate.py',
     'upgrade_candidate.py',
     'prepare_candidate.py',
-    '3xui-pro-fork.service',
-    '3xui-pro-fork-awg.service',
     'README-CANDIDATE.md',
+)
+_CANDIDATE_SYSTEMD_FILES = (
+    '3xui-work-sun.service',
+    '3xui-work-sun-awg.service',
 )
 
 
@@ -114,6 +116,15 @@ def _write_candidate_archive(cand_archive: Path, out_dir: Path, components: dict
             fpath = path_safety.safe_confined_path(RELEASE_FILES / name)
             info = archive.gettarinfo(str(fpath), arcname=name)
             info.mode = 0o755 if name.endswith('.py') else 0o644
+            info.uid = info.gid = 0
+            info.uname = info.gname = ''
+            with fpath.open('rb') as stream:
+                archive.addfile(info, stream)
+        systemd_dir = REPO_ROOT / 'configs' / 'systemd'
+        for name in _CANDIDATE_SYSTEMD_FILES:
+            fpath = path_safety.safe_confined_path(systemd_dir / name)
+            info = archive.gettarinfo(str(fpath), arcname=name)
+            info.mode = 0o644
             info.uid = info.gid = 0
             info.uname = info.gname = ''
             with fpath.open('rb') as stream:

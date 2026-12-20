@@ -30,8 +30,8 @@ import vps_geo_remark
 DATA = native.DATA
 STATE = DATA / 'preview-vpn-inbounds.json'
 MARKER = Path('/var/lib/3xui-preview08-lab')
-AWG_UNIT = '3xui-pro-fork-awg.service'
-AWG = '/opt/3xui-pro-fork/awg/awg'
+AWG_UNIT = '3xui-work-sun-awg.service'
+AWG = '/opt/3xui-work-sun/awg/awg'
 TAGS = ('WIREGUARD', 'AMNEZIAWG-3.1', 'HYSTERIA2')
 RFC1918 = tuple(ipaddress.ip_network(n) for n in ('10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'))
 RESERVED_PORTS = frozenset({22, 53, 80, 443, 2053, 2096, 8443, 9443, 18080, 18443, 19440, 19441, 19443, 19444})
@@ -405,7 +405,7 @@ def provision_vpn_inbounds(api, web_state, *, wg_port, awg_port, hy2_port,
     existing_emails = {str(x.get('client', x).get('email', '')).casefold() for x in existing_clients}
     starter_emails = {
         'WIREGUARD': 'starter-wireguard',
-        'AMNEZIAWG-3.1': 'starter-amneziawg31',
+        'AMNEZIAWG-3.1': 'starter-amneziawg',
         'HYSTERIA2': 'starter-hysteria2',
     }
     for email in starter_emails.values():
@@ -632,19 +632,19 @@ def apply(args, api, proposal):
         validate_lab_handoff(awg_settings)
     existing = api.call('clients/list') or []
     emails = {str(x.get('client', x).get('email', '')).casefold() for x in existing}
-    for email in ('preview08-wireguard', 'preview08-amneziawg', 'preview08-hysteria2'):
+    for email in ('starter-wireguard', 'starter-amneziawg', 'starter-hysteria2'):
         if email.casefold() in emails:
             raise RuntimeError('fixture client identity already exists')
     private, _ = wg.generate_keypair()
     wg_client = wg.build_client_payload(
-        email='preview08-wireguard',
+        email='starter-wireguard',
         client_ip='10.89.8.2/32',
         keep_alive=25,
         enable=True,
     )
     awg_client = copy.deepcopy(awg_settings['clients'][0])
-    awg_client.update(email='preview08-amneziawg', subId=secrets.token_urlsafe(24))
-    hy_client = hy2.build_client_payload(email='preview08-hysteria2', enable=True)
+    awg_client.update(email='starter-amneziawg', subId=secrets.token_urlsafe(24))
+    hy_client = hy2.build_client_payload(email='starter-hysteria2', enable=True)
     awg_network = ipaddress.ip_network(str(awg_settings['server']['subnetIp']) + '/' + str(awg_settings['server']['subnetCidr']))
     if awg_network.overlaps(ipaddress.ip_network('10.89.8.0/24')):
         raise RuntimeError('laboratory WG/AWG tunnel subnets overlap')

@@ -40,10 +40,10 @@ import sub_sort_order
 import udp_443_redirect
 import upgrade_candidate as ownership
 
-DATA = Path('/var/lib/3xui-pro-fork')
-WEB = Path('/var/www/3xui-pro-fork/decoy/index.html')
+DATA = Path('/var/lib/3xui-work-sun')
+WEB = Path('/var/www/3xui-work-sun/decoy/index.html')
 WORK_SUN_WEB_ROOT = two.WORK_SUN_WEB_ROOT
-NGINX = Path('/etc/nginx/conf.d/3xui-pro-fork-preview.conf')
+NGINX = Path('/etc/nginx/conf.d/3xui-work-sun-preview.conf')
 STATE = DATA / 'preview-web.json'
 
 
@@ -107,10 +107,12 @@ def verify_package(path):
             manifest.get(x) for x in ('xray', 'awg_runtime', 'awg_tools')) != (
             '26.11.9', '3.1.20260828', '3.1.20260812'):
         raise RuntimeError('unsupported component versions')
-    for name in ('install_candidate.py', 'awg_config_candidate.py', 'awg_service.py',
-                 '3xui-pro-fork.service', '3xui-pro-fork-awg.service'):
+    for name in ('install_candidate.py', 'awg_config_candidate.py', 'awg_service.py'):
         if (path / name).is_symlink() or (path / name).read_bytes() != (REPO / 'release' / name).read_bytes():
             raise RuntimeError('candidate executable differs from reviewed source: ' + name)
+    for name in ('3xui-work-sun.service', '3xui-work-sun-awg.service'):
+        if (path / name).is_symlink() or (path / name).read_bytes() != (REPO / 'configs' / 'systemd' / name).read_bytes():
+            raise RuntimeError('candidate systemd unit differs from reviewed source: ' + name)
     for name in ('panel/x-ui', 'panel/bin/xray-linux-amd64', 'awg/awg', 'awg/amneziawg-go'):
         head = (path / name).read_bytes()[:20]
         if head[:6] != b'\x7fELF\x02\x01' or head[18:20] != b'\x3e\x00':
@@ -139,10 +141,10 @@ def nginx_config(domain, port, sandbox=None, subscriptions=None, transports=Fals
         return two.nginx(domain, port, sandbox, subscriptions, public_address, layout,
                          use_work_sun_web=use_work_sun_web, ipv6_enabled=bool(address6))
     challenge = ('location ^~ /.well-known/acme-challenge/ { '
-                 'root /var/www/3xui-pro-fork/decoy; try_files $uri =404; }') if sandbox or public_address else ''
+                 'root /var/www/3xui-work-sun/decoy; try_files $uri =404; }') if sandbox or public_address else ''
     site_root = two.site_root_locations(use_work_sun_web)
     http_names = ' '.join(transport.names(domain)) if public_address else domain
-    config = (f'''# Managed by 3xui-pro-fork preview; do not edit manually.
+    config = (f'''# Managed by 3xui-work-sun; do not edit manually.
 server {{
     listen {port};
     server_name {http_names};
@@ -779,7 +781,7 @@ def install(args, components):
                             lambda: ownership.inspect_installed(manifest, require_standalone_awg=pre_require_awg))
             installed = ownership.inspect_installed(manifest, require_standalone_awg=pre_require_awg)
         subscriptions = (subscription_config(DATA / 'x-ui.db', args.subscription_domain or args.domain,
-                         installed['processes']['3xui-pro-fork.service'],
+                         installed['processes']['3xui-work-sun.service'],
                          443 if routed else 18443) if args.sandbox_subscriptions or args.public_subscriptions or layout else None)
         if args.public_bind:
             server = args.acme_test_directory or acme.DEFAULT_DIRECTORY

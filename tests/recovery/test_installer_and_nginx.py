@@ -50,8 +50,8 @@ class InstallerAndNginxContractTests(unittest.TestCase):
         self.assertIn('Cache-Control "no-cache, must-revalidate"', cfg)
         self.assertIn('X-Content-Type-Options "nosniff"', cfg)
         self.assertIn('Referrer-Policy "no-referrer"', cfg)
-        # ACME challenge stays in legacy directory
-        self.assertIn('location ^~ /.well-known/acme-challenge/ { root /var/www/3xui-pro-fork/decoy;', cfg)
+        # ACME challenge lives in unified 3xui-work-sun decoy directory
+        self.assertIn('location ^~ /.well-known/acme-challenge/ { root /var/www/3xui-work-sun/decoy;', cfg)
         self.assertIn('location ^~ /xhttp/', cfg)
         self.assertIn('location ^~ /console-0123456789abcdef/', cfg)
         self.assertIn('location ~ (^|/)\\. { return 404; }', cfg)

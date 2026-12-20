@@ -20,11 +20,11 @@ import recovery_journal
 import upgrade_candidate as ownership
 import vps_geo_remark
 
-DATA=Path('/var/lib/3xui-pro-fork')
+DATA=Path('/var/lib/3xui-work-sun')
 STATE=DATA/'preview-panel-inbounds.json'
 WEB_STATE=DATA/'preview-web.json'
-CORE=Path('/opt/3xui-pro-fork/panel/bin/config.json')
-PANEL_UNIT='3xui-pro-fork.service'
+CORE=Path('/opt/3xui-work-sun/panel/bin/config.json')
+PANEL_UNIT='3xui-work-sun.service'
 TAGS={'P0':'VLESS-REALITY-XHTTP-H2','P1':'VLESS-TLS-XHTTP-H2','P3':'VLESS-REALITY-VISION'}
 TERMINAL={'READY','ROLLED_BACK'}
 PHASES=TERMINAL|{'PREPARING','STAGING','STAGED','STOPPING_STANDALONE','ACTIVATING_NATIVE','ROLLING_BACK','RECOVERY_REQUIRED'}

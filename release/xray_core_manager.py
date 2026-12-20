@@ -43,9 +43,9 @@ _ARCH_MAP = {
 
 _KNOWN_LAYOUTS = (
     (
-        Path('/opt/3xui-pro-fork/panel/bin/xray-linux-amd64'),
-        Path('/opt/3xui-pro-fork/panel/bin/config.json'),
-        '3xui-pro-fork.service',
+        Path('/opt/3xui-work-sun/panel/bin/xray-linux-amd64'),
+        Path('/opt/3xui-work-sun/panel/bin/config.json'),
+        '3xui-work-sun.service',
     ),
     (
         Path('/opt/3xui-work-sun/panel/bin/xray-linux-amd64'),
@@ -702,7 +702,7 @@ def _verify_post_restart_health(
                 drift = h2flow_mod.verify_h2flow_drift(
                     config_path=cpath,
                     xray_bin=bpath,
-                    service=svc or '3xui-pro-fork.service',
+                    service=svc or '3xui-work-sun.service',
                     restart=False,
                 )
                 info['h2flowStatus'] = drift.get('status')

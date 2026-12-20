@@ -18,11 +18,13 @@ except ImportError:  # pragma: no cover
     from release import path_safety
 
 
-DEFAULT_DB_FILE = Path('/var/lib/3xui-pro-fork/x-ui.db')
+DEFAULT_DB_FILE = Path('/var/lib/3xui-work-sun/x-ui.db')
 DEFAULT_BACKUP_ROOT = Path('/root/backups/3xui-work-sun')
-DEFAULT_PANEL_SERVICE = '3xui-pro-fork.service'
+DEFAULT_PANEL_SERVICE = '3xui-work-sun.service'
 PROTECTED_PORTS = frozenset({22, 53, 80, 443, 29177, 41194, 51820})
 _ALLOWED_SERVICES = frozenset({
+    '3xui-work-sun.service',
+    '3xui-work-sun',
     '3xui-pro-fork.service',
     '3xui-pro-fork',
     'x-ui.service',

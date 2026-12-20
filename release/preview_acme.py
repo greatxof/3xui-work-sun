@@ -122,7 +122,7 @@ def certificate():
 
 def renewal_files(ca):
     environment = f'Environment=REQUESTS_CA_BUNDLE={ca}\n' if ca else ''
-    command = ' '.join(['/usr/bin/flock', '/var/lib/3xui-pro-fork/preview-web.lock',
+    command = ' '.join(['/usr/bin/flock', '/var/lib/3xui-work-sun/preview-web.lock',
                         '/usr/bin/certbot', 'renew', '--non-interactive', '--cert-name', CERT_NAME,
                         '--no-directory-hooks', '--deploy-hook', str(HOOK), *dirs()])
     service = ('[Unit]\nDescription=Renew the isolated 3xui preview certificate\n'

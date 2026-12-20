@@ -24,12 +24,12 @@ except ImportError:  # pragma: no cover
     from release.preview_profiles import VERSION, render_pair
     from release.xhttp_hardening import apply_anti_16kb
 
-XRAY = Path('/opt/3xui-pro-fork/panel/bin/xray-linux-amd64')
+XRAY = Path('/opt/3xui-work-sun/panel/bin/xray-linux-amd64')
 UNIT = Path('/etc/systemd/system/3xui-preview-xray.service')
 STREAM = Path('/etc/nginx/modules-enabled/99-3xui-preview-stream.conf')
-HTTP_CONF = Path('/etc/nginx/conf.d/3xui-pro-fork-preview.conf')
+HTTP_CONF = Path('/etc/nginx/conf.d/3xui-work-sun-preview.conf')
 MODULE = Path('/etc/nginx/modules-enabled/50-mod-stream.conf')
-STATE_DIR = Path('/var/lib/3xui-pro-fork')
+STATE_DIR = Path('/var/lib/3xui-work-sun')
 CONFIG = STATE_DIR / 'preview-xray.json'
 CLIENTS = STATE_DIR / 'preview-xray-clients.json'
 FILES = {'stream': (STREAM, 0o644), 'unit': (UNIT, 0o644),
@@ -51,7 +51,7 @@ After=network.target nginx.service
 
 [Service]
 Type=simple
-ExecStart=/opt/3xui-pro-fork/panel/bin/xray-linux-amd64 run -config /var/lib/3xui-pro-fork/preview-xray.json
+ExecStart=/opt/3xui-work-sun/panel/bin/xray-linux-amd64 run -config /var/lib/3xui-work-sun/preview-xray.json
 Restart=on-failure
 UMask=0077
 NoNewPrivileges=true
@@ -175,7 +175,7 @@ def stream_config(
             cascade_stream_spec,
             forbidden_snis=forbidden_snis,
         )
-        return f"""# Managed by 3xui-pro-fork preview; strict two-domain ingress.
+        return f"""# Managed by 3xui-work-sun; strict two-domain ingress.
 stream {{
     map $ssl_preread_server_name $preview_backend {{
         {domain} {domain_backend};
@@ -186,7 +186,7 @@ stream {{
 }}
 """.encode()
     site, panel, p0, p3 = names(domain)
-    return f'''# Managed by 3xui-pro-fork preview.
+    return f'''# Managed by 3xui-work-sun.
 stream {{
     map $ssl_preread_server_name $preview_backend {{
         {p0} 127.0.0.1:{PORTS['P0']};
@@ -331,7 +331,12 @@ def new_files(domain, certificate, address=None, test_origin=None, layout=None, 
             inbound['listen'] = address if expose_legacy_ports else '127.0.0.1'
             # Live Self-Steal Nginx backend on 127.0.0.1:19444 expects PROXY protocol v1.
             inbound['streamSettings']['realitySettings']['xver'] = 1
-        inbound['settings']['clients'][0]['email'] = f'preview-{profile}'
+        _starter_emails = {
+            'P0': 'starter-vless-reality-xhttp',
+            'P1': 'starter-vless-xhttp-tls',
+            'P3': 'starter-vless-reality-vision',
+        }
+        inbound['settings']['clients'][0]['email'] = _starter_emails.get(profile, f'starter-vless-{profile.lower()}')
         if 'xhttpSettings' in inbound['streamSettings']:
             # Anti-16KB defaults (padding, stream-up keep-alive, randomized xmux).
             inbound['streamSettings']['xhttpSettings'] = apply_anti_16kb(
@@ -499,7 +504,7 @@ def update_managed_http_config(
     run_cmd_fn=None,
     reload_nginx: bool = True,
 ) -> dict:
-    """Atomically update 3xui-pro-fork-preview.conf, verify nginx -t, and sync preview-web.json SHA-256."""
+    """Atomically update 3xui-work-sun-preview.conf, verify nginx -t, and sync preview-web.json SHA-256."""
     safe_http = path_safety.safe_confined_path(http_path)
     safe_state = path_safety.safe_confined_path(state_path)
     safe_lock = path_safety.safe_confined_path(lock_path)

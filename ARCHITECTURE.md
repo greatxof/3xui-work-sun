@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — Архитектура Проекта `3xui-work-sun`
 
-Этот документ описывает общую архитектуру системы, зоны ответственности ключевых модулей, потоки данных и неизменяемые технические ограничения проекта `3xui-work-sun` (`v1.11.1`). Главный документ проекта — [GEMINI.md](GEMINI.md). Дополнительные детали по подсистемам доступны в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) и [docs/hardening01/](docs/hardening01/).
+Этот документ описывает общую архитектуру системы, зоны ответственности ключевых модулей, потоки данных и неизменяемые технические ограничения проекта `3xui-work-sun` (`v1.12.0`). Главный документ проекта — [GEMINI.md](GEMINI.md). Дополнительные детали по подсистемам доступны в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) и [docs/hardening01/](docs/hardening01/).
 
 ---
 
@@ -34,7 +34,7 @@ flowchart LR
     TT_CAS -->|"Loopback SOCKS5 (auth=password, udp=true)"| XRAY_CORE["Jolymmiles / Upstream Xray-core (exit-slug-balancer)"]
     XRAY_CAS -->|"exit-slug-xhttp (:443 TLS) + exit-slug-vision (:443 REALITY)"| EXIT_VPS["Exit VPS (до 8 независимых Exits)"]
     AWG -->|"Hot gRPC SOCKS5 Loopback"| XRAY_CORE
-    PANEL_UI <-->|"Pure-Go modernc.org/sqlite (WAL)"| DB[("/var/lib/3xui-pro-fork/x-ui.db")]
+    PANEL_UI <-->|"Pure-Go modernc.org/sqlite (WAL)"| DB[("/var/lib/3xui-work-sun/x-ui.db")]
 ```
 
 ### Поддерживаемые роли развёртывания
@@ -94,17 +94,17 @@ flowchart LR
 
 | Путь на VPS | Назначение | Права / Владелец |
 |---|---|---|
-| `/opt/3xui-pro-fork/` | Исполняемые файлы `panel/x-ui`, `panel/bin/xray-linux-*`, `geoip.dat`, `geosite.dat`, `awg/` | `0700`–`0755`, `root` |
-| `/opt/3xui-work-sun/` | Код оркестратора `release/`, `web/`, `scripts/`, `configs/`, `release-manifest.json{,.sig}` | `0755` / `0644`, `root` |
+| `/opt/3xui-work-sun/` | Единое дерево бинарников и оркестратора: `panel/x-ui`, `panel/bin/xray-linux-*`, `geoip.dat`, `geosite.dat`, `awg/`, `release/`, `web/`, `scripts/`, `configs/`, `release-manifest.json{,.sig}` | `0755` / `0700`, `root` |
 | `/usr/local/sbin/openvpn-errorfree` | Системный бинарник OpenVPN с патчем AntiZapret `Error-Free` UDP | `0755`, `root` |
 | `/usr/local/sbin/trusttunnel-endpoint` | Верифицированный бинарник TrustTunnel Endpoint (`v1.3.1`, Apache-2.0) | `0755`, `root` |
 | `/etc/x-ui/openvpn/` | Серверные конфиги, ECDSA P-256 PKI, CRL и ключи `tls-crypt` каждого инстанса | `0755` / `0600`, `root` |
 | `/etc/x-ui/trusttunnel/` | Изолированные каталоги `instance-<id>/` (`vpn.toml`, `hosts.toml`, `credentials.toml`, `rules.toml`, self-signed TLS) | `0700` / `0600`, `root` |
 | `/etc/3xui-work-sun/` | Стейт Multi-Exit каскада `cascade-exit.json` (`cascade-state-v3`, `0600`) и `hy2-udp443.nft` | `0700` / `0600`, `root` |
-| `/var/lib/3xui-pro-fork/` | Рабочая БД `x-ui.db` (25 таблиц: 24 прикладные + `sqlite_sequence`), `cascade.lock`, state-файлы панели | `0700` / `0600`, `root` |
-| `/var/lib/3xui-work-sun/` | `installed-release.json`, `web-state.json`, `xray-core-state.json`, `dualstack-state.json` | `0700` / `0600`, `root` |
+| `/var/lib/3xui-work-sun/` | Единый каталог данных: SQLite БД `x-ui.db` (25 таблиц), `cascade.lock`, `preview-panel.json`, `preview-web.json`, `installed-release.json`, `web-state.json`, `xray-core-state.json`, `dualstack-state.json` | `0700` / `0600`, `root` |
+| `/var/log/3xui-work-sun/` | Логи панели `x-ui` и лог установки `install.log` (`0600`) | `0700` / `0600`, `root` |
 | `/root/backups/3xui-work-sun/` | Стандартизированные снапшоты `<UTC_STAMP>-<VERSION>/` для быстрого `rollback` | `0700` / `0600`, `root` |
-| `/var/www/3xui-work-sun/` | Каталоги `releases/<site>-<ts>-<hash>/` и атомарная ссылка `active` | `0755` / `0644` (чтение `www-data`) |
+| `/root/3xui-work-sun-access.txt` | Итоговая текстовая карточка доступа (URL панели, логин/пароль, подписки, таблица протоколов) | `0600`, `root` |
+| `/var/www/3xui-work-sun/` | Каталоги `releases/<site>-<ts>-<hash>/`, атомарная ссылка `active` и `decoy/` (ACME HTTP-01 webroot) | `0755` / `0644` (чтение `www-data`) |
 
 ---
 

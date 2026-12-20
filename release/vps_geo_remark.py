@@ -43,6 +43,10 @@ _PROTOCOL_TITLES = {
     'OPENVPN-TCP-IPV6': '🛡️ OpenVPN [IPv6 TCP]',
     'TRUSTTUNNEL': '🛡️ TrustTunnel',
     'TRUSTTUNNEL-IPV6': '🛡️ TrustTunnel [IPv6]',
+    'TT-H2-STEALTH': '🛡️ TrustTunnel H2 Stealth',
+    'TT-QUIC-MOBILE': '🛡️ TrustTunnel QUIC Mobile',
+    'TT-DECOY-SNI': '🛡️ TrustTunnel Decoy SNI',
+    'TT-MUX443-H2': '🛡️ TrustTunnel Mux :443',
 }
 
 

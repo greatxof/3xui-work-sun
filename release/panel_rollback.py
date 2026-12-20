@@ -30,11 +30,11 @@ except ImportError:  # pragma: no cover
 DEFAULT_BACKUP_ROOT = Path('/root/backups/3xui-work-sun')
 DEFAULT_LEGACY_BACKUP_PARENT = Path('/root/backups')
 DEFAULT_LEGACY_ROOT_DIR = Path('/root')
-DEFAULT_OPT_PANEL = Path('/opt/3xui-pro-fork')
+DEFAULT_OPT_PANEL = Path('/opt/3xui-work-sun')
 DEFAULT_OPT_WORK_SUN = Path('/opt/3xui-work-sun')
-DEFAULT_DATA_DIR = Path('/var/lib/3xui-pro-fork')
+DEFAULT_DATA_DIR = Path('/var/lib/3xui-work-sun')
 DEFAULT_STATE_DIR = Path('/var/lib/3xui-work-sun')
-DEFAULT_PANEL_SERVICE = '3xui-pro-fork.service'
+DEFAULT_PANEL_SERVICE = '3xui-work-sun.service'
 
 _SAFE_BACKUP_ID_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$')
 _SAFE_VERSION_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$')
@@ -463,10 +463,10 @@ def validate_backup_entry(
 def _detect_panel_service(explicit_service: str | None = None) -> str:
     if explicit_service:
         return explicit_service
-    if Path('/etc/systemd/system/3xui-pro-fork.service').exists():
-        return '3xui-pro-fork.service'
     if Path('/etc/systemd/system/3xui-work-sun.service').exists():
         return '3xui-work-sun.service'
+    if Path('/etc/systemd/system/3xui-pro-fork.service').exists():
+        return '3xui-pro-fork.service'
     return DEFAULT_PANEL_SERVICE
 
 

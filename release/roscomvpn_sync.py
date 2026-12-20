@@ -27,8 +27,8 @@ except ImportError:  # pragma: no cover
     from release import path_safety
 
 
-DEFAULT_DB_FILE = Path('/var/lib/3xui-pro-fork/x-ui.db')
-DEFAULT_CACHE_DIR = Path('/var/lib/3xui-pro-fork/routing-cache')
+DEFAULT_DB_FILE = Path('/var/lib/3xui-work-sun/x-ui.db')
+DEFAULT_CACHE_DIR = Path('/var/lib/3xui-work-sun/routing-cache')
 MAX_JSON_BYTES = 2 * 1024 * 1024
 MAX_BIN_BYTES = 8 * 1024 * 1024
 MAX_EXTRACTED_BYTES = 8 * 1024 * 1024

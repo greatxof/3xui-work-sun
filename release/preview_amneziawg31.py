@@ -11,10 +11,10 @@ import re
 import secrets
 import subprocess
 
-AWG_BIN = '/opt/3xui-pro-fork/awg/awg'
-AWG_GO_BIN = '/opt/3xui-pro-fork/awg/amneziawg-go'
-STANDALONE_UNIT = '3xui-pro-fork-awg.service'
-PANEL_UNIT = '3xui-pro-fork.service'
+AWG_BIN = '/opt/3xui-work-sun/awg/awg'
+AWG_GO_BIN = '/opt/3xui-work-sun/awg/amneziawg-go'
+STANDALONE_UNIT = '3xui-work-sun-awg.service'
+PANEL_UNIT = '3xui-work-sun.service'
 DEFAULT_PORT = 29177
 DEFAULT_MTU = 1420
 

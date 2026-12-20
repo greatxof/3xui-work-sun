@@ -27,10 +27,10 @@ except ImportError:  # pragma: no cover
     from release import xhttp_hardening
 
 
-DEFAULT_DB_FILE = Path('/var/lib/3xui-pro-fork/x-ui.db')
-DEFAULT_STATE_DIR = Path('/var/lib/3xui-pro-fork')
+DEFAULT_DB_FILE = Path('/var/lib/3xui-work-sun/x-ui.db')
+DEFAULT_STATE_DIR = Path('/var/lib/3xui-work-sun')
 DEFAULT_BACKUP_ROOT = Path('/root/backups/3xui-work-sun')
-DEFAULT_PANEL_SERVICE = '3xui-pro-fork.service'
+DEFAULT_PANEL_SERVICE = '3xui-work-sun.service'
 DEFAULT_NGINX_SEARCH_DIRS = (
     Path('/etc/nginx/conf.d'),
     Path('/etc/nginx/sites-enabled'),
@@ -50,6 +50,8 @@ RESERVED_PORTS = frozenset({
     24443, 29177, 41194, 51820,
 })
 _ALLOWED_SERVICES = frozenset({
+    '3xui-work-sun.service',
+    '3xui-work-sun',
     '3xui-pro-fork.service',
     '3xui-pro-fork',
     'x-ui.service',
@@ -200,7 +202,7 @@ def find_panel_nginx_config(
             if entry.is_file():
                 candidates.append(entry)
 
-    candidates.sort(key=lambda p: (0 if p.name == '3xui-pro-fork-preview.conf' else 1, p.name))
+    candidates.sort(key=lambda p: (0 if p.name in ('3xui-work-sun-preview.conf', '3xui-pro-fork-preview.conf') else 1, p.name))
     port_needle = f'proxy_pass http://{_LOOPBACK_IPV4}:{int(panel_port or DEFAULT_WEB_PORT)};'
     sub_needle = f'location ^~ {_normalize_rel_path(sub_path or DEFAULT_SUB_PATH, DEFAULT_SUB_PATH)}'
 
@@ -209,7 +211,7 @@ def find_panel_nginx_config(
             text = cand.read_text(encoding='utf-8', errors='replace')
         except OSError:
             continue
-        if port_needle in text or sub_needle in text or 'Managed by 3xui-pro-fork' in text:
+        if port_needle in text or sub_needle in text or 'Managed by 3xui-work-sun' in text or 'Managed by 3xui-pro-fork' in text:
             return cand
     return None
 

@@ -23,7 +23,7 @@ except ImportError:  # pragma: no cover
     from release import path_safety
 
 
-DEFAULT_DB_FILE = Path("/var/lib/3xui-pro-fork/x-ui.db")
+DEFAULT_DB_FILE = Path("/var/lib/3xui-work-sun/x-ui.db")
 SUB_AGGREGATOR_SETTING_KEY = "subAggregatorSources"
 MAX_SUB_BYTES = 2 * 1024 * 1024
 MAX_SOURCES = 32

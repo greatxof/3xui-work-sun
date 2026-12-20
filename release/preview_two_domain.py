@@ -13,11 +13,11 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-PANEL = Path('/opt/3xui-pro-fork/panel/x-ui')
-DATA = Path('/var/lib/3xui-pro-fork')
+PANEL = Path('/opt/3xui-work-sun/panel/x-ui')
+DATA = Path('/var/lib/3xui-work-sun')
 PANEL_STATE = DATA / 'preview-panel.json'
 WORK_SUN_WEB_ROOT = Path('/var/www/3xui-work-sun/active')
-LEGACY_WEB_ROOT = Path('/var/www/3xui-pro-fork/decoy')
+LEGACY_WEB_ROOT = Path('/var/www/3xui-work-sun/decoy')
 DEFAULT_XHTTP_PATH = '/xhttp/'
 CASCADE_XHTTP_PORT = 19446
 _XHTTP_PATH_RE = re.compile(r'^/[A-Za-z0-9/_-]+/$')
@@ -156,7 +156,7 @@ def panel_setup(domain, spec, fresh, atomic, regular, inspect):
             raise RuntimeError('existing panel has no strict-mode ownership; automatic adoption refused')
         env = {k: v for k, v in os.environ.items() if not k.startswith('XUI_')}
         env.update(XUI_DB_FOLDER=str(DATA), XUI_DB_TYPE='sqlite',
-                   XUI_BIN_FOLDER=str(PANEL.parent / 'bin'), XUI_LOG_FOLDER='/var/log/3xui-pro-fork')
+                   XUI_BIN_FOLDER=str(PANEL.parent / 'bin'), XUI_LOG_FOLDER='/var/log/3xui-work-sun')
         result = subprocess.run([str(PANEL), 'setting', '-getApiToken',
                                  '-tokenName', 'preview-two-domain-setup', '-tokenScope', 'admin'],
                                 cwd=PANEL.parent, env=env, capture_output=True, text=True, timeout=30)
@@ -191,7 +191,7 @@ def panel_setup(domain, spec, fresh, atomic, regular, inspect):
         all_settings = call('setting/all', {})
         all_settings.update(expected)
         call('setting/update', all_settings)
-    subprocess.run(['systemctl', 'restart', '3xui-pro-fork.service'], check=True, timeout=30)
+    subprocess.run(['systemctl', 'restart', '3xui-work-sun.service'], check=True, timeout=30)
     for _ in range(60):
         try:
             inspect()
@@ -251,12 +251,12 @@ def nginx(domain, port, sandbox, subscriptions, address, spec, use_work_sun_web=
     eff_cascade_routes = _normalize_cascade_xhttp_routes(
         eff_xhttp_path, cascade_xhttp_path, cascade_xhttp_routes, spec
     )
-    challenge = "location ^~ /.well-known/acme-challenge/ { root /var/www/3xui-pro-fork/decoy; try_files $uri =404; }"
+    challenge = "location ^~ /.well-known/acme-challenge/ { root /var/www/3xui-work-sun/decoy; try_files $uri =404; }"
     private_logs = 'access_log off; error_log /dev/null crit;'
     site_root = site_root_locations(use_work_sun_web, alt_svc_h3=alt_svc_h3)
     deny = 'location ~ (^|/)\\. { return 404; } location / { return 404; }'
     listen_v6 = f' listen [::]:{port};' if ipv6_enabled else ''
-    config = '# Managed by 3xui-pro-fork preview; strict two-domain mode.\n'
+    config = '# Managed by 3xui-work-sun; strict two-domain mode.\n'
     for name in (domain, sub):
         # Keep the bootstrap HTTP page until a verified certificate is available.
         # Once TLS is configured, retain HTTP-01 and redirect every other URI to

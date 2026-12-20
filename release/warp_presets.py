@@ -17,10 +17,10 @@ except ImportError:  # pragma: no cover
     from release import xray_preflight as preflight
 
 
-DEFAULT_DB_FILE = Path('/var/lib/3xui-pro-fork/x-ui.db')
-DEFAULT_XRAY_CONFIG_FILE = Path('/opt/3xui-pro-fork/panel/bin/config.json')
-DEFAULT_XRAY_BIN = Path('/opt/3xui-pro-fork/panel/bin/xray-linux-amd64')
-DEFAULT_PANEL_SERVICE = '3xui-pro-fork.service'
+DEFAULT_DB_FILE = Path('/var/lib/3xui-work-sun/x-ui.db')
+DEFAULT_XRAY_CONFIG_FILE = Path('/opt/3xui-work-sun/panel/bin/config.json')
+DEFAULT_XRAY_BIN = Path('/opt/3xui-work-sun/panel/bin/xray-linux-amd64')
+DEFAULT_PANEL_SERVICE = '3xui-work-sun.service'
 WARP_MASQUE_OUTBOUND_TAG = 'warp-masque'
 MANAGED_COMMENT_PREFIX = '3xui-work-sun:warp-preset:'
 CASCADE_COMMENT_PREFIX = '3xui-work-sun:cascade:'
@@ -358,6 +358,15 @@ def get_status(
 
 def _restart_panel_service(service: str) -> str:
     key = str(service or '').strip()
+    if key in ('3xui-work-sun.service', '3xui-work-sun'):
+        subprocess.run(
+            ['systemctl', 'restart', '3xui-work-sun.service'],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        return '3xui-work-sun.service'
     if key in ('3xui-pro-fork.service', '3xui-pro-fork'):
         subprocess.run(
             ['systemctl', 'restart', '3xui-pro-fork.service'],

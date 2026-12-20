@@ -14,6 +14,7 @@ def _print_top_help() -> None:
         'usage: 3xui-work-sun <section> ...\n\n'
         'sections:\n'
         '  web        Manage multi-site web placeholders\n'
+        '  info       Show full installed server summary, panel URL, and active protocols (alias: status)\n'
         '  cascade    Manage native Entry -> Exit Multi-Exit cascade (Xray L7 + TrustTunnel TT-B)\n'
         '  core       Manage Xray core profiles (upstream vs Jolymmiles h2Flow)\n'
         '  inbound    Create and export starter, h2Flow, OpenVPN, TrustTunnel, and IPv6 inbounds\n'
@@ -37,7 +38,7 @@ def main(argv: list[str] | None = None) -> int:
     if section == 'web':
         from web.manager.cli import main as web_main
         return web_main(args)
-    if section in ('cascade', 'core', 'inbound', 'preflight', 'rollback', 'routing', 'router', 'security', 'sub-agg', 'uninstall'):
+    if section in ('cascade', 'core', 'inbound', 'info', 'preflight', 'rollback', 'routing', 'router', 'security', 'status', 'sub-agg', 'uninstall'):
         from release.work_sun_cli import main as release_main
         return release_main(args)
 

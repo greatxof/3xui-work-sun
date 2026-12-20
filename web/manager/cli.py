@@ -114,7 +114,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
-    if raw_argv and raw_argv[0] in ('cascade', 'core', 'inbound', 'preflight', 'rollback', 'routing', 'router', 'security', 'sub-agg', 'uninstall'):
+    if raw_argv and raw_argv[0] in ('cascade', 'core', 'inbound', 'info', 'preflight', 'rollback', 'routing', 'router', 'security', 'status', 'sub-agg', 'uninstall'):
         release_dir = str(Path(__file__).resolve().parents[2] / 'release')
         if release_dir not in sys.path:
             sys.path.insert(0, release_dir)

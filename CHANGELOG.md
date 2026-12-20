@@ -2,6 +2,16 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [v1.12.0] — 2026-12-20
+
+### Changed
+- **Полный отказ от `3xui-pro-fork` во всех слоях ОС (`ADR-025`):** удалены `release/3xui-pro-fork*.service`; бинарники, данные, логи, веб-заглушки, ACME HTTP-01 webroot, конфиг Nginx и служба `systemd` полностью консолидированы в единый контур `3xui-work-sun` (`/opt/3xui-work-sun`, `/var/lib/3xui-work-sun`, `/var/log/3xui-work-sun`, `/var/www/3xui-work-sun`, `/var/backups/3xui-work-sun`, `/etc/nginx/conf.d/3xui-work-sun-preview.conf`, `3xui-work-sun.service`).
+- **Единый стандарт именования стартовых и каскадных клиентов (`starter-*`):** все стартовые клиенты переведены на единый формат `starter-<протокол>[-v6]` (`starter-vless-xhttp-tls`, `starter-vless-xhttp-h2flow`, `starter-vless-reality-vision`, `starter-vless-reality-xhttp`, `starter-hysteria2`, `starter-amneziawg`, `starter-wireguard`, `starter-openvpn`, `starter-tt-*`, `starter-*-v6`) и `starter-cascade-<slug>-<протокол>`; в `vps_geo_remark.py` добавлены заголовки `🛡️ TrustTunnel ...` для всех 4 профилей TrustTunnel Suite.
+
+### Added
+- **Транзакционный авто-мигратор `release/host_migration.py`:** при запуске `quick-install.sh --upgrade` на серверах `<= v1.11.1` автоматически создаёт резервный снапшот, переносит БД/state/Nginx/Certbot renewal (`webroot_path` + `flock`) в `3xui-work-sun`, мигрирует старые системные имена клиентов (`preview-P0/P1/P3`, `h2flow-client`, `starter-amneziawg31`, `starter-*-v6`) с 100% сохранением `UUID`, ключей, `subId` и трафика, запускает `3xui-work-sun.service` и удаляет все старые пути `3xui-pro-fork` (с авто-откатом при сбое).
+- **Интерактивный цветной TUI-инсталлятор, финальная таблица и `3xui-work-sun info` (`release/install_ui.py`):** в `quick-install.sh` добавлены баннер, живая шкала прогресса `[████████░░░░] %` со спиннером и таймингами `✔`, запись подробного лога в `/var/log/3xui-work-sun/install.log` (`0600`), флаг `--verbose`, полная Unicode-таблица в самом конце установки (после поднятия всех 12/17+ протоколов) с сохранением копии в `/root/3xui-work-sun-access.txt` (`chmod 0600`, удаляется при `uninstall.sh --purge-data`) и CLI-команда `sudo 3xui-work-sun info [--json]`.
+
 ## [v1.11.1] — 2026-12-19
 
 ### Fixed

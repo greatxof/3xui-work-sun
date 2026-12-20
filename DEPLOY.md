@@ -122,11 +122,12 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
 # 7. Пост-деплойная верификация целостности установленного релиза (H05) на VPS:
 python3 /opt/3xui-work-sun/scripts/verify_release_consistency.py \
   --installed \
-  --prefix /opt/3xui-pro-fork \
+  --prefix /opt/3xui-work-sun \
+  --data-dir /var/lib/3xui-work-sun \
   --manifest /opt/3xui-work-sun/release-manifest.json \
   --sig /opt/3xui-work-sun/release-manifest.json.sig \
   --pubkey /opt/3xui-work-sun/configs/release/release-signing-pub.pem \
-  --systemd-unit 3xui-pro-fork.service \
+  --systemd-unit 3xui-work-sun.service \
   --require-signature
 
 # 8. Безопасное полное удаление стека (ACME /var/lib/3xui-preview-acme сохраняется по умолчанию):
@@ -167,7 +168,7 @@ sudo 3xui-work-sun rollback --yes
 # 2. Откат через 9-стадийный SafeUpdater (для снапшотов в /var/backups/3xui-work-sun/):
 sudo python3 /opt/3xui-work-sun/release/safe_updater.py \
   --restore-backup <BACKUP_ID> --confirm-restore \
-  --prefix /opt/3xui-pro-fork --panel-unit 3xui-pro-fork.service
+  --prefix /opt/3xui-work-sun --panel-unit 3xui-work-sun.service
 
 # 3. Откат только бинарника Xray-core после обновления ядра:
 sudo 3xui-work-sun core rollback --json
@@ -223,6 +224,7 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
 
 | Версия | Дата | Ключевые изменения деплоя и решённые эксплуатационные проблемы |
 |---|---|---|
+| **`v1.12.0`** | `2026-12-20` | Полный отказ от путей и служб `3xui-pro-fork` в пользу единого контура `3xui-work-sun` (`/opt/3xui-work-sun`, `/var/lib/3xui-work-sun`, `/var/log/3xui-work-sun`, `/var/www/3xui-work-sun`, `/etc/nginx/conf.d/3xui-work-sun-preview.conf`, `3xui-work-sun.service`) с транзакционным авто-мигратором `release/host_migration.py` при `--upgrade`; унификация всех стартовых и каскадных клиентов к стандарту `starter-*`; интерактивный цветной TUI-прогресс в `quick-install.sh` + итоговая сводная таблица с сохранением `/root/3xui-work-sun-access.txt` (`0600`) и CLI `3xui-work-sun info` (`ADR-025`). |
 | **`v1.11.1`** | `2026-12-19` | Полный аудит и исправление контура деинсталляции (`ADR-024`): починка диспетчеров `3xui-work-sun uninstall` (`bin/3xui-work-sun`, `web/manager/cli.py`), очистка всех таблиц `nftables` (`inet xui_work_sun`, `inet xui_openvpn`, `ip/ip6 xui_openvpn_nat`, динамических `inet xui_awg*` и `xui-awg*`), `systemctl list-units --plain` + чистка `multi-user.target.wants/x-ui-*@*.service` + `reset-failed`, удаление `/etc/x-ui`, `/var/log/x-ui`, `/root/{exit,de}-cascade-bundle.json`, `/var/backups/3xui-work-sun`, нативный `uninstall.sh --dry-run`, устранение утечки `/tmp/.3xui-uninstall-*.sh`, сохранение локальных `OpenVPN`/`TrustTunnel` при `quick-install.sh --cascade-bundle` и полная синхронизация всей документации репозитория. |
 | **`v1.11.0`** | `2026-12-18` | Вариант 1A (`vless-tls-xhttp` + `vless-reality-vision` на `:443` без конфликта SNI, уникальный email `<trunk-email>-xhttp-tls`, по умолчанию `cascade-entry-trunk-xhttp-tls`, авто-исключение легаси-коллизии `v1.10.0`) + Multi-Exit каскад (`cascade-state-v3`, до 8 независимых выходов, `cascade_xhttp_routes`, `POST /panel/api/cascade/update-exit`, `--allow-on-entry`, защита `CASCADE-*` тегов в `UpdateInbound`, 4-табличная синхронизация SQLite, канонический JSON AWG и фильтрация правил по `inboundTag`, `ADR-023`). |
 | **`v1.10.0`** | `2026-12-16` | Каскад v2 (`ADR-022`): выделенные `CASCADE-*` инбаунды и нативный `CASCADE-TRUSTTUNNEL` (TT-B `[forward_protocol.socks5]` → Xray loopback `auth=password`) без отключения локальных сервисов, `CascadeTransaction` + `resync`/`delete`, `<AppSidebar />` на `/panel/cascade`, полный деинсталлятор (`quick-install.sh --uninstall`, `3xui-work-sun uninstall --full`, ACME сохраняется по умолчанию) и fail-closed `--version <tag>` (`refs/tags/<tag>.tar.gz`, проверка всех `releaseFiles` SHA-256, `--allow-downgrade`). |

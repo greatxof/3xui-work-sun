@@ -14,10 +14,10 @@ import sys
 import time
 
 INTERFACE = 'xproawg0'
-CONFIG = Path('/var/lib/3xui-pro-fork/awg/server.setconf')
-META = Path('/var/lib/3xui-pro-fork/awg/metadata.json')
-AWG = '/opt/3xui-pro-fork/awg/awg'
-GO = '/opt/3xui-pro-fork/awg/amneziawg-go'
+CONFIG = Path('/var/lib/3xui-work-sun/awg/server.setconf')
+META = Path('/var/lib/3xui-work-sun/awg/metadata.json')
+AWG = '/opt/3xui-work-sun/awg/awg'
+GO = '/opt/3xui-work-sun/awg/amneziawg-go'
 TUNSETIFF = 0x400454ca
 IFF_TUN = 0x0001
 IFF_NO_PI = 0x1000
@@ -60,7 +60,7 @@ def main():
     address = ipaddress.ip_interface(json.loads(META.read_text())['server_address'])
     if address.version != 4 or address.network.prefixlen != 30:
         raise RuntimeError('invalid server address')
-    lock = os.open('/run/3xui-pro-fork-awg.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    lock = os.open('/run/3xui-work-sun-awg.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     try:
         lock_stat = os.fstat(lock)
         if not stat.S_ISREG(lock_stat.st_mode) or lock_stat.st_uid != 0 or lock_stat.st_mode & 0o077:

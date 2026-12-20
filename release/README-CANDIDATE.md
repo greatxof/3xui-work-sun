@@ -37,7 +37,7 @@ an eventual updater must re-establish a coordinated cut. This mode does not
 replace binaries, migrate data, authorize upgrade, or implement rollback.
 
 The generated server and client configuration files are private and contain
-secret keys; the client file is under `/var/lib/3xui-pro-fork/awg`. The AWG
+secret keys; the client file is under `/var/lib/3xui-work-sun/awg`. The AWG
 controller uses an exclusively created named TUN descriptor, refuses an
 existing interface and does not delete interfaces by name. It is separate from
 the experimental FD_NATIVE namespace harness. It does not configure host NAT,
@@ -49,7 +49,7 @@ candidate archive, run the installer from its directory, for example:
 
 ```sh
 sudo python3 install_candidate.py --awg-endpoint 192.0.2.1 --awg-subnet 10.88.31.0/30
-sudo systemctl status 3xui-pro-fork-awg.service
+sudo systemctl status 3xui-work-sun-awg.service
 ```
 
 Choose a client-reachable endpoint and a non-conflicting subnet for the test.

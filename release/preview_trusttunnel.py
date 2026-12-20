@@ -43,9 +43,9 @@ TRUSTTUNNEL_DEFAULT_DNS = [
     str(ipaddress.IPv4Address(bytes((8, 8, 8, 8)))),
 ]
 _LOOPBACK_IPV4 = str(ipaddress.IPv4Address(bytes((127, 0, 0, 1))))
-DEFAULT_PANEL_STATE_FILE = Path('/var/lib/3xui-pro-fork/preview-panel.json')
-DEFAULT_WEB_STATE_FILE = Path('/var/lib/3xui-pro-fork/preview-web.json')
-DEFAULT_WEB_LOCK_FILE = Path('/var/lib/3xui-pro-fork/preview-web.lock')
+DEFAULT_PANEL_STATE_FILE = Path('/var/lib/3xui-work-sun/preview-panel.json')
+DEFAULT_WEB_STATE_FILE = Path('/var/lib/3xui-work-sun/preview-web.json')
+DEFAULT_WEB_LOCK_FILE = Path('/var/lib/3xui-work-sun/preview-web.lock')
 DEFAULT_NGINX_STREAM_CONF = Path('/etc/nginx/modules-enabled/99-3xui-preview-stream.conf')
 
 TRUSTTUNNEL_SUITE_TAG_H2_STEALTH = 'TT-H2-STEALTH'

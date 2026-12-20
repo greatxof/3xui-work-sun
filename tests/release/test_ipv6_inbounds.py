@@ -247,8 +247,8 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
         self.assertEqual(
             emails,
             {
-                'starter-reality-vision-v6',
-                'starter-xhttp-reality-v6',
+                'starter-vless-reality-vision-v6',
+                'starter-vless-reality-xhttp-v6',
                 'starter-openvpn-udp-v6',
                 'starter-openvpn-tcp-v6',
                 'starter-trusttunnel-v6',
@@ -405,7 +405,7 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
         self.assertEqual(
             attached_by_tag,
             {
-                'VLESS-REALITY-XHTTP-H2-IPV6': 'starter-xhttp-reality-v6',
+                'VLESS-REALITY-XHTTP-H2-IPV6': 'starter-vless-reality-xhttp-v6',
                 'OPENVPN-TCP-IPV6': 'starter-openvpn-tcp-v6',
             },
         )
@@ -445,7 +445,7 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
         api = FakePanelAPI(
             inbounds=inbounds,
             clients=[
-                {'client': {'email': 'starter-reality-vision-v6'}},
+                {'client': {'email': 'starter-vless-reality-vision-v6'}},
                 {'client': {'email': 'starter-openvpn-udp-v6'}},
             ],
         )
@@ -463,7 +463,7 @@ class DedicatedIPv6InboundsTests(unittest.TestCase):
         self.assertNotEqual(ports['OPENVPN-UDP-IPV6'], 21194)
         self.assertEqual(len(set(ports.values())), 5)
         emails = {item['tag']: item['email'] for item in res['created']}
-        self.assertEqual(emails['VLESS-REALITY-VISION-IPV6'], 'starter-reality-vision-v6-2')
+        self.assertEqual(emails['VLESS-REALITY-VISION-IPV6'], 'starter-vless-reality-vision-v6-2')
         self.assertEqual(emails['OPENVPN-UDP-IPV6'], 'starter-openvpn-udp-v6-2')
         self.assertEqual(emails['OPENVPN-TCP-IPV6'], 'starter-openvpn-tcp-v6')
 

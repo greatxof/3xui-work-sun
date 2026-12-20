@@ -216,7 +216,10 @@ def create_backup(*, backup_root, database, awg_dir, components, units, versions
                     'preview-panel-migration-backups',
                     'preview-web-backups',
                     'preview-vpn-migration-backups',
-                ) or top.startswith('preview08-backup-'):
+                    'routing-cache',
+                    'staging',
+                    'cascade-trusttunnel',
+                ) or top.startswith(('preview08-backup-', '.cascade-tx-')):
                     continue
                 if path.is_symlink():
                     raise RuntimeError('panel data symlink refused')

@@ -8,8 +8,10 @@ REPO_URL="https://github.com/${REPO_OWNER}/${REPO_NAME}.git"
 ARCHIVE_BASE="https://github.com/${REPO_OWNER}/${REPO_NAME}/archive"
 
 OPT_WORK_SUN="/opt/3xui-work-sun"
-OPT_PANEL="/opt/3xui-pro-fork"
-DATA_DIR="/var/lib/3xui-pro-fork"
+DATA_DIR="/var/lib/3xui-work-sun"
+LOG_DIR="/var/log/3xui-work-sun"
+INSTALL_LOG="${LOG_DIR}/install.log"
+ACCESS_CARD_OUT="/root/3xui-work-sun-access.txt"
 WRAPPER_BIN="/usr/local/bin/3xui-work-sun"
 OVPN_BIN="/usr/local/sbin/openvpn-errorfree"
 OVPN_DIR="/etc/x-ui/openvpn"
@@ -55,6 +57,12 @@ ALLOW_DOWNGRADE=0
 PURGE_ACME=0
 PURGE_BACKUPS=0
 DRY_RUN=0
+VERBOSE=0
+INSTALL_STARTED_EPOCH="$(date +%s 2>/dev/null || echo 0)"
+UI_IS_TTY=0
+if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
+  UI_IS_TTY=1
+fi
 
 DOMAIN=""
 SUB_DOMAIN=""
@@ -96,7 +104,7 @@ Core modes:
   --upgrade                        Upgrade modules/CLI/panel in-place over an existing host (preserves DB, PKI, and all inbounds)
   --uninstall, --purge-all         Full stack uninstall via unified uninstall.sh (preserves ACME by default; non-interactive requires --yes)
   --purge-acme                     With --uninstall: also delete /var/lib/3xui-preview-acme certificate lineage
-  --purge-backups                  With --uninstall: also delete /var/backups/3xui-pro-fork, /var/backups/3xui-work-sun, and /root/backups/3xui-work-sun
+  --purge-backups                  With --uninstall: also delete /var/backups/3xui-work-sun and /root/backups/3xui-work-sun
   --rollback [backup-id]           Safely roll back panel binary and SQLite DB to latest (or specified) backup
   --list-backups                   List discovered backups under /root/backups/3xui-work-sun and legacy paths
   --version <tag|latest>           Pin exact signed GitHub Release tag to install/upgrade/downgrade (default: XUI_VERSION or latest)
@@ -155,6 +163,7 @@ REALITY / bundle overrides:
 
 Diagnostics:
   --dry-run                        Print validated execution plan without mutating the host
+  --verbose                        Stream full technical command output to stdout instead of compact TUI progress
   -h, --help                       Show this help message and exit
 
 Optional environment variables:
@@ -164,12 +173,122 @@ EOF
 }
 
 die() {
-  printf 'QUICK_INSTALL_ERROR: %s\n' "$*" >&2
+  if (( UI_IS_TTY == 1 )); then
+    printf '\033[1;31m✖ QUICK_INSTALL_ERROR:\033[0m %s\n' "$*" >&2
+  else
+    printf 'QUICK_INSTALL_ERROR: %s\n' "$*" >&2
+  fi
   exit 1
 }
 
 log_info() {
-  printf '[3xui-work-sun] %s\n' "$*"
+  if (( VERBOSE == 1 )); then
+    printf '[3xui-work-sun] %s\n' "$*"
+  elif [[ -n "${INSTALL_LOG:-}" && -w "$(dirname "${INSTALL_LOG}")" ]]; then
+    printf '[%s] [3xui-work-sun] %s\n' "$(date -u +%H:%M:%S 2>/dev/null || echo 00:00:00)" "$*" >> "${INSTALL_LOG}" 2>/dev/null || true
+  fi
+}
+
+ui_init_log() {
+  install -d -m 0700 "${LOG_DIR}" 2>/dev/null || true
+  : > "${INSTALL_LOG}" 2>/dev/null || INSTALL_LOG="${WORKDIR}/install.log"
+  chmod 0600 "${INSTALL_LOG}" 2>/dev/null || true
+}
+
+ui_banner() {
+  local mode_label="$1"
+  local subtitle="$2"
+  if (( UI_IS_TTY == 1 )); then
+    printf '\n\033[1;36m╭──────────────────────────────────────────────────────────────────────────────╮\033[0m\n'
+    printf '\033[1;36m│\033[0m  \033[1;97m3XUI-WORK-SUN\033[0m  \033[1;32m%-60s\033[0m \033[1;36m│\033[0m\n' "${mode_label}"
+    printf '\033[1;36m│\033[0m  \033[2m%-75s\033[0m \033[1;36m│\033[0m\n' "${subtitle}"
+    printf '\033[1;36m╰──────────────────────────────────────────────────────────────────────────────╯\033[0m\n\n'
+  else
+    printf '\n=== 3XUI-WORK-SUN: %s (%s) ===\n' "${mode_label}" "${subtitle}"
+  fi
+}
+
+ui_render_bar() {
+  local pct="$1"
+  local width=24
+  local filled=$(( pct * width / 100 ))
+  local empty=$(( width - filled ))
+  local bar_f="" bar_e=""
+  (( filled > 0 )) && bar_f="$(printf '%*s' "${filled}" '' | tr ' ' '#')"
+  (( empty > 0 )) && bar_e="$(printf '%*s' "${empty}" '' | tr ' ' '.')"
+  if (( UI_IS_TTY == 1 )); then
+    bar_f="${bar_f//#/█}"
+    bar_e="${bar_e//./░}"
+    printf '\033[1;36m[\033[1;32m%s\033[2;37m%s\033[1;36m]\033[0m \033[1;97m%3d%%\033[0m' "${bar_f}" "${bar_e}" "${pct}"
+  else
+    printf '[%s%s] %3d%%' "${bar_f}" "${bar_e}" "${pct}"
+  fi
+}
+
+ui_run_step() {
+  local step_idx="$1"
+  local total_steps="$2"
+  local title="$3"
+  shift 3
+
+  local start_ts
+  start_ts="$(date +%s 2>/dev/null || echo 0)"
+  local pct_done=$(( step_idx * 100 / total_steps ))
+  local pct_start=$(( (step_idx - 1) * 100 / total_steps ))
+
+  if (( VERBOSE == 1 )); then
+    printf '\n[%d/%d] %s...\n' "${step_idx}" "${total_steps}" "${title}"
+    "$@"
+    return $?
+  fi
+
+  local step_log="${WORKDIR}/step-${step_idx}.log"
+  : > "${step_log}"
+  chmod 0600 "${step_log}" 2>/dev/null || true
+
+  if (( UI_IS_TTY == 1 )); then
+    local frames=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏')
+    local fi=0
+    "$@" >> "${step_log}" 2>&1 &
+    local pid=$!
+    while kill -0 "${pid}" 2>/dev/null; do
+      local bar_str
+      bar_str="$(ui_render_bar "${pct_start}")"
+      printf '\r\033[K  \033[1;33m%s\033[0m %s  \033[2m[%d/%d]\033[0m %s...' "${frames[${fi}]}" "${bar_str}" "${step_idx}" "${total_steps}" "${title}"
+      fi=$(( (fi + 1) % 10 ))
+      sleep 0.12
+    done
+    local rc=0
+    wait "${pid}" || rc=$?
+    cat "${step_log}" >> "${INSTALL_LOG}" 2>/dev/null || true
+    local elapsed=$(( $(date +%s 2>/dev/null || echo 0) - start_ts ))
+    local bar_end
+    bar_end="$(ui_render_bar "${pct_done}")"
+    if (( rc == 0 )); then
+      printf '\r\033[K  \033[1;32m✔\033[0m %s  \033[2m[%d/%d]\033[0m %s \033[2m(%ds)\033[0m\n' "${bar_end}" "${step_idx}" "${total_steps}" "${title}" "${elapsed}"
+      return 0
+    else
+      printf '\r\033[K  \033[1;31m✖\033[0m %s  \033[1;31m[%d/%d] %s (ошибка, код %d)\033[0m\n' "${bar_end}" "${step_idx}" "${total_steps}" "${title}" "${rc}" >&2
+      printf '\033[2m--- Последние строки лога (%s) ---\033[0m\n' "${INSTALL_LOG}" >&2
+      tail -n 25 "${step_log}" >&2 || true
+      return "${rc}"
+    fi
+  else
+    local rc=0
+    "$@" >> "${step_log}" 2>&1 || rc=$?
+    cat "${step_log}" >> "${INSTALL_LOG}" 2>/dev/null || true
+    local elapsed=$(( $(date +%s 2>/dev/null || echo 0) - start_ts ))
+    local bar_end
+    bar_end="$(ui_render_bar "${pct_done}")"
+    if (( rc == 0 )); then
+      printf '  [OK] %s [%d/%d] %s (%ds)\n' "${bar_end}" "${step_idx}" "${total_steps}" "${title}" "${elapsed}"
+      return 0
+    else
+      printf '  [FAIL] %s [%d/%d] %s (exit=%d)\n' "${bar_end}" "${step_idx}" "${total_steps}" "${title}" "${rc}" >&2
+      tail -n 25 "${step_log}" >&2 || true
+      return "${rc}"
+    fi
+  fi
 }
 
 cleanup() {
@@ -500,6 +619,10 @@ parse_args() {
         ;;
       --dry-run)
         DRY_RUN=1
+        shift
+        ;;
+      --verbose)
+        VERBOSE=1
         shift
         ;;
       -h|--help)
@@ -1010,7 +1133,7 @@ PY
 
   local targets=()
   local candidate
-  for candidate in "${OPT_PANEL}/panel/x-ui" "${OPT_WORK_SUN}/panel/x-ui"; do
+  for candidate in "${OPT_WORK_SUN}/panel/x-ui"; do
     if [[ -f "${candidate}" ]]; then
       targets+=("${candidate}")
     fi
@@ -1047,7 +1170,7 @@ PY
   if command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload
     local svc
-    for svc in 3xui-pro-fork.service 3xui-work-sun.service; do
+    for svc in 3xui-work-sun.service; do
       if systemctl is-active --quiet "${svc}" 2>/dev/null; then
         systemctl restart "${svc}"
       fi
@@ -1248,7 +1371,7 @@ with sqlite3.connect(f'file:{sys.argv[2]}?mode=ro', uri=True) as chk:
 PY
   fi
   local cfg
-  for cfg in "${OPT_PANEL}/panel/bin/config.json" "${OPT_WORK_SUN}/panel/bin/config.json"; do
+  for cfg in "${OPT_WORK_SUN}/panel/bin/config.json"; do
     if [[ -f "${cfg}" ]]; then
       cp -a "${cfg}" "${bdir}/config.json"
       chmod 0600 "${bdir}/config.json"
@@ -1256,7 +1379,7 @@ PY
     fi
   done
   local pbin
-  for pbin in "${OPT_PANEL}/panel/x-ui" "${OPT_WORK_SUN}/panel/x-ui"; do
+  for pbin in "${OPT_WORK_SUN}/panel/x-ui"; do
     if [[ -f "${pbin}" ]]; then
       install -d -m 0700 "${bdir}/panel"
       cp -a "${pbin}" "${bdir}/panel/x-ui"
@@ -1269,7 +1392,7 @@ PY
 
 resolve_live_config() {
   local p
-  for p in "${OPT_PANEL}/panel/bin/config.json" "${OPT_WORK_SUN}/panel/bin/config.json" "/usr/local/x-ui/bin/config.json"; do
+  for p in "${OPT_WORK_SUN}/panel/bin/config.json" "/usr/local/x-ui/bin/config.json"; do
     if [[ -f "${p}" ]]; then
       printf '%s\n' "${p}"
       return 0
@@ -1314,6 +1437,7 @@ run_clean_install() {
   fi
 
   prepare_verified_tag_manifest "${repo_dir}"
+  ui_banner "ЧИСТАЯ УСТАНОВКА (${RESOLVED_RELEASE_TAG})" "Домен: ${DOMAIN} | Подписки: ${SUB_DOMAIN} | Заглушка: ${WEB_PLACEHOLDER}"
 
   local inst_args=(
     --domain "${DOMAIN}"
@@ -1321,6 +1445,7 @@ run_clean_install() {
     --web-placeholder "${WEB_PLACEHOLDER}"
     --version "${RESOLVED_RELEASE_TAG}"
     --manifest "${WORKDIR}/release-meta/release-manifest.json"
+    --no-print-credentials
   )
   if [[ -n "${ACME_EMAIL}" ]]; then
     inst_args+=(--acme-email "${ACME_EMAIL}")
@@ -1352,68 +1477,170 @@ run_clean_install() {
     inst_args+=("${EXTRA_ARGS[@]}")
   fi
 
-  log_info "Running signed installer install.sh from ${repo_dir} (version=${RESOLVED_RELEASE_TAG})..."
-  bash "${repo_dir}/install.sh" "${inst_args[@]}"
-  sync_runtime_modules "${repo_dir}"
+  local total_steps=5
+  [[ "${CORE_PROFILE}" == "jolymmiles-h2flow" ]] && total_steps=$(( total_steps + 1 ))
+  (( WITH_H2FLOW == 1 )) && total_steps=$(( total_steps + 1 ))
+  (( WITH_OPENVPN == 1 )) && total_steps=$(( total_steps + 1 ))
+  (( WITH_TRUSTTUNNEL == 1 )) && total_steps=$(( total_steps + 1 ))
+  [[ "${IPV6_MODE}" == "enable" ]] && total_steps=$(( total_steps + 1 ))
+  [[ -n "${CASCADE_BUNDLE}" ]] && total_steps=$(( total_steps + 1 ))
+  local cur_step=0
+
+  cur_step=$(( cur_step + 1 ))
+  ui_run_step "${cur_step}" "${total_steps}" "Установка панели x-ui, ACME TLS, Nginx и 6 базовых протоколов" bash "${repo_dir}/install.sh" "${inst_args[@]}"
+
+  cur_step=$(( cur_step + 1 ))
+  ui_run_step "${cur_step}" "${total_steps}" "Синхронизация модулей оркестратора и подписанного манифеста" sync_runtime_modules "${repo_dir}"
   cp -f "${WORKDIR}/release-meta/release-manifest.json" "${OPT_WORK_SUN}/release-manifest.json"
   cp -f "${WORKDIR}/release-meta/release-manifest.json.sig" "${OPT_WORK_SUN}/release-manifest.json.sig"
   chmod 0644 "${OPT_WORK_SUN}/release-manifest.json" "${OPT_WORK_SUN}/release-manifest.json.sig"
-  install_openvpn_errorfree "${repo_dir}"
-  install_trusttunnel_endpoint "${repo_dir}"
+
+  cur_step=$(( cur_step + 1 ))
+  ui_run_step "${cur_step}" "${total_steps}" "Установка верифицированного OpenVPN (Error-Free)" install_openvpn_errorfree "${repo_dir}"
+
+  cur_step=$(( cur_step + 1 ))
+  ui_run_step "${cur_step}" "${total_steps}" "Установка верифицированного TrustTunnel Endpoint" install_trusttunnel_endpoint "${repo_dir}"
 
   if [[ "${CORE_PROFILE}" == "jolymmiles-h2flow" ]]; then
-    log_info "Switching Xray core to jolymmiles-h2flow..."
-    "${WRAPPER_BIN}" core switch jolymmiles-h2flow --json >/dev/null
+    cur_step=$(( cur_step + 1 ))
+    ui_run_step "${cur_step}" "${total_steps}" "Переключение ядра Xray на jolymmiles-h2flow" "${WRAPPER_BIN}" core switch jolymmiles-h2flow --json
   fi
 
   if (( WITH_H2FLOW == 1 )); then
-    provision_h2flow_inbound
+    cur_step=$(( cur_step + 1 ))
+    ui_run_step "${cur_step}" "${total_steps}" "Настройка протокола VLESS XHTTP h2Flow" provision_h2flow_inbound
   fi
 
   if (( WITH_OPENVPN == 1 )); then
-    provision_openvpn_inbound
+    cur_step=$(( cur_step + 1 ))
+    ui_run_step "${cur_step}" "${total_steps}" "Настройка инбаунда OpenVPN (Error-Free) и PKI" provision_openvpn_inbound
   fi
 
   if (( WITH_TRUSTTUNNEL == 1 )); then
-    provision_trusttunnel_inbound
+    cur_step=$(( cur_step + 1 ))
+    ui_run_step "${cur_step}" "${total_steps}" "Настройка TrustTunnel (${TRUSTTUNNEL_PROFILE})" provision_trusttunnel_inbound
   fi
 
   if [[ "${IPV6_MODE}" == "enable" ]]; then
-    provision_ipv6_inbounds
+    cur_step=$(( cur_step + 1 ))
+    ui_run_step "${cur_step}" "${total_steps}" "Настройка 5 выделенных IPv6-инбаундов и NAT66" provision_ipv6_inbounds
   fi
 
   if [[ -n "${CASCADE_BUNDLE}" ]]; then
-    log_info "Applying RU -> DE cascade configuration from ${CASCADE_BUNDLE} (ip-family=${CASCADE_IP_FAMILY}, tt-preset=${CASCADE_TT_PRESET})..."
-    "${WRAPPER_BIN}" cascade set-exit \
-      --bundle "${CASCADE_BUNDLE}" \
-      --ip-family "${CASCADE_IP_FAMILY}" \
-      --tt-preset "${CASCADE_TT_PRESET}" \
-      --json
+    cur_step=$(( cur_step + 1 ))
+    ui_run_step "${cur_step}" "${total_steps}" "Настройка Multi-Exit каскада Entry -> Exit" \
+      "${WRAPPER_BIN}" cascade set-exit \
+        --bundle "${CASCADE_BUNDLE}" \
+        --ip-family "${CASCADE_IP_FAMILY}" \
+        --tt-preset "${CASCADE_TT_PRESET}" \
+        --json
   fi
 
-  apply_default_sub_sort_order
+  cur_step=$(( cur_step + 1 ))
+  ui_run_step "${cur_step}" "${total_steps}" "Применение порядка подписок и финальная проверка конфигурации" _finalize_clean_install_checks
+}
 
+_finalize_clean_install_checks() {
+  apply_default_sub_sort_order
   local live_cfg
   if live_cfg="$(resolve_live_config)"; then
     "${WRAPPER_BIN}" preflight check-config --config "${live_cfg}" --json >/dev/null
   fi
 }
 
+run_host_migration_step() {
+  local src_repo="$1"
+  PYTHONPATH="${src_repo}/release" python3 "${src_repo}/release/host_migration.py" --json
+}
+
 run_upgrade() {
   local repo_dir="$1"
-  if [[ ! -d "${OPT_PANEL}" && ! -d "${OPT_WORK_SUN}" && ! -f "${DATA_DIR}/x-ui.db" ]]; then
+  if [[ ! -d "/opt/3xui-pro-fork" && ! -d "${OPT_WORK_SUN}" && ! -f "${DATA_DIR}/x-ui.db" && ! -f "/var/lib/3xui-pro-fork/x-ui.db" ]]; then
     die "No existing 3xui-work-sun installation detected; run without --upgrade for clean install."
   fi
 
   prepare_verified_tag_manifest "${repo_dir}"
-  check_downgrade_guard "${repo_dir}"
-  backup_existing_host "${repo_dir}"
-  sync_runtime_modules "${repo_dir}"
+  ui_banner "ОБНОВЛЕНИЕ (${RESOLVED_RELEASE_TAG})" "Идемпотентное обновление модулей, бинарников и авто-миграция"
+
+  local total_steps=7
+  (( CORE_EXPLICIT == 1 )) && total_steps=$(( total_steps + 1 ))
+  (( WITH_H2FLOW == 1 )) && total_steps=$(( total_steps + 1 ))
+  (( WITH_OPENVPN == 1 )) && total_steps=$(( total_steps + 1 ))
+  (( WITH_TRUSTTUNNEL == 1 )) && total_steps=$(( total_steps + 1 ))
+  [[ "${IPV6_MODE}" == "enable" ]] && total_steps=$(( total_steps + 1 ))
+  [[ -n "${CASCADE_BUNDLE}" ]] && total_steps=$(( total_steps + 1 ))
+  local cur_step=0
+
+  cur_step=$(( cur_step + 1 ))
+  ui_run_step "${cur_step}" "${total_steps}" "Проверка совместимости версии и защита от даунгрейда" check_downgrade_guard "${repo_dir}"
+
+  cur_step=$(( cur_step + 1 ))
+  ui_run_step "${cur_step}" "${total_steps}" "Создание резервного снапшота панели и SQLite" backup_existing_host "${repo_dir}"
+
+  cur_step=$(( cur_step + 1 ))
+  ui_run_step "${cur_step}" "${total_steps}" "Синхронизация модулей и подписанного манифеста" sync_runtime_modules "${repo_dir}"
   cp -f "${WORKDIR}/release-meta/release-manifest.json" "${OPT_WORK_SUN}/release-manifest.json"
   cp -f "${WORKDIR}/release-meta/release-manifest.json.sig" "${OPT_WORK_SUN}/release-manifest.json.sig"
   chmod 0644 "${OPT_WORK_SUN}/release-manifest.json" "${OPT_WORK_SUN}/release-manifest.json.sig"
+
+  cur_step=$(( cur_step + 1 ))
+  ui_run_step "${cur_step}" "${total_steps}" "Миграция legacy-путей 3xui-pro-fork и унификация имён клиентов" run_host_migration_step "${repo_dir}"
+
+  cur_step=$(( cur_step + 1 ))
+  ui_run_step "${cur_step}" "${total_steps}" "Обновление OpenVPN (Error-Free) и TrustTunnel Endpoint" _upgrade_sidecar_binaries "${repo_dir}"
+
+  cur_step=$(( cur_step + 1 ))
+  ui_run_step "${cur_step}" "${total_steps}" "Обновление бинарника панели x-ui и фиксация релиза" _upgrade_panel_and_record "${repo_dir}"
+
+  if (( CORE_EXPLICIT == 1 )); then
+    cur_step=$(( cur_step + 1 ))
+    ui_run_step "${cur_step}" "${total_steps}" "Переключение ядра Xray на ${CORE_PROFILE}" "${WRAPPER_BIN}" core switch "${CORE_PROFILE}" --json
+  fi
+
+  if (( WITH_H2FLOW == 1 )); then
+    cur_step=$(( cur_step + 1 ))
+    ui_run_step "${cur_step}" "${total_steps}" "Проверка / создание инбаунда VLESS XHTTP h2Flow" _upgrade_h2flow_step
+  elif "${WRAPPER_BIN}" inbound verify-h2flow --json >/dev/null 2>&1; then
+    "${WRAPPER_BIN}" inbound verify-h2flow --repair --json >/dev/null || true
+  fi
+
+  if (( WITH_OPENVPN == 1 )); then
+    cur_step=$(( cur_step + 1 ))
+    ui_run_step "${cur_step}" "${total_steps}" "Проверка / создание инбаунда OpenVPN (Error-Free)" provision_openvpn_inbound
+  fi
+
+  if (( WITH_TRUSTTUNNEL == 1 )); then
+    cur_step=$(( cur_step + 1 ))
+    ui_run_step "${cur_step}" "${total_steps}" "Проверка / создание TrustTunnel (${TRUSTTUNNEL_PROFILE})" provision_trusttunnel_inbound
+  fi
+
+  if [[ "${IPV6_MODE}" == "enable" ]]; then
+    cur_step=$(( cur_step + 1 ))
+    ui_run_step "${cur_step}" "${total_steps}" "Проверка / создание 5 выделенных IPv6-инбаундов" provision_ipv6_inbounds
+  fi
+
+  if [[ -n "${CASCADE_BUNDLE}" ]]; then
+    cur_step=$(( cur_step + 1 ))
+    ui_run_step "${cur_step}" "${total_steps}" "Применение конфигурации Multi-Exit каскада" \
+      "${WRAPPER_BIN}" cascade set-exit \
+        --bundle "${CASCADE_BUNDLE}" \
+        --ip-family "${CASCADE_IP_FAMILY}" \
+        --tt-preset "${CASCADE_TT_PRESET}" \
+        --json
+  fi
+
+  cur_step=$(( cur_step + 1 ))
+  ui_run_step "${cur_step}" "${total_steps}" "Preflight-проверка Xray и синхронизация порядка подписок" _finalize_upgrade_checks
+}
+
+_upgrade_sidecar_binaries() {
+  local repo_dir="$1"
   install_openvpn_errorfree "${repo_dir}"
   install_trusttunnel_endpoint "${repo_dir}"
+}
+
+_upgrade_panel_and_record() {
+  local repo_dir="$1"
   upgrade_panel_binary_if_needed "${repo_dir}"
   PYTHONPATH="${OPT_WORK_SUN}/release" python3 - "${OPT_WORK_SUN}/release-manifest.json" <<'PY'
 import json, pathlib, sys
@@ -1431,50 +1658,21 @@ ui.write_installed_release_record(
     active_site=active_site,
 )
 PY
+}
 
+_upgrade_h2flow_step() {
+  if "${WRAPPER_BIN}" inbound verify-h2flow --repair --json >/dev/null 2>&1; then
+    log_info "Existing h2Flow inbound verified and preserved."
+  else
+    provision_h2flow_inbound
+  fi
+}
+
+_finalize_upgrade_checks() {
   local live_cfg=""
   if live_cfg="$(resolve_live_config)"; then
-    log_info "Running Xray v26.11.9+ preflight check on ${live_cfg}..."
-    "${WRAPPER_BIN}" preflight check-config --config "${live_cfg}" --auto-fix-freedom --json
+    "${WRAPPER_BIN}" preflight check-config --config "${live_cfg}" --auto-fix-freedom --json >/dev/null
   fi
-
-  if (( CORE_EXPLICIT == 1 )); then
-    local target_prof="${CORE_PROFILE}"
-    log_info "Switching Xray core to ${target_prof}..."
-    "${WRAPPER_BIN}" core switch "${target_prof}" --json >/dev/null
-  fi
-
-  if (( WITH_H2FLOW == 1 )); then
-    if "${WRAPPER_BIN}" inbound verify-h2flow --repair --json >/dev/null 2>&1; then
-      log_info "Existing h2Flow inbound verified and preserved."
-    else
-      provision_h2flow_inbound
-    fi
-  elif "${WRAPPER_BIN}" inbound verify-h2flow --json >/dev/null 2>&1; then
-    "${WRAPPER_BIN}" inbound verify-h2flow --repair --json >/dev/null
-  fi
-
-  if (( WITH_OPENVPN == 1 )); then
-    provision_openvpn_inbound
-  fi
-
-  if (( WITH_TRUSTTUNNEL == 1 )); then
-    provision_trusttunnel_inbound
-  fi
-
-  if [[ "${IPV6_MODE}" == "enable" ]]; then
-    provision_ipv6_inbounds
-  fi
-
-  if [[ -n "${CASCADE_BUNDLE}" ]]; then
-    log_info "Applying RU -> DE cascade configuration from ${CASCADE_BUNDLE} (ip-family=${CASCADE_IP_FAMILY}, tt-preset=${CASCADE_TT_PRESET})..."
-    "${WRAPPER_BIN}" cascade set-exit \
-      --bundle "${CASCADE_BUNDLE}" \
-      --ip-family "${CASCADE_IP_FAMILY}" \
-      --tt-preset "${CASCADE_TT_PRESET}" \
-      --json
-  fi
-
   apply_default_sub_sort_order
 }
 
@@ -1569,9 +1767,9 @@ print_dry_run_plan() {
       actions+=("preserve /var/lib/3xui-preview-acme certificate lineage")
     fi
     if (( PURGE_BACKUPS == 1 )); then
-      actions+=("remove /var/backups/3xui-pro-fork, /var/backups/3xui-work-sun, and /root/backups/3xui-work-sun (--purge-backups requested)")
+      actions+=("remove /var/backups/3xui-work-sun and /root/backups/3xui-work-sun (--purge-backups requested)")
     else
-      actions+=("write final SQLite backup under /var/backups/3xui-pro-fork/")
+      actions+=("write final SQLite backup under /var/backups/3xui-work-sun/")
     fi
   else
     actions+=("fetch public repo ${REPO_URL} (ref: ${BRANCH}, version: ${TARGET_VERSION})")
@@ -1665,55 +1863,27 @@ PY
 }
 
 print_post_summary() {
-  log_info "=== Installation / Upgrade Summary ==="
-  if [[ -x "${WRAPPER_BIN}" ]]; then
-    "${WRAPPER_BIN}" core status --json || true
-  fi
-  if command -v systemctl >/dev/null 2>&1; then
-    local svc
-    local svc_state
-    for svc in 3xui-pro-fork.service 3xui-work-sun.service nginx; do
-      if systemctl list-unit-files "${svc}" >/dev/null 2>&1; then
-        svc_state="$(systemctl is-active "${svc}" 2>/dev/null || echo unknown)"
-        log_info "systemd ${svc}: ${svc_state}"
-      fi
-    done
-    local ovpn_unit
-    while IFS= read -r ovpn_unit; do
-      [[ -n "${ovpn_unit}" ]] || continue
-      svc_state="$(systemctl is-active "${ovpn_unit}" 2>/dev/null || echo unknown)"
-      log_info "systemd ${ovpn_unit}: ${svc_state}"
-    done < <(systemctl list-units --type=service --all 'x-ui-openvpn@*.service' --no-legend 2>/dev/null | awk '{print $1}')
-  fi
-  if [[ -f "${DATA_DIR}/x-ui.db" ]] && command -v python3 >/dev/null 2>&1; then
-    python3 - "${DATA_DIR}/x-ui.db" <<'PY' || true
-import json, sqlite3, sys
-from contextlib import closing
-with closing(sqlite3.connect(f'file:{sys.argv[1]}?mode=ro', uri=True)) as conn:
-    rows = conn.execute('SELECT id, protocol, port, enable, remark FROM inbounds ORDER BY id').fetchall()
-print(f'[3xui-work-sun] Active inbounds in SQLite ({len(rows)}):')
-for ib_id, proto, port, en, remark in rows:
-    state = 'enabled' if en else 'disabled'
-    print(f'  - ID {ib_id}: {remark} | {proto} port={port} ({state})')
-    if str(proto).lower() == 'openvpn':
-        print(f'    .ovpn API endpoint: panel/api/inbounds/{ib_id}/ovpn/<client_email>')
-PY
-  fi
-  local xbin=""
-  for xbin in "${OPT_PANEL}/panel/bin/xray-linux-amd64" "${OPT_WORK_SUN}/panel/bin/xray-linux-amd64"; do
-    if [[ -x "${xbin}" ]]; then
-      "${xbin}" api lsi -isOnlyTags=true 2>/dev/null || true
-      break
+  local ui_script="${OPT_WORK_SUN}/release/install_ui.py"
+  if [[ -f "${ui_script}" ]] && command -v python3 >/dev/null 2>&1; then
+    local ui_mode="info"
+    if [[ "${MODE}" == "install" ]]; then
+      ui_mode="install"
+    elif [[ "${MODE}" == "upgrade" ]]; then
+      ui_mode="upgrade"
     fi
-  done
-  if (( WITH_H2FLOW == 1 )) && [[ -f "${OUT_FILE}" ]]; then
-    log_info "h2Flow client export saved (mode 0600): ${OUT_FILE}"
+    local ui_args=(
+      --mode "${ui_mode}"
+      --data-dir "${DATA_DIR}"
+      --opt-dir "${OPT_WORK_SUN}"
+      --save-card "${ACCESS_CARD_OUT}"
+    )
+    if [[ "${MODE}" == "install" && "${INSTALL_STARTED_EPOCH}" != "0" ]]; then
+      ui_args+=(--since-epoch "${INSTALL_STARTED_EPOCH}")
+    fi
+    PYTHONPATH="${OPT_WORK_SUN}/release" python3 "${ui_script}" "${ui_args[@]}" || true
+    return 0
   fi
-  if (( WITH_OPENVPN == 1 )) && [[ -f "${OPENVPN_OUT_FILE}" ]]; then
-    log_info "OpenVPN starter .ovpn saved (mode 0600): ${OPENVPN_OUT_FILE}"
-  fi
-  log_info "CLI commands: 3xui-work-sun {core status|core check-update|core update|inbound verify-h2flow|preflight check-config|rollback --list|web list}"
-  log_info "Loopback Admin Web UI: 3xui-work-sun web admin --port 18090"
+  log_info "Installation / upgrade completed. Run 'sudo 3xui-work-sun info' for server summary."
 }
 
 main() {
@@ -1743,6 +1913,7 @@ main() {
   fi
 
   WORKDIR="$(mktemp -d)"
+  ui_init_log
   local repo_dir="${WORKDIR}/${REPO_NAME}"
 
   log_info "Fetching public repository ${REPO_URL} (ref=${BRANCH}, no GitHub token required)..."

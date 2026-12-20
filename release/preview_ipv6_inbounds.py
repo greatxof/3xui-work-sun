@@ -55,8 +55,8 @@ DEFAULT_IPV6_TCP_PORTS = (
 )
 DEFAULT_IPV6_UDP_PORTS = (DEFAULT_OVPN_UDP_V6_PORT, DEFAULT_TRUSTTUNNEL_V6_PORT)
 
-DEFAULT_VISION_V6_EMAIL = 'starter-reality-vision-v6'
-DEFAULT_XHTTP_V6_EMAIL = 'starter-xhttp-reality-v6'
+DEFAULT_VISION_V6_EMAIL = 'starter-vless-reality-vision-v6'
+DEFAULT_XHTTP_V6_EMAIL = 'starter-vless-reality-xhttp-v6'
 DEFAULT_OVPN_UDP_V6_EMAIL = 'starter-openvpn-udp-v6'
 DEFAULT_OVPN_TCP_V6_EMAIL = 'starter-openvpn-tcp-v6'
 DEFAULT_TRUSTTUNNEL_V6_EMAIL = 'starter-trusttunnel-v6'
@@ -71,8 +71,8 @@ DEFAULT_OVPN_CIPHERS = 'AES-128-GCM:AES-256-GCM:CHACHA20-POLY1305'
 
 DEFAULT_XHTTP_V6_PATH = '/xhttp-v6/'
 DEFAULT_COVER_TARGET = '127.0.0.1:19444'
-DEFAULT_PANEL_STATE_FILE = Path('/var/lib/3xui-pro-fork/preview-panel.json')
-DEFAULT_XRAY_BIN = Path('/opt/3xui-pro-fork/panel/bin/xray-linux-amd64')
+DEFAULT_PANEL_STATE_FILE = Path('/var/lib/3xui-work-sun/preview-panel.json')
+DEFAULT_XRAY_BIN = Path('/opt/3xui-work-sun/panel/bin/xray-linux-amd64')
 
 
 class Ipv6InboundError(RuntimeError):

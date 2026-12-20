@@ -240,7 +240,7 @@ def verify_installed(
     pubkey_path=None,
     installed_json=Path('/var/lib/3xui-work-sun/installed-release.json'),
     prefix=Path('/opt/3xui-work-sun'),
-    data_dir=Path('/var/lib/3xui-pro-fork'),
+    data_dir=Path('/var/lib/3xui-work-sun'),
     web_active=Path('/var/www/3xui-work-sun/active'),
     systemd_unit=None,
     require_signature=False,
@@ -340,7 +340,7 @@ def main():
     parser.add_argument('--require-signature', action='store_true')
     parser.add_argument('--installed-json', type=Path, default=Path('/var/lib/3xui-work-sun/installed-release.json'))
     parser.add_argument('--prefix', type=Path, default=Path('/opt/3xui-work-sun'))
-    parser.add_argument('--data-dir', type=Path, default=Path('/var/lib/3xui-pro-fork'))
+    parser.add_argument('--data-dir', type=Path, default=Path('/var/lib/3xui-work-sun'))
     parser.add_argument('--web-active', type=Path, default=Path('/var/www/3xui-work-sun/active'))
     parser.add_argument('--systemd-unit', default=None)
     parser.add_argument('--skip-systemd', action='store_true')
