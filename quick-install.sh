@@ -775,14 +775,13 @@ sync_runtime_modules() {
     cp -f "${src_repo}/configs/release/release-signing-pub.pem" "${OPT_WORK_SUN}/configs/release/release-signing-pub.pem"
     chmod 0644 "${OPT_WORK_SUN}/configs/release/release-signing-pub.pem"
   fi
-  if [[ -f "${src_repo}/configs/systemd/x-ui-openvpn@.service" ]]; then
-    cp -f "${src_repo}/configs/systemd/x-ui-openvpn@.service" "${OPT_WORK_SUN}/configs/systemd/x-ui-openvpn@.service"
-    chmod 0644 "${OPT_WORK_SUN}/configs/systemd/x-ui-openvpn@.service"
-  fi
-  if [[ -f "${src_repo}/configs/systemd/x-ui-trusttunnel@.service" ]]; then
-    cp -f "${src_repo}/configs/systemd/x-ui-trusttunnel@.service" "${OPT_WORK_SUN}/configs/systemd/x-ui-trusttunnel@.service"
-    chmod 0644 "${OPT_WORK_SUN}/configs/systemd/x-ui-trusttunnel@.service"
-  fi
+  local svc_unit
+  for svc_unit in 3xui-work-sun.service 3xui-work-sun-awg.service x-ui-openvpn@.service x-ui-trusttunnel@.service; do
+    if [[ -f "${src_repo}/configs/systemd/${svc_unit}" ]]; then
+      cp -f "${src_repo}/configs/systemd/${svc_unit}" "${OPT_WORK_SUN}/configs/systemd/${svc_unit}"
+      chmod 0644 "${OPT_WORK_SUN}/configs/systemd/${svc_unit}"
+    fi
+  done
   local mf
   for mf in release-manifest.json release-manifest.json.sig; do
     if [[ -f "${src_repo}/${mf}" ]]; then

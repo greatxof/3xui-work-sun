@@ -107,13 +107,13 @@
       "users"
     ]
   },
-  "generatedAtUtc": "2026-12-20T14:52:04Z",
+  "generatedAtUtc": "2026-12-20T14:55:36Z",
   "git": {
     "branch": "feat/v1.12.0-unified-work-sun",
-    "buildCommit": "52fd023ac77e33660e4726c1f4d35c6867792b30",
+    "buildCommit": "83abdfe8b202424107a18c1e877c495a348057a0",
     "releaseTag": "v1.12.0",
     "repository": "https://github.com/greatxof/3xui-work-sun",
-    "sourceCommit": "52fd023ac77e33660e4726c1f4d35c6867792b30"
+    "sourceCommit": "83abdfe8b202424107a18c1e877c495a348057a0"
   },
   "project": "3xui-work-sun",
   "releaseFiles": {
@@ -124,7 +124,7 @@
     "configs/systemd/x-ui-openvpn@.service": "2bcd2f281affdb7db64d1c0badc1795411067b46aed55ec9967e5560432049b5",
     "configs/systemd/x-ui-trusttunnel@.service": "05c141163fa53ee4127d9474deafd208653e050d2b628ab52ce264bda619f3ac",
     "install.sh": "b2c8d38b221fc1e03a0ac45063c91e114aaafc993faee768f61a8acbeb151729",
-    "quick-install.sh": "ae3f5d56a57f3d4f4f1c8a2181dad8fd1f041110a2d8afd73c703722d3d9eb09",
+    "quick-install.sh": "16e59da59af94cd82ea003b83cf95cb973b39fff77698b062f1a8b790030bf39",
     "release/awg_config_candidate.py": "db1c55707a0fcf1b3557a8a91ffab4dc9d4f900c1f6d4d63371320a733a06a7b",
     "release/awg_service.py": "fd2b9a8694ba067bafb83202e755fe685f699197fffe1e280266b6dd7a07938a",
     "release/backup_candidate.py": "1c1a77727ba1910ff064895e164712f2fcda8fb49cb93873e71fb33645263834",
