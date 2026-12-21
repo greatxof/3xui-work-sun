@@ -2,6 +2,14 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [v1.12.2] — 2026-12-21
+
+### Fixed
+- **Retry ожидания локального API панели в `release/xray_core_manager.py`:** в `_verify_post_restart_health()` добавлен цикл повторных попыток (`15s` таймаут, интервал `0.5s`) для транзиентных ошибок (`Connection refused` / `panel API request failed`) сразу после `systemctl restart 3xui-work-sun.service`, что устраняет ложный авто-откат ядра при `3xui-work-sun core switch jolymmiles-h2flow`.
+- **Сохранение живого бинарника Xray и целостности `xray-core-state.json` в `release/host_migration.py`:** при миграции с `3xui-pro-fork` всегда переносится живой `panel/bin/xray-linux-{amd64,arm64}` (даже если `/opt/3xui-work-sun/panel/` уже существует), а устаревшие пути `3xui-pro-fork` и служба `3xui-pro-fork.service` в `xray-core-state.json` переписываются на `3xui-work-sun` с пересчётом `_integrity.sha256` и sidecar.
+- **Прозрачная диагностика `preflight` и автосинхронизация ядра в `quick-install.sh`:** убрано `>/dev/null` у `preflight check-config --json` в `_finalize_upgrade_checks()` и `_finalize_clean_install_checks()` с явной проброской кода возврата (`|| return $?`) для non-TTY режима; в `run_upgrade` добавлена автосинхронизация `_ensure_expected_xray_core_if_needed()`, восстанавливающая `jolymmiles-h2flow` при дрейфе активного бинарника до шага preflight.
+- **Регрессионные тесты:** добавлены тесты в `tests/release/test_xray_core_manager.py`, `tests/release/test_host_migration.py` и `tests/release/test_quick_install_ssh_resilience.py` (`251` тест в `tests/release`).
+
 ## [v1.12.1] — 2026-12-21
 
 ### Fixed

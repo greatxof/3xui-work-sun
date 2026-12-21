@@ -107,13 +107,13 @@
       "users"
     ]
   },
-  "generatedAtUtc": "2026-12-21T03:27:41Z",
+  "generatedAtUtc": "2026-12-21T03:43:10Z",
   "git": {
-    "branch": "fix/v1.12.2-h2flow-migration-and-health-retry",
-    "buildCommit": "194a1b20202d33c3390b25df9db5d5a20cd3d548",
+    "branch": "main",
+    "buildCommit": "7786f7d9a454f5f30a9c70adc5d64e3210f20b21",
     "releaseTag": "v1.12.2",
     "repository": "https://github.com/greatxof/3xui-work-sun",
-    "sourceCommit": "194a1b20202d33c3390b25df9db5d5a20cd3d548"
+    "sourceCommit": "7786f7d9a454f5f30a9c70adc5d64e3210f20b21"
   },
   "project": "3xui-work-sun",
   "releaseFiles": {
