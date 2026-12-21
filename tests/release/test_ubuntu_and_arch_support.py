@@ -198,10 +198,10 @@ class MigrationAndConsistencyFixesTests(unittest.TestCase):
             finally:
                 conn.close()
 
-            # Write xray-core-state.json with switched jolymmiles-h2flow sha256
+            # Write xray-core-state.json with top-level activeProfile + sha256 (live v1.12/v1.13 schema)
             recovery_journal.atomic_write_json(
                 data_dir / 'xray-core-state.json',
-                {'current': {'profile_id': 'jolymmiles-h2flow', 'binary_sha256': xray_sha}},
+                {'activeProfile': 'jolymmiles-h2flow', 'sha256': xray_sha},
                 mode=0o600,
                 embed_integrity=True,
                 write_sidecar=True,

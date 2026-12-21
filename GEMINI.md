@@ -46,10 +46,13 @@
 
 ---
 
-## 3. Текущее состояние проекта (Handoff — смена `2026-12-21` / релиз `v1.13.0`)
+## 3. Текущее состояние проекта (Handoff — смена `2026-12-21` / релиз `v1.13.1`)
 
-- **Актуальная ветка:** `main` (релиз `v1.13.0`, `ADR-027`).
-- **Последний опубликованный и подписанный релиз в `main`:** `v1.13.0` (`releaseStatus: "RELEASED"`, подпись `release-manifest.json.sig` валидна, GitHub Release `v1.13.0` опубликован с мультиархитектурными артефактами `amd64`/`arm64`, кросс-дистрибутивная матрица CI Debian 13 / Ubuntu 24.04 / Ubuntu 26.04 зелёная, SonarQube Cloud Quality Gate: `OK`).
+- **Актуальная ветка:** `main` (релиз `v1.13.1`, `ADR-027`).
+- **Последний опубликованный и подписанный релиз в `main`:** `v1.13.1` (`releaseStatus: "RELEASED"`, подпись `release-manifest.json.sig` валидна, GitHub Release `v1.13.1` опубликован с мультиархитектурными артефактами `amd64`/`arm64`, кросс-дистрибутивная матрица CI Debian 13 / Ubuntu 24.04 / Ubuntu 26.04 зелёная, SonarQube Cloud Quality Gate: `OK`, `verify_release_consistency.py --installed --require-signature` → `CONSISTENT` (`rc=0`) на `de119` и `hl`).
+- **Что сделано в `v1.13.1` (хотфикс поверх `v1.13.0`):**
+  - `scripts/verify_release_consistency.py --installed` поддерживает верхнеуровневые поля `activeProfile` и `sha256` в `xray-core-state.json` (с обратной совместимостью `current.binary_sha256`).
+  - `release/firewall_sync.py` парсит заголовки цепочек `nft -a list table ...` формата `chain <name> { # handle <N>` и полностью вычищает осиротевшие правила `ovpn-*` / `tt-*` из `nftables`.
 - **Что сделано в текущей смене (`v1.13.0`, `ADR-027`):**
   1. **Официальная поддержка Ubuntu 24.04 LTS (`noble`), Ubuntu 26.04 LTS (`resolute`) и `arm64` (`aarch64`):** добавлен единый модуль `release/host_platform.py`, сняты устаревшие блокировки `Debian 13 / x86_64-only` в `quick-install.sh`, `install.sh`, `universal_installer.py`, `install_candidate.py`, `preview_install.py`, `safe_updater.py`, `panel_rollback.py`, `xray_core_manager.py` и `tools/{fetch_preview_components,build_all_components}.py`.
   2. **Адаптивный Nginx (`1.24.0`..`1.28.x`) и кросс-дистрибутивный ABI `openvpn-errorfree`:** `preview_nginx_packages.py` поддерживает штатные пакеты Ubuntu APT; `preview_two_domain.py`, `preview_transport.py` и `web/manager/nginx_integrator.py` рендерят `listen ... ssl http2;` для Nginx `< 1.25.1` и `http2 on;` для `>= 1.25.1`; при чистой установке отключается `/etc/nginx/sites-enabled/default`; сборка `openvpn-errorfree` переведена на `ubuntu:24.04` с `objdump -T` гейтом (`OPENSSL_3.0.0` / `GLIBC_2.38`).

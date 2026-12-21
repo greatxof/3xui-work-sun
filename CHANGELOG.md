@@ -2,6 +2,13 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [v1.13.1] — 2026-12-21
+
+### Fixed
+- **`scripts/verify_release_consistency.py --installed`:** добавлена поддержка актуальной схемы `/var/lib/3xui-work-sun/xray-core-state.json` с верхнеуровневыми полями `activeProfile` и `sha256` (с сохранением обратной совместимости с вложенным объектом `current.binary_sha256`), благодаря чему `--installed --require-signature` возвращает `CONSISTENT` (`rc=0`) на хостах с активным ядром `jolymmiles-h2flow`.
+- **`release/firewall_sync.py`:** исправлен парсер заголовков цепочек `nft -a list table ...` (`^chain\s+([A-Za-z0-9_.-]+)\s*\{`), корректно обрабатывающий строки вида `chain input { # handle <N>` и вычищающий осиротевшие правила `ovpn-*` / `tt-*` из всех таблиц `nftables`.
+- **Регрессионные тесты:** обновлены `tests/release/test_ubuntu_and_arch_support.py` и `tests/release/test_firewall_and_orphan_cleanup.py`.
+
 ## [v1.13.0] — 2026-12-21
 
 ### Added
