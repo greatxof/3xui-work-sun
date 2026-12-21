@@ -44,11 +44,29 @@ func setupInboundNetworkWith(cfg NetworkConfig, run cmdRunner, lookPath lookPath
 		cleanupInboundNetworkWith(cfg, run, lookPath)
 		return nil
 	}
+	hasNft := false
 	if _, err := lookPath("nft"); err == nil {
-		return setupNftFirewall(cfg, run)
+		hasNft = true
+		if err := setupNftFirewall(cfg, run); err != nil {
+			return err
+		}
 	}
 	if _, err := lookPath("ufw"); err == nil {
-		return setupUfwFirewall(cfg, run)
+		if isUfwActive(run) {
+			if err := setupUfwFirewall(cfg, run); err != nil {
+				return err
+			}
+		} else if !hasNft {
+			// When nft is absent and ufw is inactive, fall back to iptables.
+			return setupIptablesFirewall(cfg, run, lookPath)
+		}
+		if hasNft {
+			return nil
+		}
+		return nil
+	}
+	if hasNft {
+		return nil
 	}
 	return setupIptablesFirewall(cfg, run, lookPath)
 }
@@ -56,15 +74,50 @@ func setupInboundNetworkWith(cfg NetworkConfig, run cmdRunner, lookPath lookPath
 func cleanupInboundNetworkWith(cfg NetworkConfig, run cmdRunner, lookPath lookPathFn) {
 	if _, err := lookPath("nft"); err == nil {
 		cleanupNftByComment(cfg.InboundID, run)
-		return
 	}
-	if _, err := lookPath("ufw"); err == nil && cfg.Port > 0 {
+	if _, err := lookPath("ufw"); err == nil && isUfwActive(run) {
+		cleanupUfwByCommentOrPort(cfg, run)
+	}
+	cleanupIptablesFirewall(cfg, run, lookPath)
+}
+
+func isUfwActive(run cmdRunner) bool {
+	out, err := run("ufw", "status")
+	return err == nil && strings.Contains(out, "Status: active")
+}
+
+func cleanupUfwByCommentOrPort(cfg NetworkConfig, run cmdRunner) {
+	comment := firewallComment(cfg.InboundID)
+	out, err := run("ufw", "status", "numbered")
+	if err == nil && strings.Contains(out, "Status: active") {
+		var nums []int
+		needle := "# " + comment
+		for _, line := range strings.Split(out, "\n") {
+			trimmed := strings.TrimSpace(line)
+			if !strings.HasPrefix(trimmed, "[") || !strings.Contains(trimmed, needle) {
+				continue
+			}
+			closeIdx := strings.Index(trimmed, "]")
+			if closeIdx <= 1 {
+				continue
+			}
+			n, convErr := strconv.Atoi(strings.TrimSpace(trimmed[1:closeIdx]))
+			if convErr == nil {
+				nums = append(nums, n)
+			}
+		}
+		for i := len(nums) - 1; i >= 0; i-- {
+			_, _ = run("ufw", "--force", "delete", strconv.Itoa(nums[i]))
+		}
+		if len(nums) > 0 {
+			return
+		}
+	}
+	if cfg.Port > 0 {
 		portStr := strconv.Itoa(cfg.Port)
 		_, _ = run("ufw", "delete", "allow", portStr+"/tcp")
 		_, _ = run("ufw", "delete", "allow", portStr+"/udp")
-		return
 	}
-	cleanupIptablesFirewall(cfg, run, lookPath)
 }
 
 func setupNftFirewall(cfg NetworkConfig, run cmdRunner) error {
@@ -143,17 +196,42 @@ func setupIptablesFirewall(cfg NetworkConfig, run cmdRunner, lookPath lookPathFn
 }
 
 func cleanupIptablesFirewall(cfg NetworkConfig, run cmdRunner, lookPath lookPathFn) {
-	if cfg.Port <= 0 {
-		return
-	}
-	portStr := strconv.Itoa(cfg.Port)
 	comment := firewallComment(cfg.InboundID)
 	for _, bin := range []string{"iptables", "ip6tables"} {
 		if _, err := lookPath(bin); err != nil {
 			continue
 		}
-		for _, proto := range []string{"tcp", "udp"} {
-			_, _ = run(bin, "-D", "INPUT", "-p", proto, "--dport", portStr, "-m", "comment", "--comment", comment, "-j", "ACCEPT")
+		if cfg.Port > 0 {
+			portStr := strconv.Itoa(cfg.Port)
+			for _, proto := range []string{"tcp", "udp"} {
+				_, _ = run(bin, "-D", "INPUT", "-p", proto, "--dport", portStr, "-m", "comment", "--comment", comment, "-j", "ACCEPT")
+			}
+			continue
+		}
+		out, err := run(bin, "-S", "INPUT")
+		if err != nil {
+			continue
+		}
+		needle := "--comment " + comment
+		quotedNeedle := fmt.Sprintf(`--comment "%s"`, comment)
+		for _, line := range strings.Split(out, "\n") {
+			trimmed := strings.TrimSpace(line)
+			if !strings.HasPrefix(trimmed, "-A INPUT ") {
+				continue
+			}
+			if !strings.Contains(trimmed, needle) && !strings.Contains(trimmed, quotedNeedle) {
+				continue
+			}
+			fields := strings.Fields(trimmed)
+			if len(fields) < 3 {
+				continue
+			}
+			delArgs := make([]string, 0, len(fields))
+			delArgs = append(delArgs, "-D", "INPUT")
+			for _, tok := range fields[2:] {
+				delArgs = append(delArgs, strings.Trim(tok, `"`))
+			}
+			_, _ = run(bin, delArgs...)
 		}
 	}
 }

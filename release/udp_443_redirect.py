@@ -35,7 +35,7 @@ def render_nft_ruleset(target_port: int) -> str:
         f'table {NFT_TABLE_FAMILY} {NFT_TABLE_NAME} {{\n'
         '    chain prerouting {\n'
         '        type nat hook prerouting priority dstnat; policy accept;\n'
-        f'        udp dport 443 redirect to :{port}\n'
+        f'        iifname != "lo" udp dport 443 redirect to :{port}\n'
         '    }\n'
         '}\n'
     )
@@ -112,7 +112,7 @@ def apply_udp_443_redirect(
             _atomic_write(unit_path, render_systemd_unit(nft_conf), mode=0o644)
             if which_fn('systemctl'):
                 run_fn(['systemctl', 'daemon-reload'])
-                run_fn(['systemctl', 'enable', unit_path.name])
+                run_fn(['systemctl', 'enable', '--now', unit_path.name])
             persisted = True
         return {
             'status': 'applied',
@@ -131,9 +131,9 @@ def apply_udp_443_redirect(
     for family, tool in (('ipv4', ipt), ('ipv6', which_fn('ip6tables') if ipv6 else None)):
         if not tool:
             continue
-        chk = run_fn([tool, '-t', 'nat', '-C', 'PREROUTING', '-p', 'udp', '--dport', '443', '-j', 'REDIRECT', '--to-ports', str(port)])
+        chk = run_fn([tool, '-t', 'nat', '-C', 'PREROUTING', '!', '-i', 'lo', '-p', 'udp', '--dport', '443', '-j', 'REDIRECT', '--to-ports', str(port)])
         if chk.returncode != 0:
-            add = run_fn([tool, '-t', 'nat', '-A', 'PREROUTING', '-p', 'udp', '--dport', '443', '-j', 'REDIRECT', '--to-ports', str(port)])
+            add = run_fn([tool, '-t', 'nat', '-A', 'PREROUTING', '!', '-i', 'lo', '-p', 'udp', '--dport', '443', '-j', 'REDIRECT', '--to-ports', str(port)])
             if add.returncode != 0:
                 detail = (add.stderr or add.stdout or '').strip()
                 raise Udp443RedirectError(f'{tool} UDP 443 redirect failed: {detail}')

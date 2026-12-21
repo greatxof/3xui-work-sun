@@ -48,12 +48,17 @@ _KNOWN_LAYOUTS = (
         '3xui-work-sun.service',
     ),
     (
-        Path('/opt/3xui-work-sun/panel/bin/xray-linux-amd64'),
+        Path('/opt/3xui-work-sun/panel/bin/xray-linux-arm64'),
         Path('/opt/3xui-work-sun/panel/bin/config.json'),
         '3xui-work-sun.service',
     ),
     (
         Path('/usr/local/x-ui/bin/xray-linux-amd64'),
+        Path('/usr/local/x-ui/bin/config.json'),
+        'x-ui.service',
+    ),
+    (
+        Path('/usr/local/x-ui/bin/xray-linux-arm64'),
         Path('/usr/local/x-ui/bin/config.json'),
         'x-ui.service',
     ),

@@ -1,0 +1,14 @@
+[Unit]
+Description=3xui-work-sun unified persistent firewall and forwarding rules
+After=network-pre.target nftables.service ufw.service
+Wants=network-pre.target
+Before=3xui-work-sun.service nginx.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/python3 /opt/3xui-work-sun/release/firewall_sync.py apply
+ExecStop=-/usr/bin/python3 /opt/3xui-work-sun/release/firewall_sync.py teardown
+
+[Install]
+WantedBy=multi-user.target

@@ -26,6 +26,7 @@ import urllib.request
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / 'release'))
+import host_platform
 import install_candidate as candidate
 import preview_transport as transport
 import preview_acme as acme
@@ -98,9 +99,11 @@ def atomic(path, data, mode):
 
 
 def verify_package(path):
-    candidate.check_components(path)
+    target_arch = host_platform.normalize_arch()
+    candidate.check_components(path, arch=target_arch)
     manifest = json.loads((path / 'components-manifest.json').read_text())
-    if not ownership.matches_pinned_files(manifest.get('files')):
+    files_map = manifest.get('files') or {}
+    if target_arch == 'amd64' and not ownership.matches_pinned_files(files_map):
         raise RuntimeError('component manifest differs from pinned baseline')
     panel_ver = manifest.get('panel')
     if panel_ver not in ('3.11.0', '3.11.0-work-sun') or tuple(
@@ -113,10 +116,16 @@ def verify_package(path):
     for name in ('3xui-work-sun.service', '3xui-work-sun-awg.service'):
         if (path / name).is_symlink() or (path / name).read_bytes() != (REPO / 'configs' / 'systemd' / name).read_bytes():
             raise RuntimeError('candidate systemd unit differs from reviewed source: ' + name)
-    for name in ('panel/x-ui', 'panel/bin/xray-linux-amd64', 'awg/awg', 'awg/amneziawg-go'):
+    expected_machine = host_platform.elf64_machine_bytes(target_arch)
+    xray_rel = f'panel/bin/{host_platform.xray_binary_name(target_arch)}'
+    exec_names = ['panel/x-ui', xray_rel]
+    if 'awg/awg' in files_map:
+        exec_names.extend(['awg/awg', 'awg/amneziawg-go'])
+    for name in exec_names:
         head = (path / name).read_bytes()[:20]
-        if head[:6] != b'\x7fELF\x02\x01' or head[18:20] != b'\x3e\x00':
-            raise RuntimeError('not a Linux amd64 executable: ' + name)
+        want_machine = expected_machine if name in ('panel/x-ui', xray_rel) else b'\x3e\x00'
+        if head[:6] != b'\x7fELF\x02\x01' or head[18:20] != want_machine:
+            raise RuntimeError(f'not a Linux {target_arch} executable: ' + name)
     return manifest
 
 
@@ -630,11 +639,11 @@ def main():
         raise RuntimeError('sandbox transports require sandbox TLS')
     if args.sandbox_subscriptions and not args.sandbox_tls_cert:
         raise RuntimeError('sandbox subscriptions require sandbox TLS')
-    if os.geteuid() != 0 or os.uname().machine != 'x86_64':
-        raise RuntimeError('root on Linux amd64 required')
-    release = Path('/etc/os-release').read_text()
-    if not re.search(r'^ID=debian$', release, re.M) or not re.search(r'^VERSION_ID="?13"?$', release, re.M):
-        raise RuntimeError('Debian 13 required')
+    if os.geteuid() != 0:
+        raise RuntimeError('root on Debian 13 or Ubuntu 24.04/26.04 LTS required')
+    host_info = host_platform.validate_supported_host()
+    if host_info.arch != 'amd64' and args.vless_only:
+        raise RuntimeError('--vless-only standalone AWG mode requires amd64')
     if len(args.domain) > 253 or not re.fullmatch(r'(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}', args.domain):
         raise RuntimeError('a valid DNS domain is required')
     if not shutil.which('systemctl') or Path('/proc/1/comm').read_text().strip() != 'systemd':
@@ -663,6 +672,8 @@ def install_dependencies(public, routed):
     packages = []
     if not shutil.which('ip') or not shutil.which('ss'):
         packages.append('iproute2')
+    if not shutil.which('nft'):
+        packages.append('nftables')
     missing_nginx = nginx_packages.missing() if public else []
     if missing_nginx:
         packages.extend(missing_nginx)
@@ -675,6 +686,7 @@ def install_dependencies(public, routed):
     if public and not shutil.which('certbot'):
         packages.append('certbot')
     if not packages:
+        _disable_stock_nginx_default_site()
         return
     if not shutil.which('apt-get'):
         raise RuntimeError('apt-get is required to install missing dependencies')
@@ -683,7 +695,20 @@ def install_dependencies(public, routed):
     run('apt-get', 'update', env=env)
     run('apt-get', 'install', '-y', '--no-install-recommends', *packages, env=env)
     if missing_nginx and nginx_packages.missing():
-        raise RuntimeError('Debian Nginx packages did not install or failed version policy')
+        raise RuntimeError('Nginx packages did not install or failed version policy')
+    _disable_stock_nginx_default_site()
+
+
+def _disable_stock_nginx_default_site():
+    """Remove stock Debian/Ubuntu sites-enabled/default symlink to avoid :80 default_server conflicts."""
+    default_site = Path('/etc/nginx/sites-enabled/default')
+    if default_site.is_symlink():
+        try:
+            target = os.readlink(default_site)
+        except OSError:
+            return
+        if target in ('/etc/nginx/sites-available/default', '../sites-available/default'):
+            default_site.unlink(missing_ok=True)
 
 
 def install(args, components):

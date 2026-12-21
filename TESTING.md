@@ -44,17 +44,19 @@ python3 -m unittest discover -s tests/integration -p "test_*.py" -v
 python3 -m unittest tests/release/test_ipv6_inbounds.py -v
 ```
 
-### 2.2. Эталонный прогон Python-тестов в контейнере Debian 13 (как в CI)
+### 2.2. Эталонный прогон Python-тестов и `nginx -t` в контейнерах (Debian 13 / Ubuntu 24.04 / Ubuntu 26.04 — как в CI)
 ```bash
-docker run --rm -e PYTHONDONTWRITEBYTECODE=1 -v "$(pwd):/work:ro" python:3.13-slim-trixie bash -lc '
-  set -euo pipefail
-  apt-get update -qq && apt-get install -y --no-install-recommends openssl >/dev/null
-  cd /work
-  for suite in tests/protocols tests/integration tests/recovery tests/release tests/security tests/web; do
-    echo "=== SUITE: $suite ==="
-    python3 -m unittest discover -s "$suite" -p "test_*.py" -v
-  done
-'
+for img in debian:trixie-slim ubuntu:24.04 ubuntu:26.04; do
+  docker run --rm -e PYTHONDONTWRITEBYTECODE=1 -e DEBIAN_FRONTEND=noninteractive -v "$(pwd):/work:ro" "$img" bash -lc '
+    set -euo pipefail
+    apt-get update -qq && apt-get install -y --no-install-recommends python3 openssl sqlite3 nginx libnginx-mod-stream nftables >/dev/null
+    cd /work
+    for suite in tests/protocols tests/integration tests/recovery tests/release tests/security tests/web; do
+      echo "=== SUITE ($img): $suite ==="
+      python3 -m unittest discover -s "$suite" -p "test_*.py" -v
+    done
+  '
+done
 ```
 
 ### 2.3. Тесты Go-панели (`panel-src/`)

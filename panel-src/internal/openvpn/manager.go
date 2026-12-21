@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -300,6 +301,7 @@ func (m *Manager) removeLocked(inboundID int) {
 	unit := UnitName(inboundID)
 	_, _ = m.runner.Run("systemctl", "stop", unit)
 	_, _ = m.runner.Run("systemctl", "disable", unit)
+	_, _ = m.runner.Run("systemctl", "reset-failed", unit)
 
 	netCfg := NetworkConfig{InboundID: inboundID}
 	if mg, ok := m.managed[inboundID]; ok && mg != nil {
@@ -319,6 +321,35 @@ func (m *Manager) removeLocked(inboundID int) {
 	delete(m.lastStartErr, inboundID)
 }
 
+func (m *Manager) discoverDiskInstanceIDsLocked() []int {
+	if strings.TrimSpace(m.ConfigDir) == "" {
+		return nil
+	}
+	entries, err := os.ReadDir(m.ConfigDir)
+	if err != nil {
+		return nil
+	}
+	seen := make(map[int]struct{})
+	var ids []int
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if !strings.HasPrefix(name, "server-") || !strings.HasSuffix(name, ".conf") {
+			continue
+		}
+		idStr := strings.TrimSuffix(strings.TrimPrefix(name, "server-"), ".conf")
+		if id, convErr := strconv.Atoi(idStr); convErr == nil && id > 0 {
+			if _, ok := seen[id]; !ok {
+				seen[id] = struct{}{}
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids
+}
+
 func (m *Manager) Reconcile(desired []Instance) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -327,10 +358,19 @@ func (m *Manager) Reconcile(desired []Instance) {
 	for _, inst := range desired {
 		desiredByID[inst.Id] = inst
 	}
+	toRemove := make(map[int]struct{})
 	for id := range m.managed {
 		if _, ok := desiredByID[id]; !ok {
-			m.removeLocked(id)
+			toRemove[id] = struct{}{}
 		}
+	}
+	for _, id := range m.discoverDiskInstanceIDsLocked() {
+		if _, ok := desiredByID[id]; !ok {
+			toRemove[id] = struct{}{}
+		}
+	}
+	for id := range toRemove {
+		m.removeLocked(id)
 	}
 	for _, inst := range desired {
 		_ = m.ensureLocked(inst)

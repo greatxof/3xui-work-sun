@@ -37,4 +37,4 @@
 Вызов `3xui-work-sun web set ... --reload-nginx`:
 1. Атомарно переключает symlink `active`.
 2. Выполняет `nginx -t` и только при успехе `systemctl reload nginx`.
-3. Не перезагружает `3xui-pro-fork.service` и не касается процесса Xray (`0` обрывов VPN).
+3. Не перезагружает `3xui-work-sun.service` и не касается процесса Xray (`0` обрывов VPN).

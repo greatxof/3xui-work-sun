@@ -16,10 +16,10 @@
 | **Node.js + npm** | `Node >= 26.0.0`, `npm >= 11.0.0` (см. [panel-src/.nvmrc](panel-src/.nvmrc)) | Сборка и тестирование React 19 фронтенда (`panel-src/frontend/`) и Browser QA |
 | **OpenSSL CLI** | `>= 3.0` (в Windows входит в Git for Windows) | Криптографическая проверка и подписание `Ed25519` манифестов релиза |
 | **Bash** | `>= 5.0` (Linux / macOS / WSL / Git Bash) | Скрипты `scripts/build_panel.sh`, `quick-install.sh`, `install.sh` |
-| **Docker** *(опционально)* | `>= 24.0` | Прогон тестов в эталонном контейнере `python:3.13-slim-trixie` (Debian 13) |
+| **Docker** *(опционально)* | `>= 24.0` | Прогон тестов в контейнерах `debian:trixie-slim`, `ubuntu:24.04` и `ubuntu:26.04` (как в CI) |
 | **SonarQube CLI** *(опционально)* | `sonarqube-cli >= 1.4` (`sonar`) | Проверка статуса `SonarQube Cloud` Quality Gate и списка замечаний |
 
-> **Примечание по целевой серверной ОС:** Боевая установка и `SafeUpdater` рассчитаны строго на **Debian 13 (`trixie`, `systemd`)** архитектур `amd64` (`x86_64`) и `arm64` (`aarch64`). Разработка и прогон unit-тестов поддерживаются на Linux, macOS и Windows (PowerShell / WSL2).
+> **Примечание по целевой серверной ОС:** Боевая установка и `SafeUpdater` поддерживают **Debian 13 (`trixie`)**, **Ubuntu 24.04 LTS (`noble`)** и **Ubuntu 26.04 LTS (`resolute`)** (`systemd`, архитектуры `amd64` и `arm64`). Разработка и прогон unit-тестов поддерживаются на Linux, macOS и Windows (PowerShell / WSL2).
 
 ---
 

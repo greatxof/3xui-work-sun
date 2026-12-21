@@ -7,31 +7,31 @@
 ![Go Pure-Go SQLite](https://img.shields.io/badge/Go-CGO__ENABLED%3D0%20Pure--Go%20SQLite-00ADD8)
 ![Arch](https://img.shields.io/badge/arch-linux%2Famd64%20%7C%20linux%2Farm64-brightgreen)
 
-Standalone, production-hardened Debian 13 (`systemd`) stack combining a Pure-Go SQLite `3x-ui` panel (`CGO_ENABLED=0`, static `linux/amd64` & `linux/arm64` binaries without `glibc`), `Jolymmiles/Xray-core` / `upstream`, strict two-domain `Nginx` + ACME TLS, five offline HTML5 web decoys, **9 starter protocols out of the box** (12 IPv4 inbounds with the 4-profile TrustTunnel anti-DPI suite + 5 dedicated IPv6 inbounds), and a native **Multi-Exit Cascade (`1 Entry → up to 8 Exits`)**.
+Standalone, production-hardened **Debian 13 (`trixie`)**, **Ubuntu 24.04 LTS (`noble`)**, and **Ubuntu 26.04 LTS (`resolute`)** (`systemd`, `linux/amd64` & `linux/arm64`) stack combining a Pure-Go SQLite `3x-ui` panel (`CGO_ENABLED=0`, static binaries without `glibc`), `Jolymmiles/Xray-core` / `upstream`, strict two-domain `Nginx` + ACME TLS (adaptive HTTP/2 for Nginx 1.24–1.28), unified persistent firewall (`nftables + ufw`), five offline HTML5 web decoys, **9 starter protocols out of the box** (12 IPv4 inbounds with the 4-profile TrustTunnel anti-DPI suite + 5 dedicated IPv6 inbounds), and a native **Multi-Exit Cascade (`1 Entry → up to 8 Exits`)**.
 
 Repository: `https://github.com/greatxof/3xui-work-sun` (public standalone repository, no `GH_TOKEN` or SSH keys required).
 
-## ⚡ One-Command Quickstart (`v1.12.0` / Unified `3xui-work-sun` Stack + TUI Installer + Multi-Exit Cascade)
+## ⚡ One-Command Quickstart (`v1.13.0` / Debian 13 + Ubuntu 24.04/26.04 LTS + `arm64` + Multi-Exit Cascade)
 
 ```bash
-# 1) Clean install (IPv4-only, 12 starter inbounds with 4-profile TrustTunnel suite):
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash
+# 1) Clean install (IPv4-only, 12 starter inbounds with 4-profile TrustTunnel suite; explicit --domain & --sub-domain required):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
+  --domain example.com --sub-domain sub.example.com --acme-email admin@example.com
 
 # 2) Clean install with Dual-Stack IPv6 (12 IPv4 + 5 dedicated IPv6 inbounds + NAT66 = 17):
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --ipv6 enable
-
-# 3) Idempotent in-place upgrade (for cascade setups, always upgrade Exit nodes first, then Entry):
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade --ipv6 enable
-
-# 4) Fail-closed version pinning & controlled downgrade:
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade --version v1.11.1
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade --version v1.11.0 --allow-downgrade
-
-# 5) Non-interactive example (RFC placeholders: 198.51.100.10 / 2001:db8::10 for example.com & sub.example.com):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
   --domain example.com --sub-domain sub.example.com --acme-email admin@example.com --ipv6 enable --web-placeholder xonix
 
-# 6) Rollback & safe full uninstall (ACME /var/lib/3xui-preview-acme is preserved by default):
+# 3) Idempotent in-place upgrade (SSH-resilient detached worker; for cascade setups, always upgrade Exit nodes first, then Entry):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade --ipv6 enable
+
+# 4) Fail-closed version pinning, worker status/attach & controlled downgrade:
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade --version v1.13.0
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade --version v1.12.2 --allow-downgrade
+sudo bash quick-install.sh --status
+sudo bash quick-install.sh --attach
+
+# 5) Rollback & safe full uninstall (ACME /var/lib/3xui-preview-acme is preserved by default):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --rollback --yes
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --uninstall --yes --dry-run
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --uninstall --yes
@@ -75,8 +75,8 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
 
 | # | Protocol / Transport | Tag (`SubSortIndex`) | Port / `listen` | Starter Client (`email`) | Subscription / Profile |
 |---|---|---|---|---|---|
-| 1 | `VLESS REALITY Vision [IPv6]` | `VLESS-REALITY-VISION-IPV6` (`9`) | TCP `20443` / `2001:db8::10` | `starter-reality-vision-v6` | `vless://<uuid>@[2001:db8::10]:20443?...` |
-| 2 | `VLESS XHTTP REALITY [IPv6]` | `VLESS-REALITY-XHTTP-H2-IPV6` (`10`) | TCP `20444` / `2001:db8::10` | `starter-xhttp-reality-v6` | `vless://<uuid>@[2001:db8::10]:20444?...` |
+| 1 | `VLESS REALITY Vision [IPv6]` | `VLESS-REALITY-VISION-IPV6` (`9`) | TCP `20443` / `2001:db8::10` | `starter-vless-reality-vision-v6` | `vless://<uuid>@[2001:db8::10]:20443?...` |
+| 2 | `VLESS XHTTP REALITY [IPv6]` | `VLESS-REALITY-XHTTP-H2-IPV6` (`10`) | TCP `20444` / `2001:db8::10` | `starter-vless-reality-xhttp-v6` | `vless://<uuid>@[2001:db8::10]:20444?...` |
 | 3 | `OpenVPN [IPv6 UDP]` (`fd00:10:8:11::/64`) | `OPENVPN-UDP-IPV6` (`11`) | UDP `21194` / `2001:db8::10` | `starter-openvpn-udp-v6` | `.ovpn` (`proto udp6`) |
 | 4 | `OpenVPN [IPv6 TCP]` (`fd00:10:8:12::/64`) | `OPENVPN-TCP-IPV6` (`12`) | TCP `21195` / `2001:db8::10` | `starter-openvpn-tcp-v6` | `.ovpn` (`proto tcp6-client`) |
 | 5 | `TrustTunnel [IPv6]` (`antiDpi`, `0x0F`) | `TRUSTTUNNEL-IPV6` (`17`) | TCP+UDP `28444` / `2001:db8::10` | `starter-trusttunnel-v6` | `tt://?` / `.toml` (`[2001:db8::10]:28444`) |

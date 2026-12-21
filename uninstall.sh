@@ -150,7 +150,13 @@ for wants_link in \
         rm -f "$wants_link"
     fi
 done
-rm -f "${ROOT_PREFIX}/etc/systemd/system/x-ui-openvpn@.service" "${ROOT_PREFIX}/etc/systemd/system/x-ui-trusttunnel@.service"
+rm -f "${ROOT_PREFIX}/etc/systemd/system/x-ui-openvpn@.service" \
+      "${ROOT_PREFIX}/etc/systemd/system/x-ui-trusttunnel@.service" \
+      "${ROOT_PREFIX}/etc/systemd/system/3xui-work-sun-firewall.service" \
+      "${ROOT_PREFIX}/etc/systemd/system/3xui-work-sun-hy2-udp443.service"
+if command -v systemctl >/dev/null 2>&1; then
+    systemctl disable --now 3xui-work-sun-firewall.service 3xui-work-sun-hy2-udp443.service >/dev/null 2>&1 || true
+fi
 
 if command -v nft >/dev/null 2>&1; then
     nft delete table inet xui_work_sun >/dev/null 2>&1 || true
@@ -165,14 +171,47 @@ if command -v nft >/dev/null 2>&1; then
     done
 fi
 
+for ipt_bin in iptables ip6tables; do
+    if command -v "$ipt_bin" >/dev/null 2>&1; then
+        for tbl in filter nat; do
+            "$ipt_bin" -t "$tbl" -S 2>/dev/null | awk '
+                /^-A / && (
+                    /--comment "?(3xui-work-sun|ovpn-[0-9]+|tt-[0-9]+)"?/ ||
+                    (/--dport 443/ && /REDIRECT/ && /--to-ports 24443/)
+                ) { print }
+            ' | while IFS= read -r rule_line; do
+                del_line="${rule_line#-A }"
+                # shellcheck disable=SC2086
+                "$ipt_bin" -t "$tbl" -D $del_line >/dev/null 2>&1 || true
+            done
+        done
+    fi
+done
+
+if command -v ufw >/dev/null 2>&1; then
+    if ufw status 2>/dev/null | grep -q 'Status: active'; then
+        ufw status numbered 2>/dev/null | awk '
+            /^\[[[:space:]]*[0-9]+\]/ && /# (3xui-work-sun|ovpn-[0-9]+|tt-[0-9]+)/ {
+                gsub(/^\[[[:space:]]*/, "", $0);
+                sub(/\].*$/, "", $0);
+                print $0;
+            }
+        ' | sort -rn | while IFS= read -r rule_num; do
+            ufw --force delete "$rule_num" >/dev/null 2>&1 || true
+        done
+    fi
+fi
+
 if command -v ip >/dev/null 2>&1; then
-    for awg_if in $(ip -o link show 2>/dev/null | awk -F': ' '{print $2}' | awk -F'@' '{print $1}' | grep -E '^xui-awg[0-9]+$' || true); do
+    for awg_if in $(ip -o link show 2>/dev/null | awk -F': ' '{print $2}' | awk -F'@' '{print $1}' | grep -E '^(xui-awg|tun-ovpn-)[0-9]+$' || true); do
         ip link delete dev "$awg_if" >/dev/null 2>&1 || true
     done
 fi
 
 rm -f "${ROOT_PREFIX}/etc/nftables.d/3xui-work-sun.nft"
+rm -f "${ROOT_PREFIX}/etc/3xui-work-sun/hy2-udp443.nft"
 rm -f "${ROOT_PREFIX}/etc/sysctl.d/99-3xui-work-sun-ipv6.conf"
+rm -f "${ROOT_PREFIX}/etc/sysctl.d/90-3xui-work-sun.conf"
 
 if command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload >/dev/null 2>&1 || true
@@ -219,6 +258,8 @@ with closing(sqlite3.connect(f'file:{src_p}?mode=ro', uri=True)) as src, closing
     if dst.execute('PRAGMA integrity_check').fetchall() != [('ok',)]:
         raise SystemExit('final backup SQLite integrity check failed')
 PY
+            elif command -v sqlite3 >/dev/null 2>&1; then
+                sqlite3 "$SRC_DB" ".backup '${FINAL_BACKUP}/x-ui.db'"
             else
                 cp -p "$SRC_DB" "${FINAL_BACKUP}/x-ui.db"
             fi
@@ -226,6 +267,10 @@ PY
         fi
         if [ -d "${ROOT_PREFIX}/var/lib/3xui-work-sun" ]; then
             cp -rp "${ROOT_PREFIX}/var/lib/3xui-work-sun" "${FINAL_BACKUP}/3xui-work-sun" || true
+            rm -f "${FINAL_BACKUP}/3xui-work-sun/x-ui.db-wal" "${FINAL_BACKUP}/3xui-work-sun/x-ui.db-shm"
+            if [ -f "${FINAL_BACKUP}/x-ui.db" ]; then
+                cp -p "${FINAL_BACKUP}/x-ui.db" "${FINAL_BACKUP}/3xui-work-sun/x-ui.db" || true
+            fi
         fi
         if [ -d "${ROOT_PREFIX}/etc/3xui-work-sun" ]; then
             cp -rp "${ROOT_PREFIX}/etc/3xui-work-sun" "${FINAL_BACKUP}/etc-3xui-work-sun" || true

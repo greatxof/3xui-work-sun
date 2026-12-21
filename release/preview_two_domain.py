@@ -270,11 +270,20 @@ def nginx(domain, port, sandbox, subscriptions, address, spec, use_work_sun_web=
     if not sandbox:
         return config.encode()
     cert, key = sandbox
+    try:
+        import preview_nginx_packages as _nginx_pkgs
+    except ImportError:  # pragma: no cover
+        from release import preview_nginx_packages as _nginx_pkgs
+    use_http2_dir = _nginx_pkgs.supports_http2_directive()
     def tls(name, *, proxy_protocol=False):
         pp = ' proxy_protocol' if proxy_protocol else ''
         port_num = 19444 if proxy_protocol else 18443
         extra_realip = ' set_real_ip_from 127.0.0.1; real_ip_header proxy_protocol;' if proxy_protocol else ''
-        return f"listen 127.0.0.1:{port_num} ssl{pp}; http2 on; port_in_redirect off; server_name {name}; ssl_certificate {cert}; ssl_certificate_key {key};{extra_realip} {private_logs} if ($ssl_server_name != {name}) {{ return 421; }} if ($host != {name}) {{ return 421; }}"
+        if use_http2_dir:
+            listen_part = f"listen 127.0.0.1:{port_num} ssl{pp}; http2 on;"
+        else:
+            listen_part = f"listen 127.0.0.1:{port_num} ssl http2{pp};"
+        return f"{listen_part} port_in_redirect off; server_name {name}; ssl_certificate {cert}; ssl_certificate_key {key};{extra_realip} {private_logs} if ($ssl_server_name != {name}) {{ return 421; }} if ($host != {name}) {{ return 421; }}"
     panel = spec['panel_path']
     web_port = int(spec.get('web_port') or 2053)
     xhttp_location = (

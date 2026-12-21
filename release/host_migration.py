@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -33,6 +34,29 @@ LEGACY_CLIENT_RENAMES: dict[str, str] = {
     'starter-reality-vision-v6': 'starter-vless-reality-vision-v6',
     'starter-xhttp-reality-v6': 'starter-vless-reality-xhttp-v6',
 }
+
+_LEGACY_CASCADE_STARTER_RE = re.compile(
+    r'^cascade-(?:(?P<slug>[a-z0-9-]+)-)?'
+    r'(?P<proto>vless-xhttp-tls|vless-xhttp-h2flow|vless-reality-vision|vless-reality-xhttp|'
+    r'hysteria2|amneziawg31|amneziawg|wireguard|openvpn|tt-[a-z0-9-]+)-starter$'
+)
+
+
+def _compute_dynamic_cascade_renames(existing_emails: set[str], default_slug: str = 'exit') -> dict[str, str]:
+    """Build idempotent rename map for legacy `cascade-<slug>-<proto>-starter` system emails."""
+    renames: dict[str, str] = {}
+    for email in sorted(existing_emails):
+        m = _LEGACY_CASCADE_STARTER_RE.fullmatch(email)
+        if not m:
+            continue
+        slug = m.group('slug') or default_slug
+        proto = m.group('proto')
+        if proto == 'amneziawg31':
+            proto = 'amneziawg'
+        target = f'starter-cascade-{slug}-{proto}'
+        if target != email:
+            renames[email] = target
+    return renames
 
 
 class HostMigrationError(RuntimeError):
@@ -137,6 +161,24 @@ def normalize_legacy_client_names(
             row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
         }
         existing_lower = _collect_existing_emails(conn, tables)
+
+        # Also detect legacy dynamic cascade starter emails (e.g. cascade-de-hysteria2-starter).
+        if renames is None:
+            raw_emails: set[str] = set()
+            if 'clients' in tables:
+                raw_emails.update(str(r[0]) for r in conn.execute('SELECT email FROM clients WHERE email IS NOT NULL').fetchall())
+            if 'inbounds' in tables:
+                for (raw_s,) in conn.execute('SELECT settings FROM inbounds WHERE settings IS NOT NULL').fetchall():
+                    try:
+                        parsed_s = json.loads(raw_s)
+                    except (TypeError, ValueError):
+                        continue
+                    if isinstance(parsed_s, dict) and isinstance(parsed_s.get('clients'), list):
+                        for cli in parsed_s['clients']:
+                            if isinstance(cli, dict) and cli.get('email'):
+                                raw_emails.add(str(cli['email']))
+            for old_c, new_c in _compute_dynamic_cascade_renames(raw_emails).items():
+                mapping.setdefault(old_c, new_c)
 
         active_plan: dict[str, str] = {}
         for old_email, new_email in mapping.items():
@@ -252,16 +294,22 @@ def _rewrite_text_file(path: Path, replacements: tuple[tuple[str, str], ...], *,
     return True
 
 
-def _sync_web_state_nginx_sha(web_state_path: Path, nginx_conf_path: Path) -> None:
+def _sync_web_state_nginx_sha(web_state_path: Path, nginx_conf_path: Path) -> bool:
     if not web_state_path.is_file() or not nginx_conf_path.is_file():
-        return
+        return False
     try:
         state = json.loads(web_state_path.read_text(encoding='utf-8'))
     except (OSError, ValueError):
-        return
+        return False
     if not isinstance(state, dict):
-        return
-    state['nginx_sha256'] = hashlib.sha256(nginx_conf_path.read_bytes()).hexdigest()
+        return False
+    actual_sha = hashlib.sha256(nginx_conf_path.read_bytes()).hexdigest()
+    had_legacy_key = 'nginx_sha256' in state
+    if state.get('nginx') == actual_sha and not had_legacy_key:
+        return False
+    state['nginx'] = actual_sha
+    state.pop('nginx_sha256', None)
+    state.pop('_integrity', None)
     recovery_journal.atomic_write_json(
         web_state_path,
         state,
@@ -269,6 +317,7 @@ def _sync_web_state_nginx_sha(web_state_path: Path, nginx_conf_path: Path) -> No
         embed_integrity=True,
         write_sidecar=True,
     )
+    return True
 
 
 def _rewrite_xray_core_state_paths(state_path: Path) -> bool:
@@ -473,11 +522,32 @@ def migrate_legacy_host(
         if not dry_run:
             _rewrite_xray_core_state_paths(target_data / 'xray-core-state.json')
         client_res = normalize_legacy_client_names(target_data / 'x-ui.db', dry_run=dry_run)
+        nginx_sha_healed = False
+        firewall_healed = None
+        orphans_cleaned = None
+        if not dry_run:
+            nginx_sha_healed = _sync_web_state_nginx_sha(target_data / 'preview-web.json', target_nginx)
+            if not skip_service_ops and rp == Path('/'):
+                try:
+                    import firewall_sync
+                except ImportError:  # pragma: no cover
+                    from release import firewall_sync
+                try:
+                    orphans_cleaned = firewall_sync.cleanup_orphaned_tunnels(db_path=target_data / 'x-ui.db')
+                    firewall_healed = firewall_sync.apply_firewall(
+                        db_path=target_data / 'x-ui.db',
+                        web_state_path=target_data / 'preview-web.json',
+                    )
+                except Exception as fw_exc:
+                    firewall_healed = {'status': 'warn', 'error': str(fw_exc)}
         return {
             'status': 'ALREADY_UNIFIED',
             'migrated': False,
             'detected': detected,
             'clients': client_res,
+            'nginxShaHealed': nginx_sha_healed,
+            'orphansCleaned': orphans_cleaned,
+            'firewallHealed': firewall_healed,
         }
 
     if dry_run:

@@ -14,7 +14,7 @@
 2. **[SECURITY.md](SECURITY.md)** — строгие правила безопасности, запрет на коммит секретов/ключей/путей ОС, расположение реальных секретов (без значений) и подписание коммитов/релизов.
 3. **[SonarQube.md](SonarQube.md)** — команды `sonarqube-cli`, конфигурация `greatxof_3xui-work-sun`, обязательные Quality Gates и стандарты качества кода.
 4. **[SETUP.md](SETUP.md)** — развёртывание локального окружения с нуля, версии компиляторов, переменные окружения и подключение ключей подписания.
-5. **[ARCHITECTURE.md](ARCHITECTURE.md)** — архитектура стека Debian 13, ответственность модулей, потоки данных и технические инварианты.
+5. **[ARCHITECTURE.md](ARCHITECTURE.md)** — архитектура стека Debian 13 / Ubuntu 24.04 LTS / Ubuntu 26.04 LTS (`amd64` и `arm64`), ответственность модулей, потоки данных и технические инварианты.
 6. **[DECISIONS.md](DECISIONS.md)** — лог архитектурных и технических решений (ADR).
 7. **[CONTRIBUTING.md](CONTRIBUTING.md)** — правила веток, Conventional Commits, оформление PR и стиль кода.
 8. **[TESTING.md](TESTING.md)** — запуск Python, Go (`CGO_ENABLED=0`), Frontend (`Vitest`) и Playwright тестов.

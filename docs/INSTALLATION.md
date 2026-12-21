@@ -2,9 +2,9 @@
 
 ## 1. Требования к целевому серверу
 
-- ОС: **Debian 13 (`trixie`) `amd64` (`x86_64`) или `arm64` (`aarch64`)** с активным `systemd` (PID 1).
+- ОС: **Debian 13 (`trixie`)**, **Ubuntu 24.04 LTS (`noble`)** или **Ubuntu 26.04 LTS (`resolute`)** архитектур **`amd64` (`x86_64`) и `arm64` (`aarch64`)** с активным `systemd` (PID 1).
 - Права: `root`.
-- Доступный Python 3 (`>= 3.11`, в Debian 13 штатно `3.13`).
+- Доступный Python 3 (`>= 3.11`: Debian 13 — `3.13`, Ubuntu 24.04 — `3.12`, Ubuntu 26.04 — `3.13`/`3.14`; строго `stdlib`, PEP 668 compliant без `pip install`).
 - Два DNS-имени, указывающих на IPv4-адрес сервера (основной домен decoy/панели/P1 и отдельный домен подписок; при `--ipv6 enable` — также AAAA-записи).
 - Свободные внешние порты: TCP `80`, `443`; UDP `443` (редирект `nftables` на `24443`), `24443`, `29177`, `41194`, `51820`; TCP+UDP `28443`, `28445`, `28446` (TrustTunnel `suite`); при `--ipv6 enable` дополнительно TCP `20443`, `20444`, `21195`, UDP `21194`, TCP+UDP `28444`. Legacy-порты REALITY `8443`, `9443`, `10443` по умолчанию привязаны к `127.0.0.1` за Nginx `:443` (`--hide-legacy-ports`).
 - Ресурсы и ядро: минимум `512 MiB` свободного места на диске, минимум `128 MiB` доступной RAM (`MemAvailable`), символьное устройство `/dev/net/tun` и capability `CAP_NET_ADMIN`.
@@ -30,7 +30,7 @@ sudo apt-get install -y --no-install-recommends \
 - **`ca-certificates`**, **`curl`**, **`tar`**, **`gzip`**, **`procps`**: загрузка компонентов, распаковка архивов, проверка TLS и процессов (`pgrep`).
 - **`git`**, **`gh`** *(опционально)*: работа с публичным репозиторием GitHub и скачивание подписанных релизов.
 
-> **Важно про Nginx в Debian 13 (`release/preview_nginx_packages.py`)**: проект требует пакеты Debian 13 Security ветки **`1.26.3-3+deb13u11+`** (`nginx`, `nginx-common`, `libnginx-mod-stream`), устанавливаемые через штатный GPG-подписанный APT Debian 13 (`debian13-apt-signed`, `amd64` и `arm64`). Если в системе заранее установлен Nginx несовместимой или более старой версии (`< 1.26.3-3+deb13u11`), инсталлятор откажется от автоматической подмены (`fail-closed`).
+> **Важно про Nginx и фаервол (`release/preview_nginx_packages.py`, `release/firewall_sync.py`)**: проект использует штатные GPG-подписанные APT-пакеты ОС (`nginx`, `nginx-common`, `libnginx-mod-stream`) без сторонних репозиториев: `1.26.3-3+deb13u11+` на Debian 13, `1.24.0-*ubuntu*` на Ubuntu 24.04 LTS (с автоматической адаптацией `listen ... ssl http2;`) и `1.26+/1.28+` на Ubuntu 26.04 LTS. При чистой установке автоматически отключается стоковый симлинк `/etc/nginx/sites-enabled/default`, устанавливается `nftables` и включается персистентный сервис `3xui-work-sun-firewall.service` (с синхронной поддержкой активного `ufw`).
 
 ### 1.2. Зависимости для сборки панели и frontend из исходников (опционально)
 
@@ -52,11 +52,12 @@ sudo apt-get install -y --no-install-recommends wireguard-tools dnsutils iputils
 
 Репозиторий проекта: `https://github.com/greatxof/3xui-work-sun.git` (публичный репозиторий, ветка по умолчанию: `main`). Авторизация GitHub (`GH_TOKEN`, PAT или SSH-ключи) **не требуется**.
 
-### Запуск одной командой (`quick-install.sh`, релиз `v1.11.1`)
+### Запуск одной командой (`quick-install.sh`, релиз `v1.13.0`)
 
 ```bash
-# 1) Чистая установка (IPv4-only, 9 протоколов / 12 инбаундов при --trusttunnel-profile suite):
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash
+# 1) Чистая установка (IPv4-only, 9 протоколов / 12 инбаундов при --trusttunnel-profile suite; домены передаются явно):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
+  --domain example.com --sub-domain sub.example.com --acme-email admin@example.com
 
 # 2) Чистая установка с полным IPv6 (Dual-Stack: 12 IPv4 + 5 выделенных IPv6 инбаундов = 17):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --ipv6 enable
@@ -75,14 +76,14 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
 
 ### Что делать дальше (после установки)
 
-1. **Открыть панель и получить учётные данные:** URL панели (`https://example.com/<panel_path>/`), логин, пароль и API-токен выводятся в конце работы `quick-install.sh` и сохраняются в `/var/lib/3xui-pro-fork/preview-panel.json` (`chmod 0600`).
+1. **Открыть панель и получить учётные данные:** URL панели (`https://example.com/<panel_path>/`), логин, пароль и API-токен выводятся в конце работы `quick-install.sh` и сохраняются в `/var/lib/3xui-work-sun/preview-panel.json` (`chmod 0600`).
 2. **Подключить клиентов:**
    - **Подписки (VLESS-REALITY Vision/XHTTP IPv4 & IPv6, Hysteria2, AWG, WG):** скопируйте `https://sub.example.com/<subPath>/<subId>` из панели в клиент (`Happ`, `Incy`, `v2rayN`, `v2rayNG`, `Mihomo`, `sing-box`).
    - **Профили OpenVPN (`.ovpn`):** стартовый IPv4-профиль лежит в `/root/starter-openvpn.ovpn`; профили для IPv4 (`:41194`), IPv6 UDP (`:21194`) и IPv6 TCP (`:21195`) скачиваются из карточки клиента в панели или по ссылке `https://sub.example.com/<subPath>/ovpn/<subId>.ovpn`.
    - **Профили TrustTunnel (`tt://?` и `.toml`, ТСПУ-матрица `v1.7.0`):** по умолчанию (`--trusttunnel-profile suite`) создаются 4 IPv4-профиля (`TT-H2-STEALTH` `:28443`, `TT-QUIC-MOBILE` `:28445`, `TT-DECOY-SNI` `:28446`, `TT-MUX443-H2` на внешнем `TCP :443` через `Nginx stream ssl_preread -> 127.0.0.1:19445`) и при `--ipv6 enable` — `TRUSTTUNNEL-IPV6` (`:28444`). Для пакетного офлайн-импорта `.toml` в GUI-клиенты на Android и Windows используйте утилиты [`tools/trusttunnel-import/`](../tools/trusttunnel-import/README.md).
 3. **Базовая проверка на VPS и CLI `3xui-work-sun`:**
    ```bash
-   systemctl status 3xui-pro-fork.service nginx.service 'x-ui-openvpn@*' 'x-ui-trusttunnel@*' --no-pager
+   systemctl status 3xui-work-sun.service nginx.service 'x-ui-openvpn@*' 'x-ui-trusttunnel@*' --no-pager
    ss -tulnp | grep -E "443|19445|20443|20444|21194|21195|24443|28443|28444|28445|28446|29177|41194|51820"
    nft list ruleset
    3xui-work-sun inbound create-trusttunnel-suite
@@ -220,7 +221,7 @@ python3 -m unittest discover -s tests/web -p "test_*.py" -v
 # 2. Проверка после развёртывания на сервере Debian 13 (под root)
 sudo ./install.sh --list-placeholders
 sudo python3 /opt/3xui-work-sun/scripts/verify_release_consistency.py \
-  --installed --prefix /opt/3xui-pro-fork --systemd-unit 3xui-pro-fork.service --require-signature
+  --installed --prefix /opt/3xui-work-sun --systemd-unit 3xui-work-sun.service --require-signature
 ```
 
 ## 2. Прямой вызов `./install.sh` (`release/universal_installer.py`)
@@ -261,7 +262,7 @@ sudo ./install.sh \
 
 1. Проверяет Debian 13 (`amd64` / `arm64` для статических бинарников, `systemd`) и политику APT-подписанных пакетов Nginx Security `1.26.3-3+deb13u11+` (`release/preview_nginx_packages.py`).
 2. Загружает статический pure-Go бинарник `panel/x-ui` (`CGO_ENABLED=0`, `modernc.org/sqlite`, без `glibc`), `openvpn-errorfree` и `trusttunnel-endpoint v1.3.1` (`amd64`/`arm64`) из подписанного GitHub Release с проверкой Ed25519 и SHA-256.
-3. Разворачивает `/opt/3xui-pro-fork`, каталог управления `/opt/3xui-work-sun` и CLI `/usr/local/bin/3xui-work-sun`.
+3. Разворачивает `/opt/3xui-work-sun`, каталог управления `/opt/3xui-work-sun` и CLI `/usr/local/bin/3xui-work-sun`.
 4. Создаёт 25-табличную SQLite БД (`24` прикладные таблицы + `sqlite_sequence`), строгий двухдоменный Nginx-конфиг (`two-domain-strict.conf.template` с терминацией TLS для панели и подписок), SAN-сертификат ACME и **все 9 базовых протоколов** (12 IPv4 инбаундов при `--trusttunnel-profile suite`, плюс 5 выделенных IPv6 инбаундов при `--ipv6 enable`).
 5. Инициализирует `/var/www/3xui-work-sun/` с правами `0755` на каталоги (независимо от `umask 077`), активирует выбранную заглушку и включает `/favicon.ico → 204`.
 6. Записывает `/var/lib/3xui-work-sun/installed-release.json`, проверяет `verify_release_consistency.py --installed --require-signature` и выводит полную сводку доступа (URL панели, логин, пароль, API-токен, URL подписок, путь к `.ovpn`/TrustTunnel и CLI-команды).

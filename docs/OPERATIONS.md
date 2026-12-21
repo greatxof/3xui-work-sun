@@ -4,8 +4,8 @@
 
 ```bash
 # Статус сервисов
-systemctl status 3xui-pro-fork.service nginx 'x-ui-openvpn@*' 'x-ui-trusttunnel@*' --no-pager
-systemctl is-active 3xui-pro-fork-awg.service 3xui-preview-xray.service
+systemctl status 3xui-work-sun.service nginx 'x-ui-openvpn@*' 'x-ui-trusttunnel@*' --no-pager
+systemctl is-active 3xui-work-sun-awg.service 3xui-preview-xray.service
 
 # Сетевые сокеты и владельцы PID
 ss -H -ltnp
@@ -18,11 +18,11 @@ df -h / /var /opt
 dmesg | grep -iE 'Out of memory|Killed process' | wc -l
 
 # Целостность SQLite без блокировок
-sqlite3 'file:/var/lib/3xui-pro-fork/x-ui.db?mode=ro' "PRAGMA integrity_check;"
+sqlite3 'file:/var/lib/3xui-work-sun/x-ui.db?mode=ro' "PRAGMA integrity_check;"
 ```
 
 Ожидаемая картина:
-- `3xui-pro-fork.service` — `active`; `x-ui-openvpn@<ID>.service` и `x-ui-trusttunnel@<ID>.service` (для активных инбаундов OpenVPN Error-Free и TrustTunnel) — `active`; `nginx` — `active`; `3xui-pro-fork-awg.service` — `inactive`; `3xui-preview-xray.service` — `inactive`.
+- `3xui-work-sun.service` — `active`; `x-ui-openvpn@<ID>.service` и `x-ui-trusttunnel@<ID>.service` (для активных инбаундов OpenVPN Error-Free и TrustTunnel) — `active`; `nginx` — `active`; `3xui-work-sun-awg.service` — `inactive`; `3xui-preview-xray.service` — `inactive`.
 - На UDP `:29177` слушает только `MainPID` процесса `x-ui`.
 - В режиме по умолчанию (`--hide-legacy-ports`) внешние TCP-порты REALITY (`8443`, `9443`, `10443`) привязаны к `127.0.0.1`; внешний трафик `:443` идёт через Nginx `stream` (`ssl_preread`) → `VLESS-REALITY-VISION` → живой Self-Steal Nginx (`127.0.0.1:19444`, `proxy_protocol`, `200 OK`, `Alt-Svc: h3=":443"; ma=86400`), а также мультиплексирует `TT-MUX443-H2` (`127.0.0.1:19445`) и HTTP/2 маршруты каскада `cascade_xhttp_routes` (`/cx-<slug>-<rand>/ -> 127.0.0.1:(19446+slot)`). На UDP `:443` действует атомарный `nftables` редирект `table inet xui_work_sun_hy2` / `table inet xui_work_sun` → `24443` (Hysteria2).
 - Управление `finalmask` и харденингом эндпоинтов: `3xui-work-sun security harden-endpoints [--dry-run]`, `3xui-work-sun security finalmask list|status|apply <preset> [--udphop-range <start-end>]|clear`.
@@ -34,11 +34,11 @@ sqlite3 'file:/var/lib/3xui-pro-fork/x-ui.db?mode=ro' "PRAGMA integrity_check;"
 ```bash
 python3 /opt/3xui-work-sun/scripts/verify_release_consistency.py \
   --installed \
-  --prefix /opt/3xui-pro-fork \
+  --prefix /opt/3xui-work-sun \
   --manifest /opt/3xui-work-sun/release-manifest.json \
   --sig /opt/3xui-work-sun/release-manifest.json.sig \
   --pubkey /opt/3xui-work-sun/configs/release/release-signing-pub.pem \
-  --systemd-unit 3xui-pro-fork.service \
+  --systemd-unit 3xui-work-sun.service \
   --require-signature
 ```
 
@@ -86,7 +86,7 @@ sudo 3xui-work-sun core update --json
 
 # Проверка дрейфа h2Flow-инбаунда и preflight конфигурации Xray:
 sudo 3xui-work-sun inbound verify-h2flow --repair --json
-3xui-work-sun preflight check-config --config /opt/3xui-pro-fork/panel/bin/config.json --json
+3xui-work-sun preflight check-config --config /opt/3xui-work-sun/panel/bin/config.json --json
 
 # Пресеты маршрутизации warp-masque (строго opt-in; не включаются при установке/обновлении):
 # - базовые (включаются кнопкой/командой all): ai (без Google), streaming, antibot
@@ -102,7 +102,7 @@ sudo 3xui-work-sun security harden-endpoints --dry-run --json
 sudo 3xui-work-sun security harden-endpoints --json
 
 # Локальное зеркало правил hydraponique/roscomvpn-routing (Happ / Incy / Mihomo):
-# В процессе x-ui работает фоновый 6-часовой планировщик (логи в journalctl -u 3xui-pro-fork.service),
+# В процессе x-ui работает фоновый 6-часовой планировщик (логи в journalctl -u 3xui-work-sun.service),
 # отдающий Profile-Update-Interval: 12 (Happ/Incy) и interval: 43200 (Mihomo) с текущим subPath.
 sudo 3xui-work-sun routing roscomvpn sync --json
 3xui-work-sun routing roscomvpn status --json

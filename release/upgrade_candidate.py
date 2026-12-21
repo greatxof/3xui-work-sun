@@ -14,7 +14,7 @@ import subprocess
 PREFIX = Path('/opt/3xui-work-sun')
 DATA = Path('/var/lib/3xui-work-sun')
 UNITS = {
-    '3xui-work-sun.service': 'ddcaeecc0abd2ef76ed253348e744d6e4c3b2a01f7a92a986a9d1d1ba933d674',
+    '3xui-work-sun.service': 'c66eefd452959a1bc1746846dc83f341e30881162f7f9d2ad69aad7ce4037984',
     '3xui-work-sun-awg.service': '326e46917054d8351738d6c15937d012952959a691f9d7559fcfc2482ee65c8a',
 }
 BASELINE_SCRIPTS = {

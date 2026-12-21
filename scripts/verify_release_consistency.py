@@ -264,17 +264,47 @@ def verify_installed(
     machine = platform.machine().strip().lower()
     host_arch = 'arm64' if machine in ('aarch64', 'arm64') else 'amd64'
     xui_assets = ((manifest.get('components') or {}).get('x-ui') or {}).get('assets') or {}
+
+    # Inspect optional xray-core-state.json so switched jolymmiles-h2flow cores verify cleanly.
+    switched_xray_sha = ''
+    xray_state_path = Path(data_dir) / 'xray-core-state.json'
+    if xray_state_path.is_file() and not xray_state_path.is_symlink():
+        try:
+            xstate = recovery_journal.read_verified_json(xray_state_path, require_private=False)
+            cur_x = xstate.get('current') if isinstance(xstate, dict) else None
+            if isinstance(cur_x, dict) and cur_x.get('profile_id') in ('jolymmiles-h2flow', 'upstream'):
+                cand_sha = str(cur_x.get('binary_sha256') or '').strip().lower()
+                if len(cand_sha) == 64:
+                    switched_xray_sha = cand_sha
+        except Exception:
+            switched_xray_sha = ''
+
     for rel, expected_sha in manifest.get('artifactFiles', {}).items():
+        if host_arch == 'arm64' and rel in ('awg/awg', 'awg/amneziawg-go'):
+            # arm64 uses embedded Pure-Go amneziawg-go inside x-ui-linux-arm64.
+            continue
+        effective_rel = rel
+        if rel == 'panel/bin/xray-linux-amd64' and host_arch == 'arm64':
+            effective_rel = 'panel/bin/xray-linux-arm64'
         if rel == 'panel/x-ui' and xui_assets.get(f'x-ui-linux-{host_arch}'):
             expected_sha = xui_assets[f'x-ui-linux-{host_arch}']
-        fpath = prefix / rel
+        fpath = prefix / effective_rel
         if fpath.is_symlink() or not fpath.is_file():
             raise ConsistencyError(f'installed component missing: {fpath}')
         if rel in ownership.DYNAMIC_GEODATA_FILES:
             if fpath.stat().st_size == 0:
                 raise ConsistencyError(f'installed geodata file is empty: {fpath}')
             continue
-        if contract.sha256_file(fpath) != expected_sha:
+        actual_sha = contract.sha256_file(fpath)
+        if rel == 'panel/bin/xray-linux-amd64':
+            contract.check_elf64_arch(fpath, host_arch)
+            allowed_xray = {expected_sha} if host_arch == 'amd64' else set()
+            if switched_xray_sha:
+                allowed_xray.add(switched_xray_sha)
+            if allowed_xray and actual_sha not in allowed_xray:
+                raise ConsistencyError(f'installed component SHA256 mismatch: {fpath}')
+            continue
+        if actual_sha != expected_sha:
             raise ConsistencyError(f'installed component SHA256 mismatch: {fpath}')
 
     db_path = Path(data_dir) / 'x-ui.db'

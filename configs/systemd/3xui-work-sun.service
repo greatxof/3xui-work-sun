@@ -16,7 +16,7 @@ RestartSec=5
 UMask=0077
 NoNewPrivileges=true
 ProtectSystem=full
-ReadWritePaths=-/etc/x-ui/openvpn -/etc/x-ui/trusttunnel -/etc/3xui-work-sun -/etc/nginx/conf.d -/etc/nginx/modules-enabled -/etc/nftables.d -/etc/systemd/system -/run/openvpn -/var/lib/3xui-work-sun -/var/log/3xui-work-sun
+ReadWritePaths=-/etc/x-ui/openvpn -/etc/x-ui/trusttunnel -/etc/3xui-work-sun -/etc/nginx/conf.d -/etc/nginx/modules-enabled -/etc/nftables.d -/etc/ufw -/etc/systemd/system -/run -/var/lib/3xui-work-sun -/var/log/3xui-work-sun
 ProtectHome=true
 PrivateTmp=true
 

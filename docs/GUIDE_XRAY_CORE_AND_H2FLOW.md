@@ -85,8 +85,8 @@ sudo 3xui-work-sun core switch jolymmiles-h2flow --json
 1. Автоопределяется архитектура (`x86_64` → `Xray-linux-64.zip`, `aarch64` → `Xray-linux-arm64-v8a.zip`).
 2. Через GitHub Releases API скачиваются архив `.zip` и файл контрольных сумм `.dgst`; проверяются SHA256/SHA512 и ELF64-заголовок.
 3. Выполняется двухэтапная проверка `h2Flow`: валидный `h2Flow`-конфиг должен пройти `xray run -test`, а невалидный (`maxStreamReceiveWindow: 1000`) — быть отклонённым (это отсекает upstream-бинарники, которые молча игнорируют неизвестные JSON-ключи).
-4. Новый бинарник проверяется против активного `config.json` с `XRAY_LOCATION_ASSET=/opt/3xui-pro-fork/panel/bin`.
-5. Текущий бинарник сохраняется в `/root/backups/xray-core-<UTC>/`, выполняется атомарный `os.replace` (`0700`), перезапуск `3xui-pro-fork.service` и проверка `systemctl is-active`. При любом сбое происходит автоматический откат.
+4. Новый бинарник проверяется против активного `config.json` с `XRAY_LOCATION_ASSET=/opt/3xui-work-sun/panel/bin`.
+5. Текущий бинарник сохраняется в `/root/backups/xray-core-<UTC>/`, выполняется атомарный `os.replace` (`0700`), перезапуск `3xui-work-sun.service` и проверка `systemctl is-active`. При любом сбое происходит автоматический откат.
 6. Метаданные сохраняются в `/var/lib/3xui-work-sun/xray-core-state.json`.
 
 Пример успешного вывода `core status --json`:
@@ -172,14 +172,14 @@ sudo ufw allow 28446/tcp && sudo ufw allow 28446/udp
 
 ```bash
 # 1. Preflight-валидация и тест бинарника Xray:
-3xui-work-sun preflight check-config --config /opt/3xui-pro-fork/panel/bin/config.json --json
-XRAY_LOCATION_ASSET=/opt/3xui-pro-fork/panel/bin /opt/3xui-pro-fork/panel/bin/xray-linux-amd64 run -test -c /opt/3xui-pro-fork/panel/bin/config.json
+3xui-work-sun preflight check-config --config /opt/3xui-work-sun/panel/bin/config.json --json
+XRAY_LOCATION_ASSET=/opt/3xui-work-sun/panel/bin /opt/3xui-work-sun/panel/bin/xray-linux-amd64 run -test -c /opt/3xui-work-sun/panel/bin/config.json
 
 # 2. Проверка отсутствия дрейфа h2Flow / disable_flow / flow="":
 sudo 3xui-work-sun inbound verify-h2flow --json
 
 # 3. Статус службы systemd:
-systemctl is-active 3xui-pro-fork.service
+systemctl is-active 3xui-work-sun.service
 
 # 4. Локальный loopback Web Admin UI (127.0.0.1:18090, доступ через SSH tunnel `ssh -L 18090:127.0.0.1:18090`):
 3xui-work-sun web admin --port 18090
@@ -214,7 +214,7 @@ install -d -m 0700 "$BDIR"
 
 python3 - "$BDIR/x-ui.db" <<'PY'
 import os, sqlite3, sys
-with sqlite3.connect('file:/var/lib/3xui-pro-fork/x-ui.db?mode=ro', uri=True) as src, sqlite3.connect(sys.argv[1]) as dst:
+with sqlite3.connect('file:/var/lib/3xui-work-sun/x-ui.db?mode=ro', uri=True) as src, sqlite3.connect(sys.argv[1]) as dst:
     src.backup(dst)
 os.chmod(sys.argv[1], 0o600)
 with sqlite3.connect(f'file:{sys.argv[1]}?mode=ro', uri=True) as chk:
@@ -222,16 +222,16 @@ with sqlite3.connect(f'file:{sys.argv[1]}?mode=ro', uri=True) as chk:
 print('SQLite backup OK')
 PY
 
-cp -a /opt/3xui-pro-fork/panel/bin/xray-linux-amd64 "$BDIR/"
-cp -a /opt/3xui-pro-fork/panel/bin/config.json "$BDIR/"
-cp -a /etc/systemd/system/3xui-pro-fork.service "$BDIR/"
-cp -a /var/lib/3xui-pro-fork/preview-panel.json "$BDIR/"
+cp -a /opt/3xui-work-sun/panel/bin/xray-linux-amd64 "$BDIR/"
+cp -a /opt/3xui-work-sun/panel/bin/config.json "$BDIR/"
+cp -a /etc/systemd/system/3xui-work-sun.service "$BDIR/"
+cp -a /var/lib/3xui-work-sun/preview-panel.json "$BDIR/"
 chmod 0600 "$BDIR"/*.json "$BDIR"/*.service
 ```
 
 ### 2. Обновление кода, модулей CLI и Web-панели без потери пользователей
 
-Рекомендуемый способ обновления — запуск `quick-install.sh --upgrade` (автоматически обновляет все модули `/opt/3xui-work-sun/`, бинарники панели, Xray, OpenVPN и TrustTunnel с проверкой Ed25519 + SHA-256 и автоматическим откатом). Если нужно вручную синхронизировать все Python-модули из локального клона репозитория (база данных `/var/lib/3xui-pro-fork/x-ui.db`, сертификаты, UUID и пиры не затрагиваются):
+Рекомендуемый способ обновления — запуск `quick-install.sh --upgrade` (автоматически обновляет все модули `/opt/3xui-work-sun/`, бинарники панели, Xray, OpenVPN и TrustTunnel с проверкой Ed25519 + SHA-256 и автоматическим откатом). Если нужно вручную синхронизировать все Python-модули из локального клона репозитория (база данных `/var/lib/3xui-work-sun/x-ui.db`, сертификаты, UUID и пиры не затрагиваются):
 
 ```bash
 git pull --ff-only origin main
@@ -249,7 +249,7 @@ chmod 0644 /opt/3xui-work-sun/release/*.py /opt/3xui-work-sun/web/manager/*.py
 
 ```bash
 3xui-work-sun preflight check-config \
-  --config /opt/3xui-pro-fork/panel/bin/config.json \
+  --config /opt/3xui-work-sun/panel/bin/config.json \
   --auto-fix-freedom \
   --json
 ```
@@ -263,8 +263,8 @@ chmod 0644 /opt/3xui-work-sun/release/*.py /opt/3xui-work-sun/web/manager/*.py
 
 ```bash
 sudo 3xui-work-sun core switch jolymmiles-h2flow --json
-systemctl is-active 3xui-pro-fork.service
-/opt/3xui-pro-fork/panel/bin/xray-linux-amd64 api lsi -server=127.0.0.1:62789 -isOnlyTags=true
+systemctl is-active 3xui-work-sun.service
+/opt/3xui-work-sun/panel/bin/xray-linux-amd64 api lsi -server=127.0.0.1:62789 -isOnlyTags=true
 ```
 
 Убедитесь, что все прежние инбаунды (`VLESS-REALITY-XHTTP-H2`, `VLESS-TLS-XHTTP-H2`, `VLESS-REALITY-VISION`, `WIREGUARD`, `AMNEZIAWG-3.1`, `HYSTERIA2`) остались в списке активных.
@@ -286,11 +286,11 @@ sudo 3xui-work-sun inbound verify-h2flow --repair --json
 ```
 
 ##### Быстрый перевод существующего `h2Flow`-инбаунда на Self-Steal с ротацией ключей
-1. Сделайте резервный снапшот `/var/lib/3xui-pro-fork/x-ui.db` (`PRAGMA integrity_check`) и `config.json`.
+1. Сделайте резервный снапшот `/var/lib/3xui-work-sun/x-ui.db` (`PRAGMA integrity_check`) и `config.json`.
 2. Узнайте локальный Self-Steal (`dest`, `serverNames`, `xver`) через `3xui-work-sun inbound probe-reality --reality-mode self-steal --json`.
-3. Сгенерируйте новую пару ключей (`/opt/3xui-pro-fork/panel/bin/xray-linux-amd64 x25519`) и новый `shortId` (`openssl rand -hex 8`).
+3. Сгенерируйте новую пару ключей (`/opt/3xui-work-sun/panel/bin/xray-linux-amd64 x25519`) и новый `shortId` (`openssl rand -hex 8`).
 4. Обновите `realitySettings` инбаунда через Panel API (`inbounds/update/<id>`), перенеся `target`, `serverNames`, `xver` и новые ключи, не изменяя `clients[].id`, `clients[].flow=""`, `disableFlow: true`, `decryption` и `xhttpSettings.h2Flow`.
-5. Перезапустите службу и проверьте: `xray run -test -c /opt/3xui-pro-fork/panel/bin/config.json` и `3xui-work-sun inbound verify-h2flow --json`.
+5. Перезапустите службу и проверьте: `xray run -test -c /opt/3xui-work-sun/panel/bin/config.json` и `3xui-work-sun inbound verify-h2flow --json`.
 
 ### 6. Процедура безопасного отката
 
@@ -305,10 +305,10 @@ sudo 3xui-work-sun inbound verify-h2flow --repair --json
   ```
 - **Ручной откат из каталога бэкапа `$BDIR` (если делали ручной снапшот):**
   ```bash
-  systemctl stop 3xui-pro-fork.service
-  cp -a "$BDIR/xray-linux-amd64" /opt/3xui-pro-fork/panel/bin/xray-linux-amd64
-  cp -a "$BDIR/config.json" /opt/3xui-pro-fork/panel/bin/config.json
-  cp -a "$BDIR/x-ui.db" /var/lib/3xui-pro-fork/x-ui.db
-  systemctl start 3xui-pro-fork.service
-  systemctl is-active 3xui-pro-fork.service
+  systemctl stop 3xui-work-sun.service
+  cp -a "$BDIR/xray-linux-amd64" /opt/3xui-work-sun/panel/bin/xray-linux-amd64
+  cp -a "$BDIR/config.json" /opt/3xui-work-sun/panel/bin/config.json
+  cp -a "$BDIR/x-ui.db" /var/lib/3xui-work-sun/x-ui.db
+  systemctl start 3xui-work-sun.service
+  systemctl is-active 3xui-work-sun.service
   ```

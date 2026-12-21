@@ -270,7 +270,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_create.add_argument('--listen', default='0.0.0.0', help='Bind IP address (default: 0.0.0.0)')
     p_create.add_argument('--tag', default=h2flow_mod.DEFAULT_TAG)
     p_create.add_argument('--remark', default=None, help='Optional custom remark (auto-detected VPS flag + emoji if omitted)')
-    p_create.add_argument('--email', default='h2flow-client')
+    p_create.add_argument('--email', default='starter-vless-xhttp-h2flow')
     p_create.add_argument('--path', default=h2flow_mod.DEFAULT_XHTTP_PATH)
     p_create.add_argument('--mode', default=h2flow_mod.DEFAULT_XHTTP_MODE, choices=('auto', 'packet-up', 'stream-up', 'stream-one'))
     p_create.add_argument('--xhttp-host', default='')

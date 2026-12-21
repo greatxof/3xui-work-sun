@@ -186,6 +186,7 @@ type CascadeStatus struct {
 	Mode                       string                   `json:"mode"`
 	HasSavedExit               bool                     `json:"hasSavedExit"`
 	MaxExits                   int                      `json:"maxExits,omitempty"`
+	ExitCount                  int                      `json:"exitCount"`
 	ActiveExitCount            int                      `json:"activeExitCount"`
 	IsEntryActive              bool                     `json:"isEntryActive"`
 	ExportRequiresEntryConfirm bool                     `json:"exportRequiresEntryConfirm"`

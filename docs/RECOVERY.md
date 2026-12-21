@@ -2,11 +2,11 @@
 
 ## 1. Инвариант Fail-Closed
 
-Система ведёт атомарные журналы состояния в `/var/lib/3xui-pro-fork/`, `/var/lib/3xui-work-sun/` и `/etc/3xui-work-sun/`:
+Система ведёт атомарные журналы состояния в `/var/lib/3xui-work-sun/`, `/var/lib/3xui-work-sun/` и `/etc/3xui-work-sun/`:
 - `preview-panel.json`, `preview-panel-inbounds.json`, `preview-vpn-inbounds.json`, `preview-web.json`
 - `update-journal.json`, `reconcile-journal.json`
 - `/var/lib/3xui-work-sun/installed-release.json`, `dualstack-state.json`, `web-state.json`, `xray-core-state.json`
-- `/etc/3xui-work-sun/cascade-exit.json` (`cascade-state-v3`, `0600`) и временные staging-транзакции каскада `/var/lib/3xui-pro-fork/.cascade-tx-<id>/` (`CascadeTransaction`, удаляются автоматически после коммита или отката)
+- `/etc/3xui-work-sun/cascade-exit.json` (`cascade-state-v3`, `0600`) и временные staging-транзакции каскада `/var/lib/3xui-work-sun/.cascade-tx-<id>/` (`CascadeTransaction`, удаляются автоматически после коммита или отката)
 
 Правило жёсткого отказа (fail-closed):
 - После достижения фазы `READY` в миграционных журналах автоматический обратный откат запрещён.
@@ -19,8 +19,8 @@
 
 ```bash
 sudo python3 /opt/3xui-work-sun/release/safe_updater.py --recover-status
-sudo sqlite3 'file:/var/lib/3xui-pro-fork/x-ui.db?mode=ro' "PRAGMA integrity_check;"
-sudo systemctl status 3xui-pro-fork.service nginx 'x-ui-openvpn@*' 'x-ui-trusttunnel@*' --no-pager
+sudo sqlite3 'file:/var/lib/3xui-work-sun/x-ui.db?mode=ro' "PRAGMA integrity_check;"
+sudo systemctl status 3xui-work-sun.service nginx 'x-ui-openvpn@*' 'x-ui-trusttunnel@*' --no-pager
 sudo 3xui-work-sun cascade status --json
 ```
 
@@ -50,18 +50,18 @@ sudo python3 /opt/3xui-work-sun/release/safe_updater.py --resume-interrupted
 ```
 
 - Код выхода `0` (`NONE` / `CLEANED`): живая система не мутировалась, можно продолжать штатную работу.
-- Код выхода `2` (`RECOVERY_REQUIRED`): выполните проверку и осознанный restore из `/var/backups/3xui-pro-fork/` (или `/var/backups/3xui-work-sun/`):
+- Код выхода `2` (`RECOVERY_REQUIRED`): выполните проверку и осознанный restore из `/var/backups/3xui-work-sun/` (или `/var/backups/3xui-work-sun/`):
 
 ```bash
-ls -1t /var/backups/3xui-pro-fork/ /var/backups/3xui-work-sun/ 2>/dev/null
-sudo bash -lc 'cd /var/backups/3xui-pro-fork/<BACKUP_ID> && sha256sum -c SHA256SUMS'
-sudo sqlite3 /var/backups/3xui-pro-fork/<BACKUP_ID>/x-ui.db "PRAGMA integrity_check;"
+ls -1t /var/backups/3xui-work-sun/ /var/backups/3xui-work-sun/ 2>/dev/null
+sudo bash -lc 'cd /var/backups/3xui-work-sun/<BACKUP_ID> && sha256sum -c SHA256SUMS'
+sudo sqlite3 /var/backups/3xui-work-sun/<BACKUP_ID>/x-ui.db "PRAGMA integrity_check;"
 
 sudo python3 /opt/3xui-work-sun/release/safe_updater.py \
   --restore-backup <BACKUP_ID> \
   --confirm-restore \
-  --prefix /opt/3xui-pro-fork \
-  --panel-unit 3xui-pro-fork.service
+  --prefix /opt/3xui-work-sun \
+  --panel-unit 3xui-work-sun.service
 ```
 
 ### Шаг 5. Восстановление активной веб-заглушки (при необходимости)

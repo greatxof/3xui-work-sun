@@ -35,17 +35,17 @@ Internet / WAN (IPv4 + IPv6)
 
 | Каталог / Путь | Назначение | Права доступа | Владелец |
 |---|---|---|---|
-| `/opt/3xui-pro-fork/` | Статический бинарник `panel/x-ui`, `xray-linux-*`, `geoip.dat`, `geosite.dat`, `awg/` | `0700` / `0755` | `root` |
+| `/opt/3xui-work-sun/` | Статический бинарник `panel/x-ui`, `xray-linux-*`, `geoip.dat`, `geosite.dat`, `awg/` | `0700` / `0755` | `root` |
 | `/opt/3xui-work-sun/` | Модули управления, `web/`, `release/`, `scripts/`, `configs/`, `uninstall.sh`, `release-manifest.json{,.sig}` | `0755` / `0644` | `root` |
 | `/usr/local/sbin/openvpn-errorfree` | Патченный бинарник OpenVPN (Error-Free UDP) | `0755` | `root` |
 | `/usr/local/sbin/trusttunnel-endpoint` | Верифицированный бинарник TrustTunnel Endpoint (`v1.3.1`, Apache-2.0) | `0755` | `root` |
 | `/etc/x-ui/openvpn/` | Конфиги, ECDSA CA/сертификаты, CRL и ключи `tls-crypt` | `0755` / `0600` | `root` |
 | `/etc/x-ui/trusttunnel/` | Изолированные каталоги `instance-<id>/` (`vpn.toml`, `hosts.toml`, `credentials.toml`, `rules.toml`, TLS) | `0700` / `0600` | `root` |
 | `/etc/3xui-work-sun/` | Стейт Multi-Exit каскада `cascade-exit.json` (`cascade-state-v3`, `0600`) и `hy2-udp443.nft` | `0700` / `0600` | `root` |
-| `/var/lib/3xui-pro-fork/` | SQLite база `x-ui.db` (24 прикладные таблицы + `sqlite_sequence` = 25), `cascade.lock`, журналы `preview-*.json`, `update-journal.json` | `0700` / `0600` | `root` |
+| `/var/lib/3xui-work-sun/` | SQLite база `x-ui.db` (24 прикладные таблицы + `sqlite_sequence` = 25), `cascade.lock`, журналы `preview-*.json`, `update-journal.json` | `0700` / `0600` | `root` |
 | `/var/lib/3xui-work-sun/` | `installed-release.json`, `web-state.json`, `xray-core-state.json`, `dualstack-state.json`, `staging` | `0700` / `0600` | `root` |
 | `/root/backups/3xui-work-sun/` | Стандартизированные `<UTC_STAMP>-<VERSION>/` снапшоты (`x-ui.db`, `panel/x-ui`, `config.json`) и бэкапы Xray | `0700` / `0600` | `root` |
-| `/var/backups/3xui-pro-fork/` и `/var/backups/3xui-work-sun/` | Финальные снапшоты `uninstall.sh` и снапшоты `SafeUpdater` (`upgrade.sh`) | `0700` | `root` |
+| `/var/backups/3xui-work-sun/` и `/var/backups/3xui-work-sun/` | Финальные снапшоты `uninstall.sh` и снапшоты `SafeUpdater` (`upgrade.sh`) | `0700` | `root` |
 | `/var/www/3xui-work-sun/` | `releases/<site>-<ts>-<hash>/` и атомарная ссылка `active` | `0755` / `0644` | `root` (читает `www-data`) |
 | `/var/lib/3xui-preview-acme/` | Каталог сертификатов Let's Encrypt и двухдоменный webroot ACME (сохраняется при удалении по умолчанию) | `0755` (чтение Nginx) | `root` |
 

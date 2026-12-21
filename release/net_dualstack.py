@@ -338,6 +338,8 @@ def build_nftables_ruleset(
     legacy_ports: tuple[int, ...] | list[int] = LEGACY_REALITY_PORTS,
     ipv6_tcp_ports: tuple[int, ...] | list[int] = (),
     ipv6_udp_ports: tuple[int, ...] | list[int] = (),
+    extra_tcp_ports: tuple[int, ...] | list[int] = (),
+    extra_udp_ports: tuple[int, ...] | list[int] = (),
     egress_v6_iface: str | None = None,
 ) -> str:
     """Build an atomic, isolated `table inet xui_work_sun` nftables ruleset."""
@@ -350,11 +352,17 @@ def build_nftables_ruleset(
     clean_legacy = sorted({_validate_port(int(p), 'legacy') for p in legacy_ports})
     clean_v6_tcp = sorted({_validate_port(int(p), 'ipv6_tcp') for p in ipv6_tcp_ports})
     clean_v6_udp = sorted({_validate_port(int(p), 'ipv6_udp') for p in ipv6_udp_ports})
+    clean_extra_tcp = sorted({_validate_port(int(p), 'extra_tcp') for p in extra_tcp_ports})
+    clean_extra_udp = sorted({_validate_port(int(p), 'extra_udp') for p in extra_udp_ports})
+    tcp_ports = {80, 443}
+    tcp_ports.update(clean_extra_tcp)
+    tcp_set = ', '.join(str(p) for p in sorted(tcp_ports))
     udp_ports = [awg_port, wg_port, hy2_port]
     if openvpn_port is not None:
         udp_ports.append(openvpn_port)
     if udp_443_hysteria2:
         udp_ports.append(443)
+    udp_ports.extend(clean_extra_udp)
     udp_set = ', '.join(str(p) for p in sorted(set(udp_ports)))
 
     lines = [
@@ -364,7 +372,7 @@ def build_nftables_ruleset(
         '    chain input {',
         '        type filter hook input priority filter; policy accept;',
         '        tcp dport 22 accept',
-        '        tcp dport { 80, 443 } accept',
+        f'        tcp dport {{ {tcp_set} }} accept',
         f'        udp dport {{ {udp_set} }} accept',
     ]
     if ipv6_enabled and clean_v6_tcp:
@@ -423,6 +431,8 @@ def _apply_ufw_rules(
     legacy_ports: tuple[int, ...],
     ipv6_tcp_ports: tuple[int, ...] = (),
     ipv6_udp_ports: tuple[int, ...] = (),
+    extra_tcp_ports: tuple[int, ...] = (),
+    extra_udp_ports: tuple[int, ...] = (),
     runner,
 ) -> bool:
     status_res = runner(['ufw', 'status'])
@@ -442,14 +452,24 @@ def _apply_ufw_rules(
         allow_rules.append('443/udp')
     else:
         runner(['ufw', 'delete', 'allow', '443/udp'])
+    for port in sorted(set(extra_tcp_ports)):
+        allow_rules.append(f'{port}/tcp')
+    for port in sorted(set(extra_udp_ports)):
+        allow_rules.append(f'{port}/udp')
     if ipv6_enabled:
         for port in sorted(set(ipv6_tcp_ports)):
             allow_rules.append(f'{port}/tcp')
         for port in sorted(set(ipv6_udp_ports)):
             allow_rules.append(f'{port}/udp')
 
+    seen: set[str] = set()
     for rule in allow_rules:
-        res = runner(['ufw', 'allow', rule])
+        if rule in seen:
+            continue
+        seen.add(rule)
+        res = runner(['ufw', 'allow', rule, 'comment', '3xui-work-sun'])
+        if res.returncode != 0:
+            res = runner(['ufw', 'allow', rule])
         if res.returncode != 0:
             raise DualStackError(f'ufw allow {rule} failed: {(res.stderr or res.stdout or "").strip()}')
 
@@ -528,7 +548,12 @@ def _apply_iptables_fallback(
             for port in sorted(set(ipv6_udp_ports)):
                 ensure_rule(binary, None, 'INPUT', ['-p', 'udp', '--dport', str(port), '-j', 'ACCEPT'])
             if egress_v6_iface:
-                ensure_rule(binary, 'nat', 'POSTROUTING', ['-o', egress_v6_iface, '-j', 'MASQUERADE'])
+                ensure_rule(
+                    binary,
+                    'nat',
+                    'POSTROUTING',
+                    ['!', '-i', egress_v6_iface, '-o', egress_v6_iface, '-j', 'MASQUERADE'],
+                )
     return applied
 
 
@@ -544,6 +569,8 @@ def ensure_firewall_and_forwarding(
     legacy_ports: tuple[int, ...] | list[int] = LEGACY_REALITY_PORTS,
     ipv6_tcp_ports: tuple[int, ...] | list[int] = (),
     ipv6_udp_ports: tuple[int, ...] | list[int] = (),
+    extra_tcp_ports: tuple[int, ...] | list[int] = (),
+    extra_udp_ports: tuple[int, ...] | list[int] = (),
     egress_v6_iface: str | None = None,
     sysctl_file: Path = DEFAULT_SYSCTL_FILE,
     nft_persist_file: Path | None = DEFAULT_NFT_PERSIST_FILE,
@@ -551,11 +578,13 @@ def ensure_firewall_and_forwarding(
     run_cmd=None,
     which_fn=shutil.which,
 ) -> dict:
-    """Idempotently configure scoped nftables/ufw rules, UDP 443->hy2 redirect, and IPv6 forwarding/NAT66."""
+    """Idempotently configure scoped nftables/ufw rules, UDP 443->hy2 redirect, and IPv4/IPv6 forwarding."""
     runner = run_cmd or _default_run_cmd
     clean_legacy = tuple(sorted({_validate_port(int(p), 'legacy') for p in legacy_ports}))
     clean_v6_tcp = tuple(sorted({_validate_port(int(p), 'ipv6_tcp') for p in ipv6_tcp_ports}))
     clean_v6_udp = tuple(sorted({_validate_port(int(p), 'ipv6_udp') for p in ipv6_udp_ports}))
+    clean_extra_tcp = tuple(sorted({_validate_port(int(p), 'extra_tcp') for p in extra_tcp_ports}))
+    clean_extra_udp = tuple(sorted({_validate_port(int(p), 'extra_udp') for p in extra_udp_ports}))
 
     resolved_egress = egress_v6_iface
     if ipv6_enabled and not resolved_egress and which_fn('ip'):
@@ -572,6 +601,8 @@ def ensure_firewall_and_forwarding(
         legacy_ports=clean_legacy,
         ipv6_tcp_ports=clean_v6_tcp,
         ipv6_udp_ports=clean_v6_udp,
+        extra_tcp_ports=clean_extra_tcp,
+        extra_udp_ports=clean_extra_udp,
         egress_v6_iface=resolved_egress,
     )
 
@@ -583,27 +614,31 @@ def ensure_firewall_and_forwarding(
             'expose_legacy_ports': bool(expose_legacy_ports),
             'ipv6_tcp_ports': list(clean_v6_tcp),
             'ipv6_udp_ports': list(clean_v6_udp),
+            'extra_tcp_ports': list(clean_extra_tcp),
+            'extra_udp_ports': list(clean_extra_udp),
             'egress_v6_iface': resolved_egress,
             'ruleset': ruleset,
         }
 
     sysctl_applied = False
+    sfile = path_safety.safe_confined_path(sysctl_file)
+    sfile.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    sysctl_lines = [
+        '# Managed by 3xui-work-sun firewall and forwarding setup',
+        'net.ipv4.ip_forward = 1',
+    ]
+    sysctl_kvs = ['net.ipv4.ip_forward=1']
     if ipv6_enabled:
-        sfile = path_safety.safe_confined_path(sysctl_file)
-        sfile.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
-        content = (
-            '# Managed by 3xui-work-sun Dual-Stack setup\n'
-            'net.ipv4.ip_forward = 1\n'
-            'net.ipv6.conf.all.forwarding = 1\n'
-        )
-        sfile.write_text(content, encoding='utf-8', newline='\n')
-        sfile.chmod(0o644)
-        if which_fn('sysctl'):
-            for kv in ('net.ipv4.ip_forward=1', 'net.ipv6.conf.all.forwarding=1'):
-                res = runner(['sysctl', '-w', kv])
-                if res.returncode != 0:
-                    raise DualStackError(f'sysctl -w {kv} failed: {(res.stderr or res.stdout or "").strip()}')
-            sysctl_applied = True
+        sysctl_lines.append('net.ipv6.conf.all.forwarding = 1')
+        sysctl_kvs.append('net.ipv6.conf.all.forwarding=1')
+    sfile.write_text('\n'.join(sysctl_lines) + '\n', encoding='utf-8', newline='\n')
+    sfile.chmod(0o644)
+    if which_fn('sysctl'):
+        for kv in sysctl_kvs:
+            res = runner(['sysctl', '-w', kv])
+            if res.returncode != 0:
+                raise DualStackError(f'sysctl -w {kv} failed: {(res.stderr or res.stdout or "").strip()}')
+        sysctl_applied = True
 
     ufw_applied = False
     if which_fn('ufw'):
@@ -618,11 +653,15 @@ def ensure_firewall_and_forwarding(
             legacy_ports=clean_legacy,
             ipv6_tcp_ports=clean_v6_tcp,
             ipv6_udp_ports=clean_v6_udp,
+            extra_tcp_ports=clean_extra_tcp,
+            extra_udp_ports=clean_extra_udp,
             runner=runner,
         )
 
     backend = 'none'
     if which_fn('nft'):
+        # Remove legacy separate hy2 redirect table to prevent duplicate DNAT rules.
+        runner(['nft', 'delete', 'table', 'inet', 'xui_work_sun_hy2'])
         res = runner(['nft', '-f', '-'], input_text=ruleset)
         if res.returncode != 0:
             raise DualStackError(f'nft -f - failed: {(res.stderr or res.stdout or "").strip()}')

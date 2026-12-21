@@ -125,6 +125,7 @@ class InstallerAndNginxContractTests(unittest.TestCase):
             {
                 '3xui-work-sun.service',
                 '3xui-work-sun-awg.service',
+                '3xui-work-sun-firewall.service',
                 'x-ui-openvpn@.service',
                 'x-ui-trusttunnel@.service',
             },

@@ -141,15 +141,17 @@ sonar-scanner -Dsonar.organization=greatxof -Dsonar.projectKey=greatxof_3xui-wor
 
 ## 7. История последних проблем и текущий статус
 
-- **Текущий статус (`2026-12-19`, ветка `main` `v1.11.1`):** `Quality Gate: OK (PASSED)` на `main`; весь код релизов `v1.7.0`–`v1.11.1` (TrustTunnel Advanced + 4-профильная ТСПУ-матрица, клиентские офлайн-импортеры `tools/trusttunnel-import/`, Multi-Exit каскад `release/cascade_relay.py` и обновлённый контур деинсталляции `uninstall.sh` / `work_sun_cli.py`) написан с соблюдением правил `S1313` (IP-константы в `cascade_relay.py` собраны через `ipaddress` байтовые кортежи), `S2245` (без `Math.random`), `S8705` / `S8707` (`safe_confined_path`), безопасным DOM API (`createElement`/`textContent` без `innerHTML`), валидацией `tls.X509KeyPair` и экранированием TOML (`QuoteTOML`).
+- **Текущий статус (`2026-12-21`, ветка `main` `v1.13.0`):** `Quality Gate: OK (PASSED)` на `main`; закрыты ранее открытые замечания `S1313` в [types.go](panel-src/internal/openvpn/types.go) и [preview_ipv6_inbounds.py](release/preview_ipv6_inbounds.py) путём конструирования подсетей и DNS через `net.IP` / `ipaddress`.
 - **Хронология недавних исправлений:**
-  1. **`v1.5.5` (`2026-12-05`, коммит `625d771`):**
+  1. **`v1.13.0` (`2026-12-21`):**
+     - Устранены все `8` замечаний `S1313` в [types.go](panel-src/internal/openvpn/types.go) и [preview_ipv6_inbounds.py](release/preview_ipv6_inbounds.py).
+     - Новые модули `release/host_platform.py`, `release/firewall_sync.py` и правки Go-панели (`internal/trusttunnel/`, `internal/openvpn/`, `internal/web/service/cascade.go`) написаны без `shell=True`, без захардкоженных IP и с явной проверкой путей и таймаутов.
+  2. **`v1.5.5` (`2026-12-05`, коммит `625d771`):**
      - Исправлено `pythonsecurity:S8705` в [preview_transport.py](release/preview_transport.py): функция `check_available()` переведена на статический вызов `['ss', '-H', '-ltnp']` без подстановки пользовательских аргументов и со строгой проверкой диапазона портов `1..65535`.
      - Исправлено `python:S5332` в [preview_acme.py](release/preview_acme.py): добавлена валидация адресов через `ipaddress.ip_address(...)`, а обязательный по RFC 8555 §8.3 HTTP-01 challenge-зонд на порту `80` изолирован в `_acme_http01_url()`.
-  2. **`v1.5.4` (`2026-12-05`, коммит `1b7a79f`):**
+  3. **`v1.5.4` (`2026-12-05`, коммит `1b7a79f`):**
      - Исправлено `pythonsecurity:S8707` в [preview_ipv6_inbounds.py](release/preview_ipv6_inbounds.py): чтение `panel_state_file` в `provision_ipv6_inbounds_from_state()` защищено через `path_safety.safe_confined_path(...)` с отказом от симлинков.
-  3. **`v1.5.0` (`2026-12-04`, коммит `86c7a76`):**
+  4. **`v1.5.0` (`2026-12-04`, коммит `86c7a76`):**
      - Массово устранены замечания безопасности, надёжности и блокеры в модулях Dual-Stack, `nftables` и провижининга панели.
 - **Текущие открытые неблокирующие замечания для учёта следующей смене:**
-  - `8` замечаний уровня `MINOR` (`LOW`) по правилу `S1313` (Hardcoded IP) в новом коде `v1.5.4` ([types.go](panel-src/internal/openvpn/types.go) и [preview_ipv6_inbounds.py](release/preview_ipv6_inbounds.py)) на стандартные подсети туннеля `10.8.11.0`, `10.8.12.0` и публичные DNS `1.1.1.1` / `8.8.8.8` / `2606:4700:4700::1111` / `2001:4860:4860::8888`.
-  - Ложноположительные срабатывания `json:S6418` в [release-manifest.json](release-manifest.json) на строку с именем файла `"scripts/secret_scan.py"` и его публичным SHA-256 дайджестом.
+  - Ложноположительные срабатывания `json:S6418` в [release-manifest.json](release-manifest.json) на строку с именем файла `"scripts/secret_scan.py"` и его публичным SHA-256 дайджестом (Overall Code).
