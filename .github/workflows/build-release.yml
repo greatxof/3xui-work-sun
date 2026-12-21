@@ -26,6 +26,9 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
     container:
       image: ubuntu:24.04
     steps:
