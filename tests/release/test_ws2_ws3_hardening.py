@@ -203,7 +203,10 @@ class Ws2CamouflageAndUdp443Tests(unittest.TestCase):
         # Nginx decoy serves Alt-Svc h3=":443" and live 19444 proxy_protocol decoy.
         nginx_cfg = two.nginx(MAIN, 80, ('/cert', '/key'), None, '203.0.113.10', SPEC, ipv6_enabled=True).decode()
         self.assertIn('Alt-Svc \'h3=":443"; ma=86400\'', nginx_cfg)
-        self.assertIn('listen 127.0.0.1:19444 ssl proxy_protocol;', nginx_cfg)
+        self.assertTrue(
+            'listen 127.0.0.1:19444 ssl proxy_protocol;' in nginx_cfg
+            or 'listen 127.0.0.1:19444 ssl http2 proxy_protocol;' in nginx_cfg
+        )
         self.assertIn('try_files /index.html =404;', nginx_cfg)
 
     def test_udp_443_nft_ruleset_and_protected_ports(self):

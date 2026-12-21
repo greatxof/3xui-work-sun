@@ -42,22 +42,67 @@ jobs:
       - name: Run secret, CRLF, DB & privacy scanner
         run: python3 scripts/secret_scan.py --root .
 
-      - name: Run offline unittest suites (Debian 13 container, root)
+  os-matrix-tests:
+    name: Offline Suites, Nginx & nftables Check (${{ matrix.label }})
+    needs: python-and-hygiene
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Debian 13 (trixie)
+            image: debian:trixie-slim
+          - label: Ubuntu 24.04 LTS (noble)
+            image: ubuntu:24.04
+          - label: Ubuntu 26.04 LTS (resolute)
+            image: ubuntu:26.04
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run full Python suites, Nginx config test & nftables syntax check
         run: |
-          docker run --rm \
+          docker run --rm -i \
             -e PYTHONDONTWRITEBYTECODE=1 \
+            -e DEBIAN_FRONTEND=noninteractive \
+            -e MATRIX_LABEL="${{ matrix.label }}" \
             -v "${{ github.workspace }}:/work:ro" \
-            python:3.13-slim-trixie bash -lc '
-              set -euo pipefail
-              if ! command -v openssl >/dev/null 2>&1; then
-                apt-get update -qq && apt-get install -y --no-install-recommends openssl >/dev/null
-              fi
-              cd /work
-              for suite in tests/protocols tests/integration tests/recovery tests/release tests/security tests/web; do
-                echo "=== SUITE: $suite ==="
-                python3 -m unittest discover -s "$suite" -p "test_*.py" -v
-              done
-            '
+            "${{ matrix.image }}" bash -s <<'CONTAINER_EOF'
+          set -euo pipefail
+          apt-get update -qq
+          apt-get install -y --no-install-recommends \
+            python3 openssl sqlite3 nginx libnginx-mod-stream nftables ca-certificates >/dev/null
+          cd /work
+          for suite in tests/protocols tests/integration tests/recovery tests/release tests/security tests/web; do
+            echo "=== SUITE (${MATRIX_LABEL}): $suite ==="
+            python3 -m unittest discover -s "$suite" -p "test_*.py" -v
+          done
+
+          echo "=== NGINX ADAPTIVE CONFIG CHECK (${MATRIX_LABEL}) ==="
+          nginx -v
+          rm -f /etc/nginx/sites-enabled/default
+          mkdir -p /tmp/test-tls /var/www/3xui-work-sun/decoy /var/www/3xui-work-sun/active
+          openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/test-tls/key.pem \
+            -out /tmp/test-tls/cert.pem -days 1 -subj "/CN=vpn.example.com" >/dev/null 2>&1
+          PYTHONPATH=/work/release python3 -c '
+          import pathlib, preview_two_domain, preview_nginx_packages
+          print("Detected Nginx version:", preview_nginx_packages.detect_nginx_version(), "http2_directive:", preview_nginx_packages.supports_http2_directive())
+          spec = {"subscription_domain": "sub.example.com", "panel_path": "/panel-test/", "web_port": 2053}
+          cfg = preview_two_domain.nginx("vpn.example.com", 80, ("/tmp/test-tls/cert.pem", "/tmp/test-tls/key.pem"), None, "198.51.100.10", spec)
+          pathlib.Path("/etc/nginx/conf.d/3xui-work-sun-preview.conf").write_bytes(cfg)
+          '
+          nginx -t
+
+          echo "=== NFTABLES RULESET SYNTAX CHECK (${MATRIX_LABEL}) ==="
+          PYTHONPATH=/work/release python3 -c '
+          import pathlib, net_dualstack
+          rs = net_dualstack.build_nftables_ruleset(
+              ipv6_enabled=True, udp_443_hysteria2=True, extra_tcp_ports=(28443,), extra_udp_ports=(24444, 29178), egress_v6_iface="lo"
+          )
+          pathlib.Path("/tmp/test-fw.nft").write_text(rs, encoding="utf-8")
+          '
+          nft -c -f /tmp/test-fw.nft || echo "INFO: nft -c requires netfilter kernel module in container"
+          CONTAINER_EOF
 
   go-h01-check:
     name: Go Pure-Go SQLite, Versioning & H01 Checks (CGO_ENABLED=0)

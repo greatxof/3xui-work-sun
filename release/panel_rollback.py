@@ -560,9 +560,14 @@ def execute_rollback(
     if xray_bin is not None:
         xbin = path_safety.safe_xray_binary_path(xray_bin, allowed_roots=_allowed_roots(xray_bin))
     else:
+        arch_xray = f'xray-linux-{expected_arch}' if expected_arch in ('amd64', 'arm64') else 'xray-linux-amd64'
         xbin = _find_first_existing((
+            opanel / 'panel' / 'bin' / arch_xray,
+            ows / 'panel' / 'bin' / arch_xray,
             opanel / 'panel' / 'bin' / 'xray-linux-amd64',
             ows / 'panel' / 'bin' / 'xray-linux-amd64',
+            opanel / 'panel' / 'bin' / 'xray-linux-arm64',
+            ows / 'panel' / 'bin' / 'xray-linux-arm64',
         ))
 
     if dry_run:
@@ -621,7 +626,22 @@ def execute_rollback(
 
         restored_inst = _find_first_existing((bdir / 'installed-release.json',))
         if restored_inst is not None:
-            _atomic_copy_file(restored_inst, sdir / 'installed-release.json', 0o600)
+            try:
+                parsed_inst = json.loads(restored_inst.read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                parsed_inst = None
+            if isinstance(parsed_inst, dict):
+                parsed_inst.pop('_integrity', None)
+                sdir.mkdir(mode=0o700, parents=True, exist_ok=True)
+                recovery_journal.atomic_write_json(
+                    sdir / 'installed-release.json',
+                    parsed_inst,
+                    mode=0o600,
+                    embed_integrity=True,
+                    write_sidecar=True,
+                )
+            else:
+                _atomic_copy_file(restored_inst, sdir / 'installed-release.json', 0o600)
         else:
             record = {
                 'schemaVersion': 1,

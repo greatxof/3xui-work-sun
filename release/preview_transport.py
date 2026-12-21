@@ -206,8 +206,14 @@ stream {{
 
 def web_extras(domain, cert, key):
     site, panel, p0, p3 = names(domain)
+    try:
+        import preview_nginx_packages as _nginx_pkgs
+    except ImportError:  # pragma: no cover
+        from release import preview_nginx_packages as _nginx_pkgs
+    use_http2_dir = _nginx_pkgs.supports_http2_directive()
     def verify_sni(name):
-        return f'http2 on; if ($ssl_server_name != {name}) {{ return 421; }}'
+        h2_prefix = 'http2 on; ' if use_http2_dir else ''
+        return f'{h2_prefix}if ($ssl_server_name != {name}) {{ return 421; }}'
     site_routes = f'''{verify_sni(site)}
     location ^~ {XHTTP_PATH} {{
         access_log off;
@@ -217,14 +223,18 @@ def web_extras(domain, cert, key):
         grpc_read_timeout 120s;
         grpc_send_timeout 120s;
     }}'''
+    cover_listen = (
+        f'listen 127.0.0.1:{COVER_PORT} ssl;\n    http2 on;'
+        if use_http2_dir
+        else f'listen 127.0.0.1:{COVER_PORT} ssl http2;'
+    )
     defaults = f'''
 server {{
     listen 127.0.0.1:{HTTPS_PORT} ssl default_server;
     ssl_reject_handshake on;
 }}
 server {{
-    listen 127.0.0.1:{COVER_PORT} ssl;
-    http2 on;
+    {cover_listen}
     server_name {p0} {p3};
     ssl_certificate {cert};
     ssl_certificate_key {key};

@@ -27,16 +27,16 @@ jobs:
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
     container:
-      image: debian:trixie-slim
+      image: ubuntu:24.04
     steps:
-      - name: Install Debian 13 build dependencies
+      - name: Install Ubuntu 24.04 LTS baseline build dependencies (OPENSSL_3.0 / GLIBC_2.38 ABI)
         run: |
           set -euo pipefail
           export DEBIAN_FRONTEND=noninteractive
           apt-get update -qq
           apt-get install -y --no-install-recommends \
             ca-certificates curl tar xz-utils gzip \
-            python3 file \
+            python3 file binutils \
             openvpn build-essential pkg-config \
             libssl-dev libsystemd-dev libcap-ng-dev
 
@@ -125,6 +125,11 @@ jobs:
           fi
           if ! ldd ./src/openvpn/openvpn | grep -q 'libsystemd'; then
             echo "ERROR: missing libsystemd linkage" >&2
+            exit 1
+          fi
+          if objdump -T ./src/openvpn/openvpn | grep -Eq 'OPENSSL_3\.[2-9]|GLIBC_2\.(39|[4-9][0-9])'; then
+            echo "ERROR: openvpn-errorfree requires symbols newer than Ubuntu 24.04 LTS baseline (OPENSSL_3.0 / GLIBC_2.38):" >&2
+            objdump -T ./src/openvpn/openvpn | grep -E 'OPENSSL_3\.[2-9]|GLIBC_2\.(39|[4-9][0-9])' >&2
             exit 1
           fi
           mkdir -p "${GITHUB_WORKSPACE}/out"

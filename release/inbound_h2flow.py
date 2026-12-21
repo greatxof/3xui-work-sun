@@ -41,7 +41,6 @@ DEFAULT_XRAY_CONFIG_FILE = Path('/opt/3xui-work-sun/panel/bin/config.json')
 REALITY_MODES = ('auto', 'self-steal', 'external')
 DEFAULT_NGINX_DECOY_CONFS = (
     Path('/etc/nginx/conf.d/3xui-work-sun-preview.conf'),
-    Path('/etc/nginx/conf.d/3xui-work-sun-preview.conf'),
 )
 
 # Architecture invariant documented in UI/CLI hints:

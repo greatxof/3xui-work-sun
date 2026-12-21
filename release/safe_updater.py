@@ -19,12 +19,14 @@ import urllib.request
 
 try:
     import backup_candidate as backup
+    import host_platform
     import recovery_journal
     from recovery_journal import RecoveryRequiredError
     import release_contract as contract
     import upgrade_candidate as ownership
 except ImportError:  # pragma: no cover
     from release import backup_candidate as backup
+    from release import host_platform
     from release import recovery_journal
     from release.recovery_journal import RecoveryRequiredError
     from release import release_contract as contract
@@ -93,17 +95,11 @@ def _default_run_cmd(args, *, timeout=30):
 
 def _default_system_probe(prefix, backup_root):
     if os.name != 'posix' or os.geteuid() != 0:
-        raise SafeUpdateError('root on Linux x86_64 is required for live updates')
-    if platform.machine() != 'x86_64':
-        raise SafeUpdateError(f'unsupported architecture: {platform.machine()}')
-    os_rel = Path('/etc/os-release')
-    if not os_rel.is_file():
-        raise SafeUpdateError('missing /etc/os-release')
-    os_info = dict(
-        line.split('=', 1) for line in os_rel.read_text(encoding='utf-8').splitlines() if '=' in line
-    )
-    if os_info.get('ID', '').strip('"') != 'debian' or os_info.get('VERSION_ID', '').strip('"') != '13':
-        raise SafeUpdateError('Debian 13 is required')
+        raise SafeUpdateError('root on Debian 13 or Ubuntu 24.04/26.04 LTS is required for live updates')
+    try:
+        host_info = host_platform.validate_supported_host()
+    except RuntimeError as exc:
+        raise SafeUpdateError(str(exc)) from exc
     if Path('/proc/1/comm').read_text(encoding='utf-8').strip() != 'systemd' or not shutil.which('systemctl'):
         raise SafeUpdateError('running systemd is required')
 
@@ -118,9 +114,9 @@ def _default_system_probe(prefix, backup_root):
     disk_target = backup_root if backup_root.exists() else prefix.parent
     disk_free = shutil.disk_usage(disk_target).free
     return {
-        'os_id': 'debian',
-        'version_id': '13',
-        'arch': 'x86_64',
+        'os_id': host_info.os_id,
+        'version_id': host_info.version_id,
+        'arch': host_info.machine,
         'systemd': True,
         'disk_free_bytes': disk_free,
         'ram_available_bytes': mem_avail,
@@ -484,12 +480,31 @@ class SafeUpdater:
         bmanifest = backup.verify_backup(bpath)
         src_meta = bmanifest['source_metadata']
 
+        has_db_backup = 'database/x-ui.db' in bmanifest['files']
+        panel_svcs = [s for s in affected_services if s != 'nginx']
+        if has_db_backup and panel_svcs:
+            for svc in panel_svcs:
+                self.run_cmd_fn(['systemctl', 'stop', svc])
+
         for rel in sorted(bmanifest['files']):
             if rel.startswith('components/'):
                 comp_rel = rel[len('components/'):]
                 target = self.prefix / comp_rel
                 mode = src_meta[rel]['mode']
                 _atomic_install_file(bpath / rel, target, mode)
+            elif rel == 'database/x-ui.db':
+                target_db = self.data_dir / 'x-ui.db'
+                for suffix in ('-wal', '-shm'):
+                    sidecar = Path(str(target_db) + suffix)
+                    if sidecar.exists() and not sidecar.is_symlink():
+                        sidecar.unlink()
+                mode = src_meta[rel].get('mode', 0o600)
+                _atomic_install_file(bpath / rel, target_db, mode)
+                for suffix in ('-wal', '-shm'):
+                    sidecar = Path(str(target_db) + suffix)
+                    if sidecar.exists() and not sidecar.is_symlink():
+                        sidecar.unlink()
+                recovery_journal.validate_sqlite_integrity(target_db)
             elif rel.startswith('units/'):
                 unit_name = rel[len('units/'):]
                 target = self.systemd_dir / unit_name
@@ -500,7 +515,23 @@ class SafeUpdater:
                 _atomic_install_file(bpath / rel, self.nginx_conf, mode)
             elif rel == 'extras/release/installed-release.json':
                 mode = src_meta[rel]['mode']
-                _atomic_install_file(bpath / rel, self.installed_release_path, mode)
+                raw_inst = (bpath / rel).read_text(encoding='utf-8')
+                try:
+                    parsed_inst = json.loads(raw_inst)
+                except ValueError:
+                    _atomic_install_file(bpath / rel, self.installed_release_path, mode)
+                else:
+                    if isinstance(parsed_inst, dict):
+                        parsed_inst.pop('_integrity', None)
+                        recovery_journal.atomic_write_json(
+                            self.installed_release_path,
+                            parsed_inst,
+                            mode=mode,
+                            embed_integrity=True,
+                            write_sidecar=True,
+                        )
+                    else:
+                        _atomic_install_file(bpath / rel, self.installed_release_path, mode)
 
         if any(s != 'nginx' for s in affected_services):
             self.run_cmd_fn(['systemctl', 'daemon-reload'])

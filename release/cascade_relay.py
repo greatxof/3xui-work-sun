@@ -2522,8 +2522,20 @@ def _delete_cascade_inbounds_from_db(
         conn.commit()
     if which_fn and which_fn('systemctl'):
         for item in removed:
-            if item['protocol'].lower() == 'trusttunnel':
+            p_low = item['protocol'].lower()
+            if p_low == 'trusttunnel':
                 run_cmd_fn(['systemctl', 'disable', '--now', f'x-ui-trusttunnel@{item["id"]}.service'])
+                run_cmd_fn(['systemctl', 'reset-failed', f'x-ui-trusttunnel@{item["id"]}.service'])
+            elif p_low == 'openvpn':
+                run_cmd_fn(['systemctl', 'disable', '--now', f'x-ui-openvpn@{item["id"]}.service'])
+                run_cmd_fn(['systemctl', 'reset-failed', f'x-ui-openvpn@{item["id"]}.service'])
+    if removed and db_path == DEFAULT_DB_FILE:
+        try:
+            import firewall_sync
+            firewall_sync.cleanup_orphaned_tunnels(db_path=db_path)
+            firewall_sync.apply_firewall(db_path=db_path, enable_service=False)
+        except Exception:
+            pass
     return removed
 
 

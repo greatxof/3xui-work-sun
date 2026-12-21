@@ -8,8 +8,9 @@ if [ "$(id -u)" -ne 0 ]; then
     exit 1
 fi
 
-if [ "$(uname -m)" != "x86_64" ]; then
-    echo "INSTALL_FAILED: Debian 13 amd64 (x86_64) required" >&2
+ARCH="$(uname -m)"
+if [ "${ARCH}" != "x86_64" ] && [ "${ARCH}" != "aarch64" ]; then
+    echo "INSTALL_FAILED: unsupported architecture '${ARCH}' (x86_64 or aarch64 required)" >&2
     exit 1
 fi
 
@@ -18,9 +19,15 @@ if [ ! -f /etc/os-release ]; then
     exit 1
 fi
 
-# Verify Debian 13 explicitly without sourcing arbitrary shell code.
-if ! grep -Eq '^ID=debian$' /etc/os-release || ! grep -Eq '^VERSION_ID="?13"?$' /etc/os-release; then
-    echo "INSTALL_FAILED: Debian 13 (trixie) is required" >&2
+# Verify Debian 13 or Ubuntu 24.04/26.04 LTS explicitly without sourcing arbitrary shell code.
+OS_SUPPORTED=0
+if grep -Eq '^ID=debian$' /etc/os-release && grep -Eq '^VERSION_ID="?13"?$' /etc/os-release; then
+    OS_SUPPORTED=1
+elif grep -Eq '^ID=ubuntu$' /etc/os-release && grep -Eq '^VERSION_ID="?(24\.04|26\.04)"?$' /etc/os-release; then
+    OS_SUPPORTED=1
+fi
+if [ "${OS_SUPPORTED}" -ne 1 ]; then
+    echo "INSTALL_FAILED: Debian 13 (trixie), Ubuntu 24.04 LTS (noble), or Ubuntu 26.04 LTS (resolute) is required" >&2
     exit 1
 fi
 

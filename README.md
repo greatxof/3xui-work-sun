@@ -8,30 +8,33 @@
 ![Arch](https://img.shields.io/badge/arch-linux%2Famd64%20%7C%20linux%2Farm64-brightgreen)
 [![License](https://img.shields.io/github/license/greatxof/3xui-work-sun)](LICENSE)
 
-Автономный, защищённый (production-hardened) серверный стек на базе Debian 13 (`systemd`), объединяющий модифицированную панель `3x-ui` (Pure-Go SQLite `modernc.org/sqlite`, `CGO_ENABLED=0`, статические ELF64-бинарники без `glibc`), ядро `Jolymmiles/Xray-core` / `upstream`, строгий двухдоменный `Nginx` + ACME TLS, систему пяти автономных HTML5 веб-заглушек, автоопределение флага страны VPS в названиях инбаундов и **все 9 стартовых инбаундов «из коробки»** — включая `VLESS XHTTP h2Flow`, системный `OpenVPN (Error-Free)` и `TrustTunnel`.
+Автономный, защищённый (production-hardened) серверный стек для **Debian 13 (`trixie`)**, **Ubuntu 24.04 LTS (`noble`)** и **Ubuntu 26.04 LTS (`resolute`)** (`systemd`, **`linux/amd64` и `linux/arm64`**), объединяющий модифицированную панель `3x-ui` (Pure-Go SQLite `modernc.org/sqlite`, `CGO_ENABLED=0`, статические ELF64-бинарники без `glibc`), ядро `Jolymmiles/Xray-core` / `upstream`, строгий двухдоменный `Nginx` + ACME TLS, систему пяти автономных HTML5 веб-заглушек, единый персистентный фаервол (`nftables + ufw`), автоопределение флага страны VPS в названиях инбаундов и **все 9 стартовых протоколов «из коробки»** — включая `VLESS XHTTP h2Flow`, системный `OpenVPN (Error-Free)` и `TrustTunnel`.
 
 Репозиторий: `https://github.com/greatxof/3xui-work-sun` (публичный независимый репозиторий, `GH_TOKEN` и SSH-ключи не требуются).
 
 ---
 
-## ⚡ Запуск одной командой (`v1.12.0` / Единый стек `3xui-work-sun` + TUI-инсталлятор + Multi-Exit Cascade)
+## ⚡ Запуск одной командой (`v1.13.0` / Debian 13 + Ubuntu 24.04/26.04 LTS + `arm64` + Multi-Exit Cascade)
 
-При чистом запуске `quick-install.sh` автоматически разворачивает панель, `Nginx` + ACME SAN TLS + `stream ssl_preread`, веб-заглушку, ядро `Jolymmiles/Xray-core`, **9 базовых протоколов** (12 стартовых IPv4-инбаундов при `--trusttunnel-profile suite`, 9 при `single`), **5 выделенных IPv6-инбаундов** при `--ipv6 enable` (`SubSortIndex 1..17`) и поддерживает **Multi-Exit каскад (`1 Entry → до 8 Exits`)**, проверяя Ed25519-подпись + SHA-256 всех бинарников:
+При чистом запуске `quick-install.sh` автоматически разворачивает панель, `Nginx` + ACME SAN TLS + `stream ssl_preread`, веб-заглушку, единый персистентный фаервол `3xui-work-sun-firewall.service` (`nftables + ufw`), ядро `Jolymmiles/Xray-core`, **9 базовых протоколов** (12 стартовых IPv4-инбаундов при `--trusttunnel-profile suite`, 9 при `single`), **5 выделенных IPv6-инбаундов** при `--ipv6 enable` (`SubSortIndex 1..17`) и поддерживает **Multi-Exit каскад (`1 Entry → до 8 Exits`)**, проверяя Ed25519-подпись + SHA-256 всех бинарников (в примере используются RFC-заглушки `example.com` / `sub.example.com`):
 
 ```bash
-# 1) Чистая установка (IPv4-only, интерактивный запрос доменов или с --domain / --sub-domain):
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash
+# 1) Чистая установка (IPv4-only, 12 стартовых инбаундов с 4-профильным TrustTunnel suite; домены передаются явно):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
+  --domain example.com --sub-domain sub.example.com --acme-email admin@example.com
 
 # 2) Чистая установка с полным IPv6 (Dual-Stack: 12 IPv4 + 5 IPv6: VLESS-REALITY Vision/XHTTP + OpenVPN UDP/TCP + TrustTunnel IPv6 + NAT66):
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --ipv6 enable
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
+  --domain example.com --sub-domain sub.example.com --acme-email admin@example.com --ipv6 enable --web-placeholder xonix
 
-# 3) Обновление существующего сервера до последней версии (создаёт бэкап, сохраняет БД/PKI/клиентов, досоздаёт IPv6):
+# 3) Обновление существующего сервера до последней версии (устойчивый к обрыву SSH detached-воркер, авто-миграция, бэкап):
 #    ВАЖНО для каскадных пар: сначала обновляйте Exit-узлы, затем Entry-узел!
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade --ipv6 enable
 
-# 4) Неинтерактивный пример с RFC-параметрами (A и AAAA для example.com / sub.example.com -> 198.51.100.10 / 2001:db8::10):
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
-  --domain example.com --sub-domain sub.example.com --acme-email admin@example.com --ipv6 enable --web-placeholder xonix
+# 4) Фиксация версии (fail-closed) / проверка статуса / повторное подключение к фоновому воркеру:
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade --version v1.13.0
+sudo bash quick-install.sh --status
+sudo bash quick-install.sh --attach
 ```
 
 ### Что делать дальше (после установки)
@@ -206,14 +209,14 @@ bash quick-install.sh --domain example.com --sub-domain sub.example.com --dry-ru
 | 9c | `<FLAG> 🚇 TT-DECOY-SNI` *(suite #3)* | TCP `28446` | TrustTunnel HTTP/2 (`http2_only`), `firefox`, self-signed `CA:TRUE` + `customSni`, `0x0B` mask | `x-ui-trusttunnel@<id>.service` | `tt://?` / `.toml` (`SubSortIndex: 15`) |
 | 9d | `<FLAG> 🚇 TT-MUX443-H2` *(suite #4)* | TCP `443` → `127.0.0.1:19445` | TrustTunnel HTTP/2 за `Nginx stream ssl_preread`, `safari`, self-signed `CA:TRUE`, `0x0F` auth key | Nginx stream + `x-ui-trusttunnel@<id>.service` | `tt://?` / `.toml` (`externalPort: 443`, `SubSortIndex: 16`) |
 
-#### Выделенные IPv6-инбаунды при `--ipv6 enable` (`v1.5.2`–`v1.11.1`)
+#### Выделенные IPv6-инбаунды при `--ipv6 enable` (`v1.5.2`–`v1.13.0`)
 
 При установке или обновлении (`--upgrade --ipv6 enable`) на сервере с глобальным IPv6-адресом (например, IPv4 `198.51.100.10` + IPv6 `2001:db8::10`, домены `example.com` и `sub.example.com`) дополнительно идемпотентно создаются **пять** отдельных IPv6-инбаундов (2 VLESS REALITY + 2 OpenVPN раздельно для UDP и TCP + 1 TrustTunnel IPv6). **В IPv4-only режиме (без `--ipv6 enable`) эти инбаунды не создаются** — поведение установки полностью сохраняется.
 
 | № | Протокол / транспорт | Тег / `SubSortIndex` | Порт / `listen` | Стартовый клиент (`email`) | Ссылка / профиль |
 |---|---|---|---|---|---|
-| 10 | `<FLAG> ⚡ VLESS REALITY Vision [IPv6]` (`VLESS + TCP Vision + REALITY`) | `VLESS-REALITY-VISION-IPV6` (`9`) | TCP `20443` / `2001:db8::10` | `starter-reality-vision-v6` | `vless://<uuid>@[2001:db8::10]:20443?...` |
-| 11 | `<FLAG> 🚀 VLESS XHTTP REALITY [IPv6]` (`VLESS + XHTTP stream-up + REALITY`) | `VLESS-REALITY-XHTTP-H2-IPV6` (`10`) | TCP `20444` / `2001:db8::10` | `starter-xhttp-reality-v6` | `vless://<uuid>@[2001:db8::10]:20444?...` |
+| 10 | `<FLAG> ⚡ VLESS REALITY Vision [IPv6]` (`VLESS + TCP Vision + REALITY`) | `VLESS-REALITY-VISION-IPV6` (`9`) | TCP `20443` / `2001:db8::10` | `starter-vless-reality-vision-v6` | `vless://<uuid>@[2001:db8::10]:20443?...` |
+| 11 | `<FLAG> 🚀 VLESS XHTTP REALITY [IPv6]` (`VLESS + XHTTP stream-up + REALITY`) | `VLESS-REALITY-XHTTP-H2-IPV6` (`10`) | TCP `20444` / `2001:db8::10` | `starter-vless-reality-xhttp-v6` | `vless://<uuid>@[2001:db8::10]:20444?...` |
 | 12 | `<FLAG> 🛡️ OpenVPN [IPv6 UDP]` (`openvpn-errorfree`, `proto udp6`, `fd00:10:8:11::/64`) | `OPENVPN-UDP-IPV6` (`11`) | UDP `21194` / `2001:db8::10` | `starter-openvpn-udp-v6` | `.ovpn` (`proto udp6`, `remote 2001:db8::10 21194`) |
 | 13 | `<FLAG> 🛡️ OpenVPN [IPv6 TCP]` (`openvpn-errorfree`, `proto tcp6-server`, `fd00:10:8:12::/64`) | `OPENVPN-TCP-IPV6` (`12`) | TCP `21195` / `2001:db8::10` | `starter-openvpn-tcp-v6` | `.ovpn` (`proto tcp6-client`, `remote 2001:db8::10 21195`) |
 | 14 | `<FLAG> 🚇 TrustTunnel [IPv6]` (`trusttunnel-endpoint v1.3.1`, `antiDpi`, `0x0F` auth key) | `TRUSTTUNNEL-IPV6` (`17`) | TCP+UDP `28444` / `2001:db8::10` | `starter-trusttunnel-v6` | `tt://?` / `.toml` (`[2001:db8::10]:28444`) |
@@ -224,10 +227,11 @@ bash quick-install.sh --domain example.com --sub-domain sub.example.com --dry-ru
 
 ```bash
 # Чистая установка с отдельными IPv6-инбаундами:
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --ipv6 enable
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
+  --domain example.com --sub-domain sub.example.com --acme-email admin@example.com --ipv6 enable
 
-# Идемпотентное обновление существующего сервера до v1.11.1 с созданием IPv6-инбаундов:
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade --version v1.11.1 --ipv6 enable
+# Идемпотентное обновление существующего сервера до v1.13.0 с созданием IPv6-инбаундов:
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade --version v1.13.0 --ipv6 enable
 
 # Ручное / повторное (идемпотентное) создание через CLI:
 3xui-work-sun inbound create-ipv6
@@ -240,7 +244,7 @@ nft list table ip6 xui_openvpn_nat
 
 ---
 
-## ✨ Ключевые возможности платформы (`v1.11.1`)
+## ✨ Ключевые возможности платформы (`v1.13.0`)
 
 - **🌐 Нативный Multi-Exit Каскад (`1 Entry → до 8 Exits`, `/panel/cascade`):** парные транки `:443` (`vless-tls-xhttp` + `vless-reality-vision`), выделенные `CASCADE-<SLUG>-*` инбаунды с мостом TT-B `socks5` (`auth=password`, `udp=true`), сохранение локальных сервисов, роль `Entry + Exit` (`--allow-on-entry`), редактирование выхода без бандла (`update-exit`), `CascadeTransaction` и `resync`.
 
@@ -276,8 +280,8 @@ sudo 3xui-work-sun inbound create-trusttunnel-suite --server-host vpn.example.co
 sudo 3xui-work-sun inbound create-ipv6 --json
 
 # Preflight и безопасное применение config.json
-3xui-work-sun preflight check-config --config /opt/3xui-pro-fork/panel/bin/config.json --auto-fix-freedom --json
-sudo 3xui-work-sun preflight apply-config --candidate /var/lib/3xui-work-sun/candidate.json --config /opt/3xui-pro-fork/panel/bin/config.json --bin-path /opt/3xui-pro-fork/panel/bin/xray-linux-amd64 --json
+3xui-work-sun preflight check-config --config /opt/3xui-work-sun/panel/bin/config.json --auto-fix-freedom --json
+sudo 3xui-work-sun preflight apply-config --candidate /var/lib/3xui-work-sun/candidate.json --config /opt/3xui-work-sun/panel/bin/config.json --bin-path /opt/3xui-work-sun/panel/bin/xray-linux-amd64 --json
 
 # Стандартизированные бэкапы и откат панели
 sudo 3xui-work-sun rollback --list --json

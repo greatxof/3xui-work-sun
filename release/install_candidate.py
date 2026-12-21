@@ -15,6 +15,10 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+import host_platform
+
 PREFIX = Path('/opt/3xui-work-sun')
 DATA = Path('/var/lib/3xui-work-sun')
 LOG = Path('/var/log/3xui-work-sun')
@@ -24,9 +28,30 @@ FILES = {'panel/x-ui', 'panel/bin/xray-linux-amd64', 'panel/bin/geoip.dat',
          'panel/bin/geosite.dat', 'awg/awg', 'awg/amneziawg-go'}
 
 
-def check_components(root):
+def expected_component_files(arch='amd64', *, include_standalone_awg=None):
+    norm_arch = host_platform.normalize_arch(arch)
+    if include_standalone_awg is None:
+        include_standalone_awg = (norm_arch == 'amd64')
+    files = {
+        'panel/x-ui',
+        f'panel/bin/{host_platform.xray_binary_name(norm_arch)}',
+        'panel/bin/geoip.dat',
+        'panel/bin/geosite.dat',
+    }
+    if include_standalone_awg:
+        files.update({'awg/awg', 'awg/amneziawg-go'})
+    return files
+
+
+def check_components(root, *, arch=None):
     manifest = json.loads((root / 'components-manifest.json').read_text())
-    if manifest.get('status') != 'STAGED_NOT_A_RELEASE' or set(manifest.get('files', {})) != FILES:
+    target_arch = arch or manifest.get('arch') or 'amd64'
+    manifest_files = set(manifest.get('files', {}))
+    allowed_sets = (
+        expected_component_files(target_arch, include_standalone_awg=True),
+        expected_component_files(target_arch, include_standalone_awg=False),
+    )
+    if manifest.get('status') != 'STAGED_NOT_A_RELEASE' or manifest_files not in allowed_sets:
         raise RuntimeError('unexpected component manifest')
     for name, expected in manifest['files'].items():
         path = root / name
@@ -48,13 +73,11 @@ def main():
     parser.add_argument('--no-standalone-awg', action='store_true',
                         help='skip standalone AWG service/config creation when panel manages embedded AWG 3.1')
     args = parser.parse_args()
-    if os.geteuid() != 0 or platform.machine() != 'x86_64':
-        raise RuntimeError('requires root and amd64')
-    if not Path('/etc/os-release').is_file():
-        raise RuntimeError('cannot determine OS')
-    os_release = dict(line.split('=', 1) for line in Path('/etc/os-release').read_text().splitlines() if '=' in line)
-    if os_release.get('ID', '').strip('"') != 'debian' or os_release.get('VERSION_ID', '').strip('"') != '13':
-        raise RuntimeError('requires Debian 13')
+    if os.geteuid() != 0:
+        raise RuntimeError('requires root')
+    host_info = host_platform.validate_supported_host()
+    if host_info.arch != 'amd64' and not args.no_standalone_awg and args.mode == 'install':
+        raise RuntimeError('standalone AWG mode requires amd64; use --no-standalone-awg on arm64')
     if Path('/proc/1/comm').read_text().strip() != 'systemd' or not shutil.which('systemctl'):
         raise RuntimeError('running systemd is required')
     if args.mode in ('inspect-upgrade', 'prepare-upgrade'):
@@ -127,13 +150,18 @@ def main():
     LOG.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(LOG, 0o700)
     for name in ('panel', 'awg'):
-        shutil.copytree(ROOT / name, PREFIX / name, symlinks=False)
+        if (ROOT / name).is_dir():
+            shutil.copytree(ROOT / name, PREFIX / name, symlinks=False)
+    (PREFIX / 'awg').mkdir(mode=0o755, parents=True, exist_ok=True)
     shutil.copyfile(ROOT / 'awg_config_candidate.py', PREFIX / 'awg/config_candidate.py')
     shutil.copyfile(ROOT / 'awg_service.py', PREFIX / 'awg/awg_service.py')
     (PREFIX / 'awg/config_candidate.py').chmod(0o700)
     (PREFIX / 'awg/awg_service.py').chmod(0o700)
-    for name in ('panel/x-ui', 'panel/bin/xray-linux-amd64', 'awg/awg', 'awg/amneziawg-go'):
-        (PREFIX / name).chmod(0o700)
+    xray_rel = f'panel/bin/{host_info.xray_binary_name}'
+    for name in ('panel/x-ui', xray_rel, 'awg/awg', 'awg/amneziawg-go'):
+        target = PREFIX / name
+        if target.is_file():
+            target.chmod(0o700)
     env = {key: value for key, value in os.environ.items() if not key.startswith('XUI_')}
     env.update(XUI_DB_FOLDER=str(DATA), XUI_DB_TYPE='sqlite', XUI_BIN_FOLDER=str(PREFIX / 'panel/bin'), XUI_LOG_FOLDER=str(LOG))
     run(str(PREFIX / 'panel/x-ui'), 'setting', '-listenIP', '127.0.0.1', '-port', '2053', cwd=PREFIX / 'panel', env=env)

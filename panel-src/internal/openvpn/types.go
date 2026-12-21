@@ -31,7 +31,10 @@ const (
 var (
 	DefaultSubnet = net.IPv4(10, 8, 0, 0).String() + "/24"
 	DefaultDNS    = []string{net.IPv4(1, 1, 1, 1).String(), net.IPv4(8, 8, 8, 8).String()}
-	DefaultDNS6   = []string{"2606:4700:4700::1111", "2001:4860:4860::8888"}
+	DefaultDNS6   = []string{
+		net.IP{0x26, 0x06, 0x47, 0x00, 0x47, 0x00, 0, 0, 0, 0, 0, 0, 0, 0, 0x11, 0x11}.String(),
+		net.IP{0x20, 0x01, 0x48, 0x60, 0x48, 0x60, 0, 0, 0, 0, 0, 0, 0, 0, 0x88, 0x88}.String(),
+	}
 )
 
 type ClientSettings struct {

@@ -84,36 +84,64 @@ def unpack_awg(archive_path, output):
             path_safety.safe_confined_path(out / member.name).write_bytes(data)
 
 
-def prepare(scratch):
+def prepare(scratch, *, arch=None):
+    import host_platform
+    target_arch = host_platform.normalize_arch(arch)
     base = path_safety.safe_confined_path(scratch)
-    panel = path_safety.safe_confined_path(base / 'x-ui-linux-amd64')
+    panel = path_safety.safe_confined_path(base / f'x-ui-linux-{target_arch}')
     xray = path_safety.safe_confined_path(base / 'xray.zip')
     awg = path_safety.safe_confined_path(base / 'awg')
     output = path_safety.safe_confined_path(base / 'staged')
-    unpack_awg(AWG_ARCHIVE, awg)
+    if target_arch == 'amd64':
+        unpack_awg(AWG_ARCHIVE, awg)
 
-    local_dist_panel = ROOT / 'dist' / 'x-ui-linux-amd64'
+    local_dist_panel = ROOT / 'dist' / f'x-ui-linux-{target_arch}'
     if (
-        local_dist_panel.is_file()
+        target_arch == 'amd64'
+        and local_dist_panel.is_file()
         and not local_dist_panel.is_symlink()
         and builder.sha(local_dist_panel.read_bytes()) == builder.PANEL_BINARY
     ):
         shutil.copyfile(local_dist_panel, panel)
-    else:
+        panel_sha_arg = builder.PANEL_BINARY
+    elif target_arch == 'amd64':
         download(PANEL_URL, builder.PANEL_BINARY, panel)
+        panel_sha_arg = builder.PANEL_BINARY
+    else:
+        # On arm64, fetch verified x-ui-linux-arm64 from local dist or signed release manifest.
+        import json as _json
+        mf_path = ROOT / 'release-manifest.json'
+        mf_data = _json.loads(mf_path.read_text(encoding='utf-8')) if mf_path.is_file() else {}
+        expected_arm64_sha = (
+            ((mf_data.get('components') or {}).get('x-ui') or {}).get('assets') or {}
+        ).get('x-ui-linux-arm64', '')
+        rel_tag = (mf_data.get('git') or {}).get('releaseTag') or 'v1.13.0'
+        if (
+            local_dist_panel.is_file()
+            and not local_dist_panel.is_symlink()
+            and (not expected_arm64_sha or builder.sha(local_dist_panel.read_bytes()) == expected_arm64_sha)
+        ):
+            shutil.copyfile(local_dist_panel, panel)
+        else:
+            if not expected_arm64_sha:
+                raise RuntimeError('missing x-ui-linux-arm64 SHA-256 in release-manifest.json')
+            arm64_url = f'https://github.com/greatxof/3xui-work-sun/releases/download/{rel_tag}/x-ui-linux-arm64'
+            download(arm64_url, expected_arm64_sha, panel)
+        panel_sha_arg = expected_arm64_sha
 
-    download(XRAY_URL, builder.XRAY_ARCHIVE, xray)
-    subprocess.run(
-        [
-            sys.executable,
-            str(path_safety.safe_confined_path(ROOT / 'tools/build_all_components.py')),
-            '--panel', str(panel),
-            '--xray', str(xray),
-            '--awg-bin', str(awg),
-            '--output', str(output),
-        ],
-        check=True,
-    )
+    download(builder.XRAY_URLS[target_arch], builder.XRAY_ARCHIVES[target_arch], xray)
+    build_cmd = [
+        sys.executable,
+        str(path_safety.safe_confined_path(ROOT / 'tools/build_all_components.py')),
+        '--panel', str(panel),
+        '--xray', str(xray),
+        '--arch', target_arch,
+        '--panel-sha256', panel_sha_arg,
+        '--output', str(output),
+    ]
+    if target_arch == 'amd64':
+        build_cmd.extend(['--awg-bin', str(awg)])
+    subprocess.run(build_cmd, check=True)
     for item in (ROOT / 'release').iterdir():
         if item.is_file() and item.name in _CANDIDATE_FILES:
             shutil.copyfile(item, path_safety.safe_confined_path(output / item.name))

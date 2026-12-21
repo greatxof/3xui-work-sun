@@ -26,6 +26,7 @@ if str(RELEASE_DIR) not in sys.path:
 
 import backup_candidate as backup
 import finalmask_presets
+import host_platform
 import path_safety
 import recovery_journal
 import release_contract as contract
@@ -588,10 +589,12 @@ def stage_work_sun_components(
         sys.path.insert(0, tools_dir)
     import fetch_preview_components
 
-    staged = fetch_preview_components.prepare(scratch_dir)
+    target_arch = detect_host_arch()
+    staged = fetch_preview_components.prepare(scratch_dir, arch=target_arch)
     expected_sha = _expected_work_sun_panel_sha(
         manifest_path or (repo_root / 'release-manifest.json'),
         repo_root=repo_root,
+        arch=target_arch,
     )
     if not expected_sha and panel_binary is None:
         return staged, '3.11.0', 'upstream-baseline'
@@ -604,6 +607,7 @@ def stage_work_sun_components(
         panel_binary=panel_binary,
         release_tag=release_tag,
         github_repo=github_repo,
+        arch=target_arch,
     )
     if not source_label:
         return staged, '3.11.0', 'upstream-baseline'
@@ -870,17 +874,8 @@ def preflight_system(
     check_ports=(),
 ):
     if os.name != 'posix' or os.geteuid() != 0:
-        raise RuntimeError('root on Debian 13 amd64 is required')
-    if platform.machine() != 'x86_64':
-        raise RuntimeError(f'unsupported architecture: {platform.machine()} (x86_64 required)')
-    os_release = Path('/etc/os-release')
-    if not os_release.is_file():
-        raise RuntimeError('missing /etc/os-release')
-    info = dict(
-        line.split('=', 1) for line in os_release.read_text(encoding='utf-8').splitlines() if '=' in line
-    )
-    if info.get('ID', '').strip('"') != 'debian' or info.get('VERSION_ID', '').strip('"') != '13':
-        raise RuntimeError('Debian 13 is required')
+        raise RuntimeError('root on Debian 13 or Ubuntu 24.04/26.04 LTS is required')
+    host_platform.validate_supported_host()
     if Path('/proc/1/comm').read_text(encoding='utf-8').strip() != 'systemd' or not shutil.which('systemctl'):
         raise RuntimeError('running systemd is required')
 

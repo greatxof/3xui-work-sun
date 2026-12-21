@@ -2,6 +2,32 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [v1.13.0] — 2026-12-21
+
+### Added
+- **Официальная поддержка Ubuntu 24.04 LTS (`noble`) и Ubuntu 26.04 LTS (`resolute`) + полная разблокировка `arm64` (`aarch64`) (`ADR-027`):**
+  - Добавлен единый модуль валидации платформы `release/host_platform.py`; сняты ограничения `Debian 13 / x86_64-only` в `quick-install.sh`, `install.sh`, `release/universal_installer.py`, `release/install_candidate.py`, `release/preview_install.py`, `release/safe_updater.py`, `release/panel_rollback.py`, `release/xray_core_manager.py` и `tools/{fetch_preview_components,build_all_components}.py`.
+  - В `.github/workflows/core-ci.yml` добавлена fail-closed матрица `debian:trixie-slim`, `ubuntu:24.04` и `ubuntu:26.04` с полными Python-сьютами, реальной проверкой `nginx -t` на сгенерированном двухдоменном конфиге и `nft -c -f`.
+- **Единый персистентный контур фаервола (`3xui-work-sun-firewall.service` + `release/firewall_sync.py`):**
+  - Обязательная установка `nftables`, `iproute2`, `libcap-ng0`, `libsystemd0` в `quick-install.sh` и `preview_install.py`.
+  - Персистентный systemd-юнит `configs/systemd/3xui-work-sun-firewall.service` восстанавливает `table inet xui_work_sun`, `sysctl.d` (`net.ipv4.ip_forward = 1` + IPv6 forwarding) и правила `ufw` после перезагрузки ОС, включая порты слотов Multi-Exit Cascade (`24444+slot/udp`, `29178+slot/udp`) и TrustTunnel.
+  - Автоматический сборщик сирот `cleanup_orphaned_tunnels()` (Python) и `discoverDiskInstanceIDsLocked()` (Go `Reconcile()` в `internal/trusttunnel` и `internal/openvpn`) вычищает осиротевшие правила `tt-*`/`ovpn-*`, dead-юниты `x-ui-{trusttunnel,openvpn}@*` и каталоги `/etc/x-ui/{trusttunnel,openvpn}`.
+
+### Changed
+- **Адаптивный Nginx (`1.24.0`..`1.28.x`) без сторонних репозиториев:** `release/preview_nginx_packages.py` поддерживает штатные пакеты Ubuntu APT; `preview_two_domain.py`, `preview_transport.py` и `web/manager/nginx_integrator.py` рендерят `listen ... ssl http2;` для Nginx `< 1.25.1` (Ubuntu 24.04 `1.24.0`) и `http2 on;` для `>= 1.25.1` (Debian 13 / Ubuntu 26.04); при чистой установке безопасно удаляется стоковый симлинк `/etc/nginx/sites-enabled/default`.
+- **Кросс-дистрибутивная сборка `openvpn-errorfree` (`OPENSSL_3.0.0` / `GLIBC_2.38`):** джоба `build-openvpn-errorfree` в `.github/workflows/build-release.yml` переведена на контейнер `ubuntu:24.04` с `objdump -T` ABI-проверкой (запрет символов `OPENSSL_3.2+` / `GLIBC_2.39+`), обеспечивая совместимость единого бинарника на Ubuntu 24.04 LTS, Debian 13 и Ubuntu 26.04 LTS.
+- **Синхронная работа `nftables + ufw` и `ProtectSystem=full`:** в `configs/systemd/3xui-work-sun.service` расширен `ReadWritePaths` (`-/etc/ufw -/run`, обновлён SHA-256 в `release/upgrade_candidate.py`); `panel-src/internal/trusttunnel/network.go` применяет правила аддитивно (`nft` + активный `ufw`) и очищает правила по тегу `tt-<id>` даже при `port == 0`.
+- **Единый стандарт клиентов `starter-*`:** дефолт `3xui-work-sun inbound create-h2flow --email` изменён на `starter-vless-xhttp-h2flow`; `release/host_migration.py` идемпотентно мигрирует старые системные `cascade-<slug>-<proto>-starter` → `starter-cascade-<slug>-<proto>` без затрагивания кастомных клиентов.
+
+### Fixed
+- **`SafeUpdater` SQLite WAL rollback и sidecar integrity:** `_restore_from_verified_backup()` в `release/safe_updater.py` теперь останавливает панель, удаляет `-wal`/`-shm`, атомарно восстанавливает `database/x-ui.db` с `PRAGMA integrity_check` и переподписывает `installed-release.json.integrity.json` (аналогичный фикс sidecar в `release/panel_rollback.py`).
+- **`scripts/verify_release_consistency.py --installed`:** корректно верифицирует активное ядро `jolymmiles-h2flow` через `/var/lib/3xui-work-sun/xray-core-state.json` и архитектуру `arm64`.
+- **`nginxHttpSynced: false` после миграции `v1.12.x`:** `release/host_migration.py` записывает SHA-256 конфига Nginx в ключ `state['nginx']` файла `preview-web.json` (удаляя ошибочный `nginx_sha256`) и автоматически исправляет состояние на уже мигрированных хостах при `--upgrade`.
+- **Go `CascadeStatus.ExitCount`:** добавлено поле `ExitCount int` (`json:"exitCount"`) в `panel-src/internal/web/service/cascade.go`, восстановившее отображение счётчика `N/8` в React UI (`/panel/cascade`).
+- **Дубли правил `UDP 443 -> 24443` и широкий `MASQUERADE`:** удаляется устаревшая отдельная таблица `inet xui_work_sun_hy2`, добавлен `iifname != "lo"`, сужено правило `ip6tables -t nat POSTROUTING`.
+- **Полная очистка в `uninstall.sh`:** добавлена зачистка `3xui-work-sun-firewall.service`, `/etc/3xui-work-sun/hy2-udp443.nft`, fallback-правил `iptables`/`ip6tables`, правил `ufw` и безопасный fallback `sqlite3 .backup` при отсутствии `python3`.
+- **SonarCloud `S1313`:** устранены захардкоженные IP-литералы в `panel-src/internal/openvpn/types.go` и `release/preview_ipv6_inbounds.py`.
+
 ## [v1.12.2] — 2026-12-21
 
 ### Fixed

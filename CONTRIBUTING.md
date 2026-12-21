@@ -29,7 +29,7 @@
    [необязательное тело коммита: что и почему изменено, без воды]
    ```
    - Допустимые `<type>`: `feat`, `fix`, `security`, `perf`, `refactor`, `test`, `docs`, `build`, `ci`, `chore`, `release`.
-   - Примеры `<scope>`: `panel`, `cascade`, `openvpn`, `trusttunnel`, `awg`, `ipv6`, `sub`, `installer`, `uninstall`, `web`, `sonar`, `handoff`, `v1.11.1`.
+   - Примеры `<scope>`: `panel`, `cascade`, `openvpn`, `trusttunnel`, `awg`, `ipv6`, `sub`, `installer`, `uninstall`, `ubuntu`, `firewall`, `web`, `sonar`, `handoff`, `v1.13.0`.
 2. **Криптографическое подписание:**
    - Все коммиты и релизные теги подписываются ключом разработчика (`commit.gpgsign=true`, `tag.gpgsign=true`, SSH или GPG — см. [SECURITY.md](SECURITY.md)).
 3. **Атомарность и самодостаточность:**

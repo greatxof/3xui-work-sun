@@ -778,28 +778,29 @@ check_host_prereqs() {
   if [[ ! -f /etc/os-release ]]; then
     die "Missing /etc/os-release; Debian 13 (or Debian/Ubuntu for --upgrade) required."
   fi
-  if ! grep -Eq '^ID=(debian|ubuntu)$' /etc/os-release; then
-    die "Unsupported OS; Debian 13 (amd64) or Debian/Ubuntu is required."
+  if [[ ! -f /etc/os-release ]]; then
+    die "Missing /etc/os-release; Debian 13 (trixie), Ubuntu 24.04 LTS (noble), or Ubuntu 26.04 LTS (resolute) is required."
+  fi
+  local os_supported=0
+  if grep -Eq '^ID=debian$' /etc/os-release && grep -Eq '^VERSION_ID="?13"?$' /etc/os-release; then
+    os_supported=1
+  elif grep -Eq '^ID=ubuntu$' /etc/os-release && grep -Eq '^VERSION_ID="?(24\.04|26\.04)"?$' /etc/os-release; then
+    os_supported=1
+  fi
+  if (( os_supported != 1 )); then
+    die "Unsupported OS; Debian 13 (trixie), Ubuntu 24.04 LTS (noble), or Ubuntu 26.04 LTS (resolute) is required."
   fi
   local arch
   arch="$(uname -m)"
   if [[ "${arch}" != "x86_64" && "${arch}" != "aarch64" ]]; then
     die "Unsupported CPU architecture '${arch}' (expected x86_64 or aarch64)."
   fi
-  if [[ "${MODE}" == "install" && "${arch}" != "x86_64" ]]; then
-    die "Full 6-inbound clean install requires Debian 13 x86_64 (amd64); detected '${arch}'."
-  fi
-  if [[ "${MODE}" == "install" ]]; then
-    if ! grep -Eq '^ID=debian$' /etc/os-release || ! grep -Eq '^VERSION_ID="?13"?$' /etc/os-release; then
-      die "Clean install requires Debian 13 (trixie) amd64."
-    fi
-  fi
 }
 
 ensure_base_tools() {
   local missing=()
   local tool
-  for tool in curl python3 tar gzip openssl sqlite3; do
+  for tool in curl python3 tar gzip openssl sqlite3 nft ip; do
     if ! command -v "${tool}" >/dev/null 2>&1; then
       missing+=("${tool}")
     fi
@@ -811,7 +812,7 @@ ensure_base_tools() {
     log_info "Installing missing base tools via apt-get: ${missing[*]}"
     DEBIAN_FRONTEND=noninteractive apt-get update -qq
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      ca-certificates curl git python3 sqlite3 openssl tar gzip
+      ca-certificates curl git python3 sqlite3 openssl tar gzip nftables iproute2 libcap-ng0 libsystemd0
   fi
 }
 
@@ -886,7 +887,7 @@ sync_runtime_modules() {
     chmod 0644 "${OPT_WORK_SUN}/configs/release/release-signing-pub.pem"
   fi
   local svc_unit
-  for svc_unit in 3xui-work-sun.service 3xui-work-sun-awg.service x-ui-openvpn@.service x-ui-trusttunnel@.service; do
+  for svc_unit in 3xui-work-sun.service 3xui-work-sun-awg.service 3xui-work-sun-firewall.service x-ui-openvpn@.service x-ui-trusttunnel@.service; do
     if [[ -f "${src_repo}/configs/systemd/${svc_unit}" ]]; then
       cp -f "${src_repo}/configs/systemd/${svc_unit}" "${OPT_WORK_SUN}/configs/systemd/${svc_unit}"
       chmod 0644 "${OPT_WORK_SUN}/configs/systemd/${svc_unit}"
@@ -2540,6 +2541,11 @@ main() {
 
   validate_version_tag "${TARGET_VERSION}"
   if (( DRY_RUN == 1 )); then
+    if [[ -z "${XUI_TEST_SKIP_PREREQS:-}" && -f /etc/os-release ]]; then
+      if [[ "$(uname -m)" != "x86_64" && "$(uname -m)" != "aarch64" ]]; then
+        die "Unsupported CPU architecture '$(uname -m)' (expected x86_64 or aarch64)."
+      fi
+    fi
     print_dry_run_plan
     exit 0
   fi

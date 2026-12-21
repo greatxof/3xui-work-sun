@@ -94,6 +94,20 @@ def render_multi_domain_nginx_config(
 ) -> str:
     """Render Mode 2 multi-domain placeholder virtual hosts from explicit domainMap."""
     template = MULTI_TEMPLATE.read_text(encoding='utf-8')
+    try:
+        import preview_nginx_packages as _nginx_pkgs
+        use_http2_dir = _nginx_pkgs.supports_http2_directive()
+    except ImportError:  # pragma: no cover
+        try:
+            from release import preview_nginx_packages as _nginx_pkgs
+            use_http2_dir = _nginx_pkgs.supports_http2_directive()
+        except ImportError:
+            use_http2_dir = True
+    tls_listen = (
+        f'listen 127.0.0.1:{https_port} ssl;\n    http2 on;'
+        if use_http2_dir
+        else f'listen 127.0.0.1:{https_port} ssl http2;'
+    )
     blocks = []
     for host in sorted(domain_map):
         entry = domain_map[host]
@@ -113,8 +127,7 @@ def render_multi_domain_nginx_config(
     location / {{ return 308 https://{host}$request_uri; }}
 }}
 server {{
-    listen 127.0.0.1:{https_port} ssl;
-    http2 on;
+    {tls_listen}
     port_in_redirect off;
     server_name {host};
     ssl_certificate {cert};

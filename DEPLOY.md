@@ -9,9 +9,9 @@
 | Окружение | ОС / Платформа | Назначение и особенности |
 |---|---|---|
 | **Local Dev** | Linux / macOS / Windows (WSL2 / PowerShell) | Разработка кода `panel-src/`, `release/`, `web/`, запуск оффлайн unit-тестов, статического анализа и локальная сборка артефактов. Без мутации хостового `systemd`/`nftables`. |
-| **Lab / Staging VM** | Одноразовая VM **Debian 13 (`trixie`)** `amd64` / `arm64` (QEMU/KVM или облачный стенд) | Предрелизная проверка `quick-install.sh`, `--upgrade`, `--ipv6 enable`, `SafeUpdater` (`H04`), матрицы MTU и аварийного восстановления до выкатки на боевые узлы. |
-| **Production VPS (`server`)** | **Debian 13 (`trixie`, `systemd`)**, `amd64` или `arm64`, `>= 512 MiB` свободно на диске, `>= 128 MiB` RAM | Боевой VPN-сервер с публичным IPv4 (и опционально глобальным IPv6 `/64`), двумя DNS-записями (`MAIN_DOMAIN` и `SUB_DOMAIN`), ACME TLS, панелью `x-ui` и 9 базовыми протоколами (12 стартовых IPv4 инбаундов при `suite` / 9 при `single`, плюс 5 IPv6 при `--ipv6 enable` = до 17 инбаундов). |
-| **RU-Relay Node (`ru-relay`)** | **Debian 13 (`trixie`, `systemd`)** | Минимальный транзитный ретранслятор TCP/UDP `:443` (`Nginx stream`) перед зарубежным `Production VPS` без локальной панели, БД и сертификатов. |
+| **Lab / Staging VM** | Одноразовая VM **Debian 13 (`trixie`)**, **Ubuntu 24.04 LTS (`noble`)** или **Ubuntu 26.04 LTS (`resolute`)** (`amd64` / `arm64`) | Предрелизная проверка `quick-install.sh`, `--upgrade`, `--ipv6 enable`, `SafeUpdater` (`H04`), матрицы MTU и аварийного восстановления до выкатки на боевые узлы. |
+| **Production VPS (`server`)** | **Debian 13 (`trixie`)**, **Ubuntu 24.04 LTS (`noble`)** или **Ubuntu 26.04 LTS (`resolute`)** (`systemd`, `amd64` или `arm64`, `>= 512 MiB` свободно на диске, `>= 128 MiB` RAM) | Боевой VPN-сервер с публичным IPv4 (и опционально глобальным IPv6 `/64`), двумя DNS-записями (`MAIN_DOMAIN` и `SUB_DOMAIN`), ACME TLS, панелью `x-ui`, единым персистентным фаерволом `3xui-work-sun-firewall.service` (`nftables` + `ufw`) и 9 базовыми протоколами (12 стартовых IPv4 инбаундов при `suite` / 9 при `single`, плюс 5 IPv6 при `--ipv6 enable` = до 17 инбаундов). |
+| **RU-Relay Node (`ru-relay`)** | **Debian 13 (`trixie`)** / **Ubuntu 24.04 LTS** / **Ubuntu 26.04 LTS** (`systemd`) | Минимальный транзитный ретранслятор TCP/UDP `:443` (`Nginx stream`) перед зарубежным `Production VPS` без локальной панели, БД и сертификатов. |
 
 ---
 
@@ -81,7 +81,7 @@ git push origin main
 rm -rf /tmp/release-vX.Y.Z
 ```
 
-### Контур Б. Деплой и обновление на целевом VPS (Debian 13)
+### Контур Б. Деплой и обновление на целевом VPS (Debian 13 / Ubuntu 24.04 LTS / Ubuntu 26.04 LTS)
 
 *(В примерах ниже используются исключительно RFC-заглушки `example.com`, `sub.example.com`, `198.51.100.10`, `2001:db8::10`).*
 
@@ -101,10 +101,14 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
 # 4. Безопасное идемпотентное обновление (или пиннинг версии / контролируемый даунгрейд):
 # ВАЖНО для каскадных пар: всегда обновляйте сначала Exit-узлы, затем Entry-узел!
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade
-# Фиксация точного подписанного тега (fail-closed):
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade --version v1.11.1
+# Фиксация точного подписанного тега (fail-closed) и опции фонового воркера (ADR-026):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade --version v1.13.0
+# Синхронный вывод без detached-воркера / проверка статуса / повторное подключение:
+sudo bash quick-install.sh --upgrade --foreground --verbose
+sudo bash quick-install.sh --status
+sudo bash quick-install.sh --attach
 # Контролируемый даунгрейд с предварительным SQLite-бэкапом:
-curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade --version v1.11.0 --allow-downgrade
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- --upgrade --version v1.12.2 --allow-downgrade
 
 # 5. Развёртывание Multi-Exit каскада (1 Entry -> до 8 Exits, ADR-022 / ADR-023):
 # Вариант A — из браузера через панель: откройте раздел «Каскад» (/panel/cascade) на Exit VPS,

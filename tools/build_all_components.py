@@ -20,6 +20,14 @@ PANEL_URL = 'https://github.com/greatxof/3xui-work-sun/releases/download/v1.1.0/
 PANEL_BINARY = '661a47a75bae7a661b53e574565718cb4f325dca721f74b87e45da9f64f7a4dc'
 XRAY_URL = 'https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-64.zip'
 XRAY_ARCHIVE = 'b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82'
+XRAY_URLS = {
+    'amd64': XRAY_URL,
+    'arm64': 'https://github.com/XTLS/Xray-core/releases/download/v26.11.9/Xray-linux-arm64-v8a.zip',
+}
+XRAY_ARCHIVES = {
+    'amd64': XRAY_ARCHIVE,
+    'arm64': '64ed6858982a7f5eb85d88b811089063bd4f17561f4c8f44e0f1dc8e6f6430be',
+}
 AWG_BINARIES = {
     'awg': 'a604430b4b85e1cfb2e5a9fbd3ca0219e5cd1a0a0173243c0a4201332b522d28',
     'amneziawg-go': 'fdfee29667271d584be54459a100c53e91772ca55585d3f214d173d98ef13b59',
@@ -28,6 +36,7 @@ GEODATA_NAMES = ('geoip.dat', 'geosite.dat')
 _EXECUTABLE_COMPONENTS = frozenset({
     'panel/x-ui',
     'panel/bin/xray-linux-amd64',
+    'panel/bin/xray-linux-arm64',
     'awg/awg',
     'awg/amneziawg-go',
 })
@@ -135,7 +144,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--panel', type=Path, required=True)
     p.add_argument('--xray', type=Path, required=True)
-    p.add_argument('--awg-bin', type=Path, required=True)
+    p.add_argument('--awg-bin', type=Path, required=False, default=None)
     p.add_argument('--output', type=Path, required=True)
     p.add_argument('--arch', choices=('amd64', 'arm64'), default='amd64')
     p.add_argument('--panel-sha256', default=PANEL_BINARY)
@@ -145,28 +154,35 @@ def main():
 
     panel_path = path_safety.safe_confined_path(a.panel)
     xray_path = path_safety.safe_confined_path(a.xray)
-    awg_dir = path_safety.safe_confined_path(a.awg_bin)
+    awg_dir = path_safety.safe_confined_path(a.awg_bin) if a.awg_bin is not None else None
     out_dir = path_safety.safe_confined_path(a.output)
 
     if out_dir.exists():
         raise ValueError('output must not already exist')
-    verify(xray_path.read_bytes(), XRAY_ARCHIVE, 'Xray archive')
+    expected_xray_archive = XRAY_ARCHIVES[a.arch]
+    verify(xray_path.read_bytes(), expected_xray_archive, 'Xray archive')
     with zipfile.ZipFile(xray_path) as zf:
         xray = zf.read('xray')
         panel, geoip, geosite = _read_panel_and_geodata(panel_path, zf, expected_panel_sha=a.panel_sha256)
 
+    xray_rel = f'panel/bin/xray-linux-{a.arch}'
     components = {
         'panel/x-ui': panel,
-        'panel/bin/xray-linux-amd64': xray,
+        xray_rel: xray,
         'panel/bin/geoip.dat': geoip,
         'panel/bin/geosite.dat': geosite,
     }
-    for name, expected in AWG_BINARIES.items():
-        data = path_safety.safe_confined_path(awg_dir / name).read_bytes()
-        verify(data, expected, name)
-        components['awg/' + name] = data
-    for name in _EXECUTABLE_COMPONENTS:
-        target_arch = a.arch if name == 'panel/x-ui' else 'amd64'
+    if awg_dir is not None:
+        for name, expected in AWG_BINARIES.items():
+            data = path_safety.safe_confined_path(awg_dir / name).read_bytes()
+            verify(data, expected, name)
+            components['awg/' + name] = data
+    elif a.arch == 'amd64':
+        raise ValueError('--awg-bin is required on amd64')
+    for name in list(components):
+        if name not in _EXECUTABLE_COMPONENTS:
+            continue
+        target_arch = a.arch if name in ('panel/x-ui', xray_rel) else 'amd64'
         elf(components[name], name, arch=target_arch)
 
     out_dir.mkdir(parents=True)
@@ -178,13 +194,14 @@ def main():
 
     manifest = {
         'status': 'STAGED_NOT_A_RELEASE',
+        'arch': a.arch,
         'panel': '3.11.0-work-sun',
         'xray': '26.11.9',
         'awg_runtime': '3.1.20260828',
         'awg_tools': '3.1.20260812',
         'sources': {
             'panel': {'url': PANEL_URL, 'sha256': PANEL_BINARY},
-            'xray': {'url': XRAY_URL, 'sha256': XRAY_ARCHIVE},
+            'xray': {'url': XRAY_URLS[a.arch], 'sha256': expected_xray_archive},
             'awg_runtime': {'commit': 'b5928efb6ca19f0153958460c3d141f04abc5c2e', 'source_sha256': '10bf7458e090bf52f87df27adcd3904a60e4d17fab844d9415e46379147f1ab4'},
             'awg_tools': {'commit': 'ee0f0a9aa34ff0a0da4b3433b9512781cfe02843', 'source_sha256': '22438f231d39ea27e4bdc69707ec3103357f3cecc9ad3eecba18a61e5b39c9b9'},
         },

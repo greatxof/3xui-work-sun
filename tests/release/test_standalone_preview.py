@@ -69,7 +69,7 @@ class PinnedNginxContracts(unittest.TestCase):
             '1.26.3-4+deb13u1',
             '1.26.4-1+deb13u1',
         ):
-            self.assertTrue(nginx.is_supported_version(valid), valid)
+            self.assertTrue(nginx.is_supported_version(valid, os_id='debian', version_id='13'), valid)
         for invalid in (
             '',
             '1.26.3-3',
@@ -78,12 +78,12 @@ class PinnedNginxContracts(unittest.TestCase):
             '1.27.1-1~trixie',
             '1.26.3-1~bookworm',
         ):
-            self.assertFalse(nginx.is_supported_version(invalid), invalid)
+            self.assertFalse(nginx.is_supported_version(invalid, os_id='debian', version_id='13'), invalid)
 
     def test_missing_packages_and_installed_security_upgrade(self):
         absent = mock.Mock(returncode=1, stdout='')
         with mock.patch.object(nginx.subprocess, 'run', return_value=absent):
-            self.assertEqual(tuple(nginx.missing()), nginx.REQUIRED_PACKAGES)
+            self.assertEqual(tuple(nginx.missing(os_id='debian', version_id='13')), nginx.REQUIRED_PACKAGES)
         upgraded = mock.Mock(returncode=0, stdout='installed\t1.26.3-3+deb13u12')
         with mock.patch.object(nginx.subprocess, 'run', return_value=upgraded):
-            self.assertEqual(nginx.missing(), [])
+            self.assertEqual(nginx.missing(os_id='debian', version_id='13'), [])

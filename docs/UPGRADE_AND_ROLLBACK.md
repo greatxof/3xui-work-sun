@@ -58,8 +58,8 @@ sudo ./upgrade.sh \
   --bundle-dir /path/to/bundle \
   --manifest /path/to/release-manifest.json \
   --sig /path/to/release-manifest.json.sig \
-  --prefix /opt/3xui-pro-fork \
-  --panel-unit 3xui-pro-fork.service \
+  --prefix /opt/3xui-work-sun \
+  --panel-unit 3xui-work-sun.service \
   --dry-run
 
 # Живое атомарное обновление
@@ -67,8 +67,8 @@ sudo ./upgrade.sh \
   --bundle-dir /path/to/bundle \
   --manifest /path/to/release-manifest.json \
   --sig /path/to/release-manifest.json.sig \
-  --prefix /opt/3xui-pro-fork \
-  --panel-unit 3xui-pro-fork.service
+  --prefix /opt/3xui-work-sun \
+  --panel-unit 3xui-work-sun.service
 ```
 
 ## 3. Защита от подмены и принудительный ручной откат
@@ -77,10 +77,10 @@ sudo ./upgrade.sh \
 - Для осознанного отката администратором к конкретному проверенному снапшоту:
 
 ```bash
-ls -1 /var/backups/3xui-pro-fork/ /var/backups/3xui-work-sun/ 2>/dev/null
+ls -1 /var/backups/3xui-work-sun/ /var/backups/3xui-work-sun/ 2>/dev/null
 sudo python3 /opt/3xui-work-sun/release/safe_updater.py \
   --restore-backup <BACKUP_ID> \
   --confirm-restore \
-  --prefix /opt/3xui-pro-fork \
-  --panel-unit 3xui-pro-fork.service
+  --prefix /opt/3xui-work-sun \
+  --panel-unit 3xui-work-sun.service
 ```
