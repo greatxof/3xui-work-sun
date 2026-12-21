@@ -168,6 +168,7 @@ ui_run_step 1 1 "Mock systemd step" true
             self.assertIn('StandardError=null', argv_text)
             self.assertIn('KillMode=process', argv_text)
             self.assertIn('--collect', argv_text)
+            self.assertIn('/bash', argv_text)
             self.assertNotIn(dummy_token, argv_text)
 
     def test_secret_env_and_runner_files_cleaned_on_success_and_failure(self):

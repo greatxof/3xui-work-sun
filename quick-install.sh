@@ -2354,6 +2354,8 @@ launch_detached_worker() {
   write_worker_env_file "${w_env}"
   ( umask 077; : > "${LIVE_STREAM}"; chmod 0600 "${LIVE_STREAM}" )
 
+  local bash_bin
+  bash_bin="$(command -v bash 2>/dev/null || printf '/bin/bash')"
   local launch_rc=0
   if [[ "${backend}" == "systemd" ]]; then
     if command -v systemctl >/dev/null 2>&1; then
@@ -2369,11 +2371,11 @@ launch_detached_worker() {
       -p StandardInput=null \
       -p StandardOutput=null \
       -p StandardError=null \
-      "${w_script}" --_worker "${run_id}" "${RUNTIME_DIR}" || launch_rc=$?
+      "${bash_bin}" "${w_script}" --_worker "${run_id}" "${RUNTIME_DIR}" || launch_rc=$?
   elif [[ "${backend}" == "setsid" ]]; then
-    setsid "${w_script}" --_worker "${run_id}" "${RUNTIME_DIR}" </dev/null >/dev/null 2>&1 &
+    setsid "${bash_bin}" "${w_script}" --_worker "${run_id}" "${RUNTIME_DIR}" </dev/null >/dev/null 2>&1 &
   else
-    ( "${w_script}" --_worker "${run_id}" "${RUNTIME_DIR}" </dev/null >/dev/null 2>&1 ) &
+    ( "${bash_bin}" "${w_script}" --_worker "${run_id}" "${RUNTIME_DIR}" </dev/null >/dev/null 2>&1 ) &
   fi
 
   if (( launch_rc != 0 )); then
