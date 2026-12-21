@@ -5,7 +5,7 @@
     "panel/bin/geoip.dat": "a6271d3c96361d96156e6d3f7cf1550ef21b00d2f951deb772f464db91e89ac5",
     "panel/bin/geosite.dat": "e16ee9af893247f9c8b15c5259e5c0a6ae491b85ee351c22f1954e696ebb8997",
     "panel/bin/xray-linux-amd64": "e87bce586acdb9136aa5b1f1d9c8db9f1ea1d145b6d86368c7f6f662f9f6a66d",
-    "panel/x-ui": "7bfa8c0bb8d91c91d2cffe412ed74ae56acf94cb65f7c587a39d145679d2deeb"
+    "panel/x-ui": "fb7b3776334fce69299f90168c8c31377b69f89c7787088e6dbf561d07b3d345"
   },
   "compiler": {
     "go": "go1.27.3",
@@ -34,35 +34,9 @@
       "source": "debian13-apt-signed",
       "version": "1.26.3-3+deb13u11+"
     },
-    "openvpn-errorfree": {
-      "algorithm": "error-free",
-      "assets": {
-        "openvpn-errorfree-linux-amd64": "75a413d2357e8da8d54afb6e3dae69221132a52776f8c859482c6bfbbf37913f",
-        "openvpn-errorfree-linux-arm64": "0a00c849d0faca562c78286a762f40bfa87c3ad16f249d106158de37fc9f7494"
-      },
-      "binaryPath": "/usr/local/sbin/openvpn-errorfree",
-      "patchSource": "GubernievS/AntiZapret-VPN",
-      "sha256": "75a413d2357e8da8d54afb6e3dae69221132a52776f8c859482c6bfbbf37913f",
-      "version": "2.6-errorfree"
-    },
-    "trusttunnel-endpoint": {
-      "assets": {
-        "trusttunnel-endpoint-linux-amd64": "70e0349a55d977f6df8b14e476f8897aa2c1d8d5d441c3cba14f2039b8e35767",
-        "trusttunnel-endpoint-linux-arm64": "f089cbc3a16600a5d04431b0baaae8d603b41ccd13952da9a52366e4bd603ae9"
-      },
-      "binaryPath": "/usr/local/sbin/trusttunnel-endpoint",
-      "gpgFingerprint": "28645AC9776EC4C00BCE2AFC0FE641E7235E2EC6",
-      "sha256": "70e0349a55d977f6df8b14e476f8897aa2c1d8d5d441c3cba14f2039b8e35767",
-      "upstream": "TrustTunnel/TrustTunnel",
-      "version": "1.3.1"
-    },
     "x-ui": {
-      "assets": {
-        "x-ui-linux-amd64": "7bfa8c0bb8d91c91d2cffe412ed74ae56acf94cb65f7c587a39d145679d2deeb",
-        "x-ui-linux-arm64": "3aa492ad3ffc50aab88e00078fcf1ce5666e9ef8226093f0f792773965eca251"
-      },
       "binaryPath": "panel/x-ui",
-      "sha256": "7bfa8c0bb8d91c91d2cffe412ed74ae56acf94cb65f7c587a39d145679d2deeb",
+      "sha256": "fb7b3776334fce69299f90168c8c31377b69f89c7787088e6dbf561d07b3d345",
       "version": "3.11.0-work-sun"
     },
     "xray": {
@@ -133,13 +107,13 @@
       "users"
     ]
   },
-  "generatedAtUtc": "2026-12-20T15:22:23Z",
+  "generatedAtUtc": "2026-12-21T02:08:16Z",
   "git": {
-    "branch": "main",
-    "buildCommit": "876d2f6200726a054e5d9e49149cafee2a32e320",
-    "releaseTag": "v1.12.0",
+    "branch": "fix/quick-install-ssh-resilience",
+    "buildCommit": "f8d356dfc88c729b71446efb34ab98ec17c109f0",
+    "releaseTag": "v1.12.1",
     "repository": "https://github.com/greatxof/3xui-work-sun",
-    "sourceCommit": "876d2f6200726a054e5d9e49149cafee2a32e320"
+    "sourceCommit": "f8d356dfc88c729b71446efb34ab98ec17c109f0"
   },
   "project": "3xui-work-sun",
   "releaseFiles": {
@@ -150,7 +124,7 @@
     "configs/systemd/x-ui-openvpn@.service": "2bcd2f281affdb7db64d1c0badc1795411067b46aed55ec9967e5560432049b5",
     "configs/systemd/x-ui-trusttunnel@.service": "05c141163fa53ee4127d9474deafd208653e050d2b628ab52ce264bda619f3ac",
     "install.sh": "b2c8d38b221fc1e03a0ac45063c91e114aaafc993faee768f61a8acbeb151729",
-    "quick-install.sh": "16e59da59af94cd82ea003b83cf95cb973b39fff77698b062f1a8b790030bf39",
+    "quick-install.sh": "9ee7d4cf813f6d735b84637d3239f82ed2d0e9812d7e4097269ad59ecc381905",
     "release/awg_config_candidate.py": "db1c55707a0fcf1b3557a8a91ffab4dc9d4f900c1f6d4d63371320a733a06a7b",
     "release/awg_service.py": "fd2b9a8694ba067bafb83202e755fe685f699197fffe1e280266b6dd7a07938a",
     "release/backup_candidate.py": "1c1a77727ba1910ff064895e164712f2fcda8fb49cb93873e71fb33645263834",
@@ -221,7 +195,7 @@
     "web/manager/selector.py": "18a72a4249fd45742dc6eb833b3efbf7bbced5f32cc8f008926d2c024cebba23",
     "web/manager/validator.py": "183641edca680110b4b63437ec94b2c9b873bc531da192f41bdf8ade0c0a6e58"
   },
-  "releaseStatus": "RELEASED",
+  "releaseStatus": "CANDIDATE",
   "schemaVersion": 1,
   "signature": {
     "algorithm": "Ed25519",

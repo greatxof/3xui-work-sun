@@ -2,95 +2,122 @@
 # Public one-line bootstrap installer and in-place upgrader for 3xui-work-sun.
 set -euo pipefail
 
-REPO_OWNER="greatxof"
-REPO_NAME="3xui-work-sun"
-REPO_URL="https://github.com/${REPO_OWNER}/${REPO_NAME}.git"
-ARCHIVE_BASE="https://github.com/${REPO_OWNER}/${REPO_NAME}/archive"
+init_globals() {
+  REPO_OWNER="greatxof"
+  REPO_NAME="3xui-work-sun"
+  REPO_URL="https://github.com/${REPO_OWNER}/${REPO_NAME}.git"
+  ARCHIVE_BASE="https://github.com/${REPO_OWNER}/${REPO_NAME}/archive"
 
-OPT_WORK_SUN="/opt/3xui-work-sun"
-DATA_DIR="/var/lib/3xui-work-sun"
-LOG_DIR="/var/log/3xui-work-sun"
-INSTALL_LOG="${LOG_DIR}/install.log"
-ACCESS_CARD_OUT="/root/3xui-work-sun-access.txt"
-WRAPPER_BIN="/usr/local/bin/3xui-work-sun"
-OVPN_BIN="/usr/local/sbin/openvpn-errorfree"
-OVPN_DIR="/etc/x-ui/openvpn"
-TT_BIN="/usr/local/sbin/trusttunnel-endpoint"
-TT_DIR="/etc/x-ui/trusttunnel"
-SYSTEMD_DIR="/etc/systemd/system"
-DEFAULT_H2FLOW_PORT="10443"
-DEFAULT_OPENVPN_PORT="41194"
-DEFAULT_TRUSTTUNNEL_PORT="28443"
-DEFAULT_WEB_SITE="xonix"
-DEFAULT_BUNDLE_OUT="/root/h2flow-client-bundle.json"
-DEFAULT_OVPN_OUT="/root/starter-openvpn.ovpn"
-DEFAULT_TT_OUT="/root/starter-trusttunnel.toml"
+  OPT_WORK_SUN="/opt/3xui-work-sun"
+  DATA_DIR="/var/lib/3xui-work-sun"
+  LOG_DIR="${XUI_LOG_DIR:-/var/log/3xui-work-sun}"
+  INSTALL_LOG="${LOG_DIR}/install.log"
+  INSTALL_PREV_LOG="${LOG_DIR}/install.prev.log"
+  RUNTIME_DIR="${XUI_INSTALL_RUNTIME_DIR:-/run/3xui-work-sun}"
+  LOCK_FILE="${RUNTIME_DIR}/installer.lock"
+  STATUS_FILE="${RUNTIME_DIR}/status.json"
+  LIVE_STREAM="${RUNTIME_DIR}/live.stream"
+  DETACH_UNIT="3xui-work-sun-installer.service"
 
-MODE="install"
-CORE_PROFILE="jolymmiles-h2flow"
-CORE_EXPLICIT=0
-WITH_H2FLOW=1
-H2FLOW_EXPLICIT=0
-WITH_OPENVPN=1
-OPENVPN_EXPLICIT=0
-ENSURE_OPENVPN=0
-WITH_TRUSTTUNNEL=1
-TRUSTTUNNEL_EXPLICIT=0
-ENSURE_TRUSTTUNNEL=0
-NO_STARTER_INBOUNDS=0
-REALITY_MODE="auto"
-H2FLOW_PORT="${DEFAULT_H2FLOW_PORT}"
-OPENVPN_PORT="${DEFAULT_OPENVPN_PORT}"
-OPENVPN_PORT_EXPLICIT=0
-TRUSTTUNNEL_PORT="${DEFAULT_TRUSTTUNNEL_PORT}"
-TRUSTTUNNEL_PORT_EXPLICIT=0
-TRUSTTUNNEL_PROFILE="suite"
-TRUSTTUNNEL_DECOY_SNI=""
-TRUSTTUNNEL_MUX443_SNI=""
-BRANCH="main"
-BRANCH_EXPLICIT=0
-TARGET_VERSION="${XUI_VERSION:-latest}"
-RESOLVED_RELEASE_TAG=""
-ROLLBACK_TARGET=""
-ASSUME_YES=0
-ALLOW_DOWNGRADE=0
-PURGE_ACME=0
-PURGE_BACKUPS=0
-DRY_RUN=0
-VERBOSE=0
-INSTALL_STARTED_EPOCH="$(date +%s 2>/dev/null || echo 0)"
-UI_IS_TTY=0
-if [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
-  UI_IS_TTY=1
-fi
+  ACCESS_CARD_OUT="/root/3xui-work-sun-access.txt"
+  WRAPPER_BIN="/usr/local/bin/3xui-work-sun"
+  OVPN_BIN="/usr/local/sbin/openvpn-errorfree"
+  OVPN_DIR="/etc/x-ui/openvpn"
+  TT_BIN="/usr/local/sbin/trusttunnel-endpoint"
+  TT_DIR="/etc/x-ui/trusttunnel"
+  SYSTEMD_DIR="/etc/systemd/system"
+  DEFAULT_H2FLOW_PORT="10443"
+  DEFAULT_OPENVPN_PORT="41194"
+  DEFAULT_TRUSTTUNNEL_PORT="28443"
+  DEFAULT_WEB_SITE="xonix"
+  DEFAULT_BUNDLE_OUT="/root/h2flow-client-bundle.json"
+  DEFAULT_OVPN_OUT="/root/starter-openvpn.ovpn"
+  DEFAULT_TT_OUT="/root/starter-trusttunnel.toml"
 
-DOMAIN=""
-SUB_DOMAIN=""
-ACME_EMAIL=""
-WEB_PLACEHOLDER="${DEFAULT_WEB_SITE}"
-PUBLIC_BIND=""
-SELF_STEAL_DEST=""
-SELF_STEAL_SNI=""
-SELF_STEAL_XVER=""
-EXTERNAL_TARGET=""
-EXTERNAL_SNI=""
-OUT_FILE="${DEFAULT_BUNDLE_OUT}"
-OPENVPN_OUT_FILE="${DEFAULT_OVPN_OUT}"
-TRUSTTUNNEL_OUT_FILE="${DEFAULT_TT_OUT}"
-PUBLIC_BIND_IPV6=""
-IPV6_MODE="auto"
-FINALMASK_PRESET="none"
-UDPHOP_RANGE=""
-UDP_443_HY2=1
-EXPOSE_LEGACY_PORTS=0
-ROLE="server"
-UPSTREAM=""
-RELAY_TRUSTTUNNEL=0
-CASCADE_BUNDLE=""
-CASCADE_IP_FAMILY="ipv4"
-CASCADE_TT_PRESET="ru-direct"
-EXTRA_ARGS=()
-WORKDIR=""
+  MODE="install"
+  CORE_PROFILE="jolymmiles-h2flow"
+  CORE_EXPLICIT=0
+  WITH_H2FLOW=1
+  H2FLOW_EXPLICIT=0
+  WITH_OPENVPN=1
+  OPENVPN_EXPLICIT=0
+  ENSURE_OPENVPN=0
+  WITH_TRUSTTUNNEL=1
+  TRUSTTUNNEL_EXPLICIT=0
+  ENSURE_TRUSTTUNNEL=0
+  NO_STARTER_INBOUNDS=0
+  REALITY_MODE="auto"
+  H2FLOW_PORT="${DEFAULT_H2FLOW_PORT}"
+  OPENVPN_PORT="${DEFAULT_OPENVPN_PORT}"
+  OPENVPN_PORT_EXPLICIT=0
+  TRUSTTUNNEL_PORT="${DEFAULT_TRUSTTUNNEL_PORT}"
+  TRUSTTUNNEL_PORT_EXPLICIT=0
+  TRUSTTUNNEL_PROFILE="suite"
+  TRUSTTUNNEL_DECOY_SNI=""
+  TRUSTTUNNEL_MUX443_SNI=""
+  BRANCH="main"
+  BRANCH_EXPLICIT=0
+  TARGET_VERSION="${XUI_VERSION:-latest}"
+  RESOLVED_RELEASE_TAG=""
+  ROLLBACK_TARGET=""
+  ASSUME_YES=0
+  ALLOW_DOWNGRADE=0
+  PURGE_ACME=0
+  PURGE_BACKUPS=0
+  DRY_RUN=0
+  VERBOSE=0
+  DETACH_MODE="auto"
+  NO_ATTACH=0
+  STATUS_JSON=0
+  IS_WORKER=0
+  WORKER_RUN_ID=""
+  WORKER_SCRIPT=""
+  WORKER_ARGS_FILE=""
+  WORKER_ENV_FILE=""
+  WORKER_BACKEND="foreground"
+  WORKER_STATUS_FINALIZED=0
+  ACTIVE_RUN_ID=""
+  CURRENT_STEP_IDX=0
+  CURRENT_TOTAL_STEPS=0
+  CURRENT_STEP_TITLE=""
+  TAIL_PID=""
+  INSTALL_STARTED_EPOCH="$(date +%s 2>/dev/null || echo 0)"
+  UI_IS_TTY=0
+  if [[ -n "${XUI_CALLER_IS_TTY:-}" ]]; then
+    UI_IS_TTY="${XUI_CALLER_IS_TTY}"
+  elif [[ -t 1 && -z "${NO_COLOR:-}" ]]; then
+    UI_IS_TTY=1
+  fi
+
+  DOMAIN=""
+  SUB_DOMAIN=""
+  ACME_EMAIL=""
+  WEB_PLACEHOLDER="${DEFAULT_WEB_SITE}"
+  PUBLIC_BIND=""
+  SELF_STEAL_DEST=""
+  SELF_STEAL_SNI=""
+  SELF_STEAL_XVER=""
+  EXTERNAL_TARGET=""
+  EXTERNAL_SNI=""
+  OUT_FILE="${DEFAULT_BUNDLE_OUT}"
+  OPENVPN_OUT_FILE="${DEFAULT_OVPN_OUT}"
+  TRUSTTUNNEL_OUT_FILE="${DEFAULT_TT_OUT}"
+  PUBLIC_BIND_IPV6=""
+  IPV6_MODE="auto"
+  FINALMASK_PRESET="none"
+  UDPHOP_RANGE=""
+  UDP_443_HY2=1
+  EXPOSE_LEGACY_PORTS=0
+  ROLE="server"
+  UPSTREAM=""
+  RELAY_TRUSTTUNNEL=0
+  CASCADE_BUNDLE=""
+  CASCADE_IP_FAMILY="ipv4"
+  CASCADE_TT_PRESET="ru-direct"
+  EXTRA_ARGS=()
+  ORIGINAL_ARGS=()
+  WORKDIR=""
+}
 
 usage() {
   cat <<'EOF'
@@ -161,7 +188,12 @@ REALITY / bundle overrides:
   --external-sni <sni>             Explicit external REALITY SNI domain
   --out-file <path>                Output path for h2Flow client bundle JSON (default: /root/h2flow-client-bundle.json)
 
-Diagnostics:
+Diagnostics & session resilience:
+  --detach                         Run mutating operations in an SSH-resilient detached worker (default for install/upgrade/rollback/uninstall)
+  --foreground, --no-detach        Run synchronously in the current shell without spawning a detached worker
+  --attach                         Attach to live output of an active background install/upgrade worker
+  --no-attach                      Fail closed (INSTALLER_BUSY) instead of auto-attaching if another operation is running
+  --status                         Show current or last background install/upgrade status (supports --json)
   --dry-run                        Print validated execution plan without mutating the host
   --verbose                        Stream full technical command output to stdout instead of compact TUI progress
   -h, --help                       Show this help message and exit
@@ -191,8 +223,18 @@ log_info() {
 
 ui_init_log() {
   install -d -m 0700 "${LOG_DIR}" 2>/dev/null || true
-  : > "${INSTALL_LOG}" 2>/dev/null || INSTALL_LOG="${WORKDIR}/install.log"
+  if [[ -s "${INSTALL_LOG}" ]]; then
+    mv -f "${INSTALL_LOG}" "${INSTALL_PREV_LOG}" 2>/dev/null || true
+    chmod 0600 "${INSTALL_PREV_LOG}" 2>/dev/null || true
+  fi
+  if ! ( umask 077; : > "${INSTALL_LOG}" ) 2>/dev/null; then
+    INSTALL_LOG="${WORKDIR}/install.log"
+    ( umask 077; : > "${INSTALL_LOG}" ) 2>/dev/null || true
+  fi
   chmod 0600 "${INSTALL_LOG}" 2>/dev/null || true
+  printf '=== [%s] 3xui-work-sun session start: mode=%s target=%s backend=%s run_id=%s pid=%s ===\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo 0000-00-00T00:00:00Z)" \
+    "${MODE}" "${TARGET_VERSION}" "${WORKER_BACKEND}" "${ACTIVE_RUN_ID:-fg}" "$$" >> "${INSTALL_LOG}" 2>/dev/null || true
 }
 
 ui_banner() {
@@ -231,6 +273,13 @@ ui_run_step() {
   local title="$3"
   shift 3
 
+  CURRENT_STEP_IDX="${step_idx}"
+  CURRENT_TOTAL_STEPS="${total_steps}"
+  CURRENT_STEP_TITLE="${title}"
+  if [[ -n "${ACTIVE_RUN_ID}" ]]; then
+    write_status_json "running" "" || true
+  fi
+
   local start_ts
   start_ts="$(date +%s 2>/dev/null || echo 0)"
   local pct_done=$(( step_idx * 100 / total_steps ))
@@ -238,18 +287,28 @@ ui_run_step() {
 
   if (( VERBOSE == 1 )); then
     printf '\n[%d/%d] %s...\n' "${step_idx}" "${total_steps}" "${title}"
-    "$@"
+    (
+      exec 9>&- 2>/dev/null || true
+      PYTHONUNBUFFERED=1 PYTHONIOENCODING=utf-8 "$@"
+    )
     return $?
   fi
 
-  local step_log="${WORKDIR}/step-${step_idx}.log"
-  : > "${step_log}"
-  chmod 0600 "${step_log}" 2>/dev/null || true
+  local start_offset=0
+  if [[ -f "${INSTALL_LOG}" ]]; then
+    start_offset="$(wc -c < "${INSTALL_LOG}" 2>/dev/null || echo 0)"
+  fi
+  printf '[%s] >>> STEP [%d/%d] START: %s\n' \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo 0000-00-00T00:00:00Z)" \
+    "${step_idx}" "${total_steps}" "${title}" >> "${INSTALL_LOG}" 2>/dev/null || true
 
   if (( UI_IS_TTY == 1 )); then
     local frames=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏')
     local fi=0
-    "$@" >> "${step_log}" 2>&1 &
+    (
+      exec 9>&- 2>/dev/null || true
+      PYTHONUNBUFFERED=1 PYTHONIOENCODING=utf-8 "$@"
+    ) >> "${INSTALL_LOG}" 2>&1 &
     local pid=$!
     while kill -0 "${pid}" 2>/dev/null; do
       local bar_str
@@ -260,32 +319,45 @@ ui_run_step() {
     done
     local rc=0
     wait "${pid}" || rc=$?
-    cat "${step_log}" >> "${INSTALL_LOG}" 2>/dev/null || true
     local elapsed=$(( $(date +%s 2>/dev/null || echo 0) - start_ts ))
     local bar_end
     bar_end="$(ui_render_bar "${pct_done}")"
     if (( rc == 0 )); then
+      printf '[%s] <<< STEP [%d/%d] OK (rc=0, %ds)\n' \
+        "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo 0000-00-00T00:00:00Z)" \
+        "${step_idx}" "${total_steps}" "${elapsed}" >> "${INSTALL_LOG}" 2>/dev/null || true
       printf '\r\033[K  \033[1;32m✔\033[0m %s  \033[2m[%d/%d]\033[0m %s \033[2m(%ds)\033[0m\n' "${bar_end}" "${step_idx}" "${total_steps}" "${title}" "${elapsed}"
       return 0
     else
+      printf '[%s] <<< STEP [%d/%d] FAIL (rc=%d, %ds)\n' \
+        "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo 0000-00-00T00:00:00Z)" \
+        "${step_idx}" "${total_steps}" "${rc}" "${elapsed}" >> "${INSTALL_LOG}" 2>/dev/null || true
       printf '\r\033[K  \033[1;31m✖\033[0m %s  \033[1;31m[%d/%d] %s (ошибка, код %d)\033[0m\n' "${bar_end}" "${step_idx}" "${total_steps}" "${title}" "${rc}" >&2
       printf '\033[2m--- Последние строки лога (%s) ---\033[0m\n' "${INSTALL_LOG}" >&2
-      tail -n 25 "${step_log}" >&2 || true
+      tail -c "+$(( start_offset + 1 ))" "${INSTALL_LOG}" 2>/dev/null | tail -n 25 >&2 || true
       return "${rc}"
     fi
   else
     local rc=0
-    "$@" >> "${step_log}" 2>&1 || rc=$?
-    cat "${step_log}" >> "${INSTALL_LOG}" 2>/dev/null || true
+    (
+      exec 9>&- 2>/dev/null || true
+      PYTHONUNBUFFERED=1 PYTHONIOENCODING=utf-8 "$@"
+    ) >> "${INSTALL_LOG}" 2>&1 || rc=$?
     local elapsed=$(( $(date +%s 2>/dev/null || echo 0) - start_ts ))
     local bar_end
     bar_end="$(ui_render_bar "${pct_done}")"
     if (( rc == 0 )); then
+      printf '[%s] <<< STEP [%d/%d] OK (rc=0, %ds)\n' \
+        "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo 0000-00-00T00:00:00Z)" \
+        "${step_idx}" "${total_steps}" "${elapsed}" >> "${INSTALL_LOG}" 2>/dev/null || true
       printf '  [OK] %s [%d/%d] %s (%ds)\n' "${bar_end}" "${step_idx}" "${total_steps}" "${title}" "${elapsed}"
       return 0
     else
+      printf '[%s] <<< STEP [%d/%d] FAIL (rc=%d, %ds)\n' \
+        "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo 0000-00-00T00:00:00Z)" \
+        "${step_idx}" "${total_steps}" "${rc}" "${elapsed}" >> "${INSTALL_LOG}" 2>/dev/null || true
       printf '  [FAIL] %s [%d/%d] %s (exit=%d)\n' "${bar_end}" "${step_idx}" "${total_steps}" "${title}" "${rc}" >&2
-      tail -n 25 "${step_log}" >&2 || true
+      tail -c "+$(( start_offset + 1 ))" "${INSTALL_LOG}" 2>/dev/null | tail -n 25 >&2 || true
       return "${rc}"
     fi
   fi
@@ -616,6 +688,44 @@ parse_args() {
         (( $# >= 2 )) || die "--out-file requires a path"
         OUT_FILE="$2"
         shift 2
+        ;;
+      --detach)
+        DETACH_MODE="force"
+        shift
+        ;;
+      --foreground|--no-detach)
+        DETACH_MODE="foreground"
+        shift
+        ;;
+      --attach)
+        MODE="attach"
+        shift
+        ;;
+      --no-attach)
+        NO_ATTACH=1
+        shift
+        ;;
+      --status)
+        MODE="status"
+        shift
+        ;;
+      --json)
+        STATUS_JSON=1
+        shift
+        ;;
+      --_worker)
+        (( $# >= 2 )) || die "--_worker requires a run_id"
+        IS_WORKER=1
+        WORKER_RUN_ID="$2"
+        if (( $# >= 3 )) && [[ "$3" != -* ]]; then
+          RUNTIME_DIR="$3"
+          LOCK_FILE="${RUNTIME_DIR}/installer.lock"
+          STATUS_FILE="${RUNTIME_DIR}/status.json"
+          LIVE_STREAM="${RUNTIME_DIR}/live.stream"
+          shift 3
+        else
+          shift 2
+        fi
         ;;
       --dry-run)
         DRY_RUN=1
@@ -1131,12 +1241,9 @@ PY
   fi
 
   local targets=()
-  local candidate
-  for candidate in "${OPT_WORK_SUN}/panel/x-ui"; do
-    if [[ -f "${candidate}" ]]; then
-      targets+=("${candidate}")
-    fi
-  done
+  if [[ -f "${OPT_WORK_SUN}/panel/x-ui" ]]; then
+    targets+=("${OPT_WORK_SUN}/panel/x-ui")
+  fi
   (( ${#targets[@]} > 0 )) || return 0
 
   local needs_update=0
@@ -1168,12 +1275,9 @@ PY
   fi
   if command -v systemctl >/dev/null 2>&1; then
     systemctl daemon-reload
-    local svc
-    for svc in 3xui-work-sun.service; do
-      if systemctl is-active --quiet "${svc}" 2>/dev/null; then
-        systemctl restart "${svc}"
-      fi
-    done
+    if systemctl is-active --quiet "3xui-work-sun.service" 2>/dev/null; then
+      systemctl restart "3xui-work-sun.service"
+    fi
   fi
 }
 
@@ -1369,23 +1473,17 @@ with sqlite3.connect(f'file:{sys.argv[2]}?mode=ro', uri=True) as chk:
         raise SystemExit(f'SQLite backup integrity_check failed: {row}')
 PY
   fi
-  local cfg
-  for cfg in "${OPT_WORK_SUN}/panel/bin/config.json"; do
-    if [[ -f "${cfg}" ]]; then
-      cp -a "${cfg}" "${bdir}/config.json"
-      chmod 0600 "${bdir}/config.json"
-      break
-    fi
-  done
-  local pbin
-  for pbin in "${OPT_WORK_SUN}/panel/x-ui"; do
-    if [[ -f "${pbin}" ]]; then
-      install -d -m 0700 "${bdir}/panel"
-      cp -a "${pbin}" "${bdir}/panel/x-ui"
-      chmod 0700 "${bdir}/panel/x-ui"
-      break
-    fi
-  done
+  local cfg="${OPT_WORK_SUN}/panel/bin/config.json"
+  if [[ -f "${cfg}" ]]; then
+    cp -a "${cfg}" "${bdir}/config.json"
+    chmod 0600 "${bdir}/config.json"
+  fi
+  local pbin="${OPT_WORK_SUN}/panel/x-ui"
+  if [[ -f "${pbin}" ]]; then
+    install -d -m 0700 "${bdir}/panel"
+    cp -a "${pbin}" "${bdir}/panel/x-ui"
+    chmod 0700 "${bdir}/panel/x-ui"
+  fi
   log_info "Pre-upgrade backup saved to ${bdir}"
 }
 
@@ -1880,41 +1978,450 @@ print_post_summary() {
       ui_args+=(--since-epoch "${INSTALL_STARTED_EPOCH}")
     fi
     PYTHONPATH="${OPT_WORK_SUN}/release" python3 "${ui_script}" "${ui_args[@]}" || true
+    printf '[%s] Summary rendered; access card saved to %s (0600).\n' \
+      "$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo 0000-00-00T00:00:00Z)" \
+      "${ACCESS_CARD_OUT}" >> "${INSTALL_LOG}" 2>/dev/null || true
     return 0
   fi
   log_info "Installation / upgrade completed. Run 'sudo 3xui-work-sun info' for server summary."
 }
 
-main() {
-  parse_args "$@"
-  validate_version_tag "${TARGET_VERSION}"
-  if (( DRY_RUN == 1 )); then
-    print_dry_run_plan
-    exit 0
+is_lock_held() {
+  [[ -f "${LOCK_FILE}" ]] || return 1
+  if command -v flock >/dev/null 2>&1; then
+    if flock -n "${LOCK_FILE}" true 2>/dev/null; then
+      return 1
+    fi
+    return 0
+  fi
+  return 1
+}
+
+write_status_json() {
+  local state="$1"
+  local exit_code="${2:-}"
+  install -d -m 0700 "${RUNTIME_DIR}" 2>/dev/null || true
+  local now_epoch
+  now_epoch="$(date +%s 2>/dev/null || echo 0)"
+  local tmp_status="${RUNTIME_DIR}/.status.json.$$"
+  python3 - "${tmp_status}" "${STATUS_FILE}" "${ACTIVE_RUN_ID}" "${state}" "${MODE}" "${TARGET_VERSION}" \
+    "${WORKER_BACKEND}" "${DETACH_UNIT}" "$$" "${CURRENT_STEP_IDX}" "${CURRENT_TOTAL_STEPS}" \
+    "${CURRENT_STEP_TITLE}" "${INSTALL_STARTED_EPOCH}" "${now_epoch}" "${exit_code}" "${INSTALL_LOG}" <<'PY' 2>/dev/null || true
+import json, os, pathlib, sys
+(
+    tmp_path, dst_path, run_id, state, mode, target_ver, backend, unit,
+    pid_s, step_s, total_s, title, started_s, now_s, rc_s, log_path
+) = sys.argv[1:17]
+payload = {
+    'run_id': run_id,
+    'state': state,
+    'mode': mode,
+    'target_version': target_ver,
+    'backend': backend,
+    'unit': unit if backend == 'systemd' else '',
+    'worker_pid': int(pid_s) if pid_s.isdigit() else 0,
+    'step_idx': int(step_s) if step_s.isdigit() else 0,
+    'total_steps': int(total_s) if total_s.isdigit() else 0,
+    'step_title': title,
+    'started_epoch': int(started_s) if started_s.isdigit() else 0,
+    'finished_epoch': int(now_s) if state != 'running' and now_s.isdigit() else None,
+    'exit_code': int(rc_s) if rc_s.lstrip('-').isdigit() else None,
+    'install_log': log_path,
+}
+p_tmp = pathlib.Path(tmp_path)
+p_tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+os.chmod(p_tmp, 0o600)
+os.replace(p_tmp, dst_path)
+PY
+}
+
+read_status_field() {
+  local field="$1"
+  [[ -f "${STATUS_FILE}" ]] || return 0
+  python3 - "${STATUS_FILE}" "${field}" <<'PY' 2>/dev/null || true
+import json, pathlib, sys
+data = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))
+val = data.get(sys.argv[2])
+if val is not None:
+    print(val)
+PY
+}
+
+detect_detach_backend() {
+  if [[ -n "${XUI_DETACH_BACKEND:-}" ]]; then
+    printf '%s\n' "${XUI_DETACH_BACKEND}"
+    return 0
+  fi
+  if [[ -d /run/systemd/system ]] && command -v systemd-run >/dev/null 2>&1; then
+    printf 'systemd\n'
+    return 0
+  fi
+  if command -v setsid >/dev/null 2>&1; then
+    printf 'setsid\n'
+    return 0
+  fi
+  printf 'subshell\n'
+}
+
+materialize_worker_script() {
+  local dest="$1"
+  local src="${BASH_SOURCE[0]:-}"
+  if [[ -n "${src}" && -f "${src}" && -r "${src}" ]]; then
+    install -m 0700 "${src}" "${dest}"
+    return 0
+  fi
+  (
+    umask 077
+    {
+      printf '#!/usr/bin/env bash\nset -euo pipefail\n'
+      declare -f
+      printf 'main "$@"\n'
+    } > "${dest}"
+    chmod 0700 "${dest}"
+  )
+}
+
+write_worker_args_file() {
+  local dest="$1"
+  shift
+  (
+    umask 077
+    : > "${dest}"
+    if (( $# > 0 )); then
+      printf '%s\0' "$@" > "${dest}"
+    fi
+    chmod 0600 "${dest}"
+  )
+}
+
+write_worker_env_file() {
+  local dest="$1"
+  local vars=(
+    XUI_VERSION
+    GH_TOKEN
+    GITHUB_TOKEN
+    NO_COLOR
+    TERM
+    DEBIAN_FRONTEND
+    XUI_INSTALL_RUNTIME_DIR
+    XUI_LOG_DIR
+    XUI_DETACH_BACKEND
+    XUI_TEST_WORKFLOW_CMD
+    XUI_TEST_SKIP_PREREQS
+  )
+  (
+    umask 077
+    : > "${dest}"
+    local v
+    for v in "${vars[@]}"; do
+      if [[ -n "${!v+x}" ]]; then
+        printf '%s=%s\0' "${v}" "${!v}" >> "${dest}"
+      fi
+    done
+    printf 'XUI_CALLER_IS_TTY=%s\0' "${UI_IS_TTY}" >> "${dest}"
+    chmod 0600 "${dest}"
+  )
+}
+
+launcher_cleanup() {
+  if [[ -n "${TAIL_PID:-}" ]]; then
+    kill "${TAIL_PID}" 2>/dev/null || true
+    wait "${TAIL_PID}" 2>/dev/null || true
+    TAIL_PID=""
+  fi
+}
+
+on_launcher_sigint() {
+  launcher_cleanup
+  printf '\n[3xui-work-sun] Отключён от живого вывода; фоновый процесс продолжает работу в защищённом режиме.\n' >&2
+  printf '  Проверить статус / вернуться: sudo bash quick-install.sh --status | --attach\n' >&2
+  printf '  Лог в реальном времени      : %s\n' "${INSTALL_LOG}" >&2
+  exit 130
+}
+
+worker_cleanup() {
+  local exit_rc=$?
+  if (( WORKER_STATUS_FINALIZED == 0 )) && [[ -n "${ACTIVE_RUN_ID}" ]]; then
+    local final_state="failed"
+    if (( exit_rc == 0 )); then
+      final_state="succeeded"
+    fi
+    write_status_json "${final_state}" "${exit_rc}" || true
+    WORKER_STATUS_FINALIZED=1
+  fi
+  if (( IS_WORKER == 1 )); then
+    sleep 0.2 2>/dev/null || true
+    rm -f -- "${WORKER_ENV_FILE}" "${WORKER_ARGS_FILE}" "${WORKER_SCRIPT}" "${LIVE_STREAM}" 2>/dev/null || true
+  fi
+  cleanup
+}
+
+attach_live_stream() {
+  local expected_run_id="${1:-}"
+  trap launcher_cleanup EXIT HUP TERM
+  trap on_launcher_sigint INT
+
+  # Wait briefly for a freshly spawned worker to acquire flock or finish
+  if [[ -n "${expected_run_id}" ]]; then
+    local waited=0
+    while (( waited < 100 )); do
+      if is_lock_held; then
+        break
+      fi
+      local st_id st_state
+      st_id="$(read_status_field run_id)"
+      st_state="$(read_status_field state)"
+      if [[ "${st_id}" == "${expected_run_id}" && -n "${st_state}" && "${st_state}" != "running" ]]; then
+        break
+      fi
+      sleep 0.05
+      waited=$(( waited + 1 ))
+    done
   fi
 
-  check_host_prereqs
-  ensure_base_tools
-
-  trap cleanup EXIT
-  if [[ "${MODE}" == "list-backups" ]]; then
-    run_list_backups
-    exit 0
+  if [[ -f "${LIVE_STREAM}" ]]; then
+    tail -c +1 -f "${LIVE_STREAM}" 2>/dev/null &
+    TAIL_PID=$!
   fi
+
+  while is_lock_held; do
+    sleep 0.15
+  done
+
+  sleep 0.15
+  launcher_cleanup
+  trap - EXIT HUP TERM INT
+
+  local final_rc
+  final_rc="$(read_status_field exit_code)"
+  if [[ "${final_rc}" =~ ^[0-9]+$ ]]; then
+    return "${final_rc}"
+  fi
+  return 0
+}
+
+run_status_command() {
+  local locked=0
+  if is_lock_held; then
+    locked=1
+  fi
+  if (( STATUS_JSON == 1 )); then
+    python3 - "${STATUS_FILE}" "${locked}" "${INSTALL_LOG}" <<'PY'
+import json, pathlib, sys
+sf, locked_s, log_path = sys.argv[1:4]
+locked = bool(int(locked_s))
+if pathlib.Path(sf).is_file():
+    data = json.loads(pathlib.Path(sf).read_text(encoding='utf-8'))
+else:
+    data = {'state': 'idle', 'install_log': log_path}
+data['lock_held'] = locked
+if not locked and data.get('state') == 'running':
+    data['state'] = 'interrupted'
+print(json.dumps(data, indent=2, ensure_ascii=False))
+PY
+    return 0
+  fi
+
+  if [[ ! -f "${STATUS_FILE}" ]]; then
+    printf '[3xui-work-sun] Нет активных или недавних фоновых задач установки/обновления (lock=%s).\n' "${locked}"
+    return 0
+  fi
+
+  local st mode ver step total title rc log_path unit wpid
+  st="$(read_status_field state)"
+  mode="$(read_status_field mode)"
+  ver="$(read_status_field target_version)"
+  step="$(read_status_field step_idx)"
+  total="$(read_status_field total_steps)"
+  title="$(read_status_field step_title)"
+  rc="$(read_status_field exit_code)"
+  log_path="$(read_status_field install_log)"
+  unit="$(read_status_field unit)"
+  wpid="$(read_status_field worker_pid)"
+
+  if (( locked == 0 )) && [[ "${st}" == "running" ]]; then
+    st="interrupted"
+  fi
+
+  printf '3xui-work-sun installer status: %s\n' "${st}"
+  printf '  Режим / Версия : %s (%s)\n' "${mode:-unknown}" "${ver:-latest}"
+  if [[ -n "${unit}" ]]; then
+    printf '  Юнит / PID     : %s (PID %s)\n' "${unit}" "${wpid:-0}"
+  elif [[ -n "${wpid}" ]]; then
+    printf '  PID воркера    : %s\n' "${wpid}"
+  fi
+  if [[ -n "${total}" && "${total}" != "0" ]]; then
+    printf '  Шаг            : [%s/%s] %s\n' "${step:-0}" "${total}" "${title}"
+  fi
+  if [[ -n "${rc}" ]]; then
+    printf '  Код завершения : %s\n' "${rc}"
+  fi
+  printf '  Лог            : %s\n' "${log_path:-${INSTALL_LOG}}"
+  if [[ "${st}" == "succeeded" ]]; then
+    printf '  Сводная таблица: sudo 3xui-work-sun info  |  Карточка: %s\n' "${ACCESS_CARD_OUT}"
+  elif [[ "${st}" == "failed" ]]; then
+    return 1
+  fi
+  return 0
+}
+
+run_attach_command() {
+  if ! is_lock_held; then
+    run_status_command
+    return $?
+  fi
+  local active_mode wpid unit
+  active_mode="$(read_status_field mode)"
+  wpid="$(read_status_field worker_pid)"
+  unit="$(read_status_field unit)"
+  printf '[3xui-work-sun] Подключение к активной задаче (%s, PID %s%s)...\n' \
+    "${active_mode:-running}" "${wpid:-?}" "${unit:+, unit ${unit}}"
+  attach_live_stream ""
+}
+
+preflight_foreground_validations() {
+  if [[ "${MODE}" == "install" ]]; then
+    if [[ "${ROLE}" == "ru-relay" ]]; then
+      if [[ -z "${DOMAIN}" || -z "${UPSTREAM}" ]]; then
+        die "--role ru-relay requires --domain <fqdn> and --upstream <host[:port]>."
+      fi
+    elif [[ -z "${DOMAIN}" || -z "${SUB_DOMAIN}" ]]; then
+      die "Clean install requires --domain <fqdn> and --sub-domain <fqdn> (or use --upgrade for an existing host)."
+    fi
+  elif [[ "${MODE}" == "upgrade" && -z "${XUI_TEST_WORKFLOW_CMD:-}" ]]; then
+    if [[ ! -d "/opt/3xui-pro-fork" && ! -d "${OPT_WORK_SUN}" && ! -f "${DATA_DIR}/x-ui.db" && ! -f "/var/lib/3xui-pro-fork/x-ui.db" ]]; then
+      die "No existing 3xui-work-sun installation detected; run without --upgrade for clean install."
+    fi
+  elif [[ "${MODE}" == "uninstall" && "${ASSUME_YES}" -ne 1 ]]; then
+    if [[ ! -t 0 ]]; then
+      die "UNINSTALL_REFUSED: non-interactive --uninstall requires --yes"
+    fi
+    local reply=""
+    printf "Type 'UNINSTALL' to confirm full removal of 3xui-work-sun: "
+    read -r reply
+    if [[ "${reply}" != "UNINSTALL" ]]; then
+      die "UNINSTALL_REFUSED: confirmation mismatch"
+    fi
+    ASSUME_YES=1
+  elif [[ "${MODE}" == "rollback" && "${ASSUME_YES}" -ne 1 && -t 0 ]]; then
+    local reply=""
+    printf "Proceed with rollback (%s)? [y/N]: " "${ROLLBACK_TARGET:-latest}"
+    read -r reply
+    case "${reply}" in
+      y|Y|yes|YES) ASSUME_YES=1 ;;
+      *) die "ROLLBACK_ABORTED: cancelled by operator" ;;
+    esac
+  fi
+}
+
+launch_detached_worker() {
+  install -d -m 0700 "${RUNTIME_DIR}"
+  local backend
+  backend="$(detect_detach_backend)"
+  local run_id
+  run_id="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+  local w_script="${RUNTIME_DIR}/worker-${run_id}.sh"
+  local w_args="${RUNTIME_DIR}/worker-${run_id}.args"
+  local w_env="${RUNTIME_DIR}/worker-${run_id}.env"
+
+  local forwarded=()
+  local a
+  for a in "${ORIGINAL_ARGS[@]}"; do
+    case "${a}" in
+      --detach|--foreground|--no-detach) ;;
+      *) forwarded+=("${a}") ;;
+    esac
+  done
+  if (( ASSUME_YES == 1 )); then
+    local has_yes=0
+    for a in "${forwarded[@]}"; do
+      if [[ "${a}" == "--yes" || "${a}" == "-y" ]]; then
+        has_yes=1
+        break
+      fi
+    done
+    if (( has_yes == 0 )); then
+      forwarded+=(--yes)
+    fi
+  fi
+
+  materialize_worker_script "${w_script}"
+  if (( ${#forwarded[@]} > 0 )); then
+    write_worker_args_file "${w_args}" "${forwarded[@]}"
+  else
+    write_worker_args_file "${w_args}"
+  fi
+  write_worker_env_file "${w_env}"
+  ( umask 077; : > "${LIVE_STREAM}"; chmod 0600 "${LIVE_STREAM}" )
+
+  local bash_bin
+  bash_bin="$(command -v bash 2>/dev/null || printf '/bin/bash')"
+  local launch_rc=0
+  if [[ "${backend}" == "systemd" ]]; then
+    if command -v systemctl >/dev/null 2>&1; then
+      systemctl reset-failed "${DETACH_UNIT}" >/dev/null 2>&1 || true
+    fi
+    systemd-run \
+      --unit="${DETACH_UNIT%.service}" \
+      --description="3xui-work-sun installer/upgrader (${MODE})" \
+      --collect \
+      --quiet \
+      -p Type=exec \
+      -p KillMode=process \
+      -p StandardInput=null \
+      -p StandardOutput=null \
+      -p StandardError=null \
+      "${bash_bin}" "${w_script}" --_worker "${run_id}" "${RUNTIME_DIR}" || launch_rc=$?
+  elif [[ "${backend}" == "setsid" ]]; then
+    setsid "${bash_bin}" "${w_script}" --_worker "${run_id}" "${RUNTIME_DIR}" </dev/null >/dev/null 2>&1 &
+  else
+    ( "${bash_bin}" "${w_script}" --_worker "${run_id}" "${RUNTIME_DIR}" </dev/null >/dev/null 2>&1 ) &
+  fi
+
+  if (( launch_rc != 0 )); then
+    rm -f -- "${w_env}" "${w_args}" "${w_script}" "${LIVE_STREAM}" 2>/dev/null || true
+    die "Failed to launch detached worker via ${backend} (exit=${launch_rc})."
+  fi
+
+  if (( UI_IS_TTY == 1 )); then
+    printf '\033[1;36m🛡 Сессия защищена от обрыва SSH\033[0m \033[2m(%s: %s)\033[0m\n' \
+      "${backend}" "$( [[ "${backend}" == "systemd" ]] && printf '%s' "${DETACH_UNIT}" || printf 'run_id=%s' "${run_id}" )"
+    printf '\033[2m  Лог в реальном времени : %s\033[0m\n' "${INSTALL_LOG}"
+    printf '\033[2m  При обрыве SSH статус  : sudo 3xui-work-sun info  |  --status / --attach\033[0m\n'
+  else
+    printf '[3xui-work-sun] Detached worker started (%s, run_id=%s, log=%s)\n' "${backend}" "${run_id}" "${INSTALL_LOG}"
+  fi
+
+  attach_live_stream "${run_id}"
+}
+
+execute_mutating_workflow() {
+  WORKDIR="$(mktemp -d)"
+  ui_init_log
+
+  if [[ -n "${XUI_TEST_WORKFLOW_CMD:-}" && -n "${XUI_INSTALL_RUNTIME_DIR:-}" ]]; then
+    # Hermetic test workflow hook (only active when runtime dir is explicitly isolated)
+    local test_cmd="${XUI_TEST_WORKFLOW_CMD}"
+    if [[ -f "${test_cmd}" ]]; then
+      # shellcheck disable=SC1090
+      source "${test_cmd}"
+    else
+      die "XUI_TEST_WORKFLOW_CMD must point to an existing file: ${test_cmd}"
+    fi
+    return 0
+  fi
+
   if [[ "${MODE}" == "rollback" ]]; then
     run_rollback
     print_post_summary
-    exit 0
+    return 0
   fi
   if [[ "${MODE}" == "uninstall" ]]; then
     run_uninstall
-    exit 0
+    return 0
   fi
 
-  WORKDIR="$(mktemp -d)"
-  ui_init_log
   local repo_dir="${WORKDIR}/${REPO_NAME}"
-
   log_info "Fetching public repository ${REPO_URL} (ref=${BRANCH}, no GitHub token required)..."
   fetch_public_repo "${repo_dir}"
 
@@ -1925,6 +2432,152 @@ main() {
   fi
 
   print_post_summary
+}
+
+run_worker_entry() {
+  IS_WORKER=1
+  ACTIVE_RUN_ID="${WORKER_RUN_ID}"
+  WORKER_SCRIPT="${RUNTIME_DIR}/worker-${ACTIVE_RUN_ID}.sh"
+  WORKER_ARGS_FILE="${RUNTIME_DIR}/worker-${ACTIVE_RUN_ID}.args"
+  WORKER_ENV_FILE="${RUNTIME_DIR}/worker-${ACTIVE_RUN_ID}.env"
+  WORKER_BACKEND="$(detect_detach_backend)"
+
+  # Register guaranteed cleanup trap immediately so tokens/files in /run are always removed
+  trap worker_cleanup EXIT
+  trap '' HUP PIPE
+
+  install -d -m 0700 "${RUNTIME_DIR}"
+  exec >> "${LIVE_STREAM}" 2>&1 </dev/null
+
+  # Load allowlisted environment without eval/source and delete env file immediately
+  if [[ -f "${WORKER_ENV_FILE}" ]]; then
+    local kv key val
+    while IFS= read -r -d '' kv; do
+      if [[ "${kv}" == *=* ]]; then
+        key="${kv%%=*}"
+        val="${kv#*=}"
+        if [[ "${key}" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+          export "${key}=${val}"
+        fi
+      fi
+    done < "${WORKER_ENV_FILE}"
+    rm -f -- "${WORKER_ENV_FILE}"
+  fi
+
+  # Re-initialize globals with loaded env (LOG_DIR, RUNTIME_DIR, XUI_CALLER_IS_TTY, XUI_VERSION)
+  local saved_run_id="${ACTIVE_RUN_ID}"
+  local saved_script="${WORKER_SCRIPT}"
+  local saved_args="${WORKER_ARGS_FILE}"
+  local saved_env="${WORKER_ENV_FILE}"
+  local saved_backend="${WORKER_BACKEND}"
+  init_globals
+  IS_WORKER=1
+  ACTIVE_RUN_ID="${saved_run_id}"
+  WORKER_RUN_ID="${saved_run_id}"
+  WORKER_SCRIPT="${saved_script}"
+  WORKER_ARGS_FILE="${saved_args}"
+  WORKER_ENV_FILE="${saved_env}"
+  WORKER_BACKEND="${saved_backend}"
+
+  local worker_args=()
+  if [[ -f "${WORKER_ARGS_FILE}" ]]; then
+    local arg
+    while IFS= read -r -d '' arg; do
+      worker_args+=("${arg}")
+    done < "${WORKER_ARGS_FILE}"
+    rm -f -- "${WORKER_ARGS_FILE}"
+  fi
+
+  if (( ${#worker_args[@]} > 0 )); then
+    parse_args "${worker_args[@]}"
+  fi
+  validate_version_tag "${TARGET_VERSION}"
+
+  exec 9>"${LOCK_FILE}"
+  chmod 0600 "${LOCK_FILE}" 2>/dev/null || true
+  if ! flock -n 9; then
+    WORKER_STATUS_FINALIZED=1
+    die "INSTALLER_BUSY: another installer/upgrader worker already holds ${LOCK_FILE}"
+  fi
+
+  write_status_json "running" ""
+  execute_mutating_workflow
+}
+
+main() {
+  init_globals
+  ORIGINAL_ARGS=("$@")
+  parse_args "$@"
+
+  if (( IS_WORKER == 1 )); then
+    run_worker_entry
+    exit $?
+  fi
+
+  validate_version_tag "${TARGET_VERSION}"
+  if (( DRY_RUN == 1 )); then
+    print_dry_run_plan
+    exit 0
+  fi
+
+  if [[ "${MODE}" == "status" ]]; then
+    run_status_command
+    exit $?
+  fi
+  if [[ "${MODE}" == "attach" ]]; then
+    run_attach_command
+    exit $?
+  fi
+
+  if [[ -z "${XUI_TEST_SKIP_PREREQS:-}" ]]; then
+    check_host_prereqs
+    ensure_base_tools
+  fi
+
+  if [[ "${MODE}" == "list-backups" ]]; then
+    trap cleanup EXIT
+    run_list_backups
+    exit 0
+  fi
+
+  # Check if another installer/upgrader worker is already active
+  if is_lock_held; then
+    local active_mode active_step active_total active_log active_pid active_unit
+    active_mode="$(read_status_field mode)"
+    active_step="$(read_status_field step_idx)"
+    active_total="$(read_status_field total_steps)"
+    active_log="$(read_status_field install_log)"
+    active_pid="$(read_status_field worker_pid)"
+    active_unit="$(read_status_field unit)"
+    if (( NO_ATTACH == 0 )) && [[ "${MODE}" == "${active_mode}" ]]; then
+      printf '[3xui-work-sun] Обнаружен активный фоновый процесс (%s, PID %s%s, шаг [%s/%s]). Подключаюсь к живому выводу...\n' \
+        "${active_mode}" "${active_pid:-?}" "${active_unit:+, unit ${active_unit}}" "${active_step:-0}" "${active_total:-?}"
+      attach_live_stream ""
+      exit $?
+    fi
+    die "INSTALLER_BUSY: another '${active_mode:-unknown}' operation is currently running (step [${active_step:-0}/${active_total:-?}], log: ${active_log:-${INSTALL_LOG}}). Use '--attach' or '--status'."
+  fi
+
+  preflight_foreground_validations
+
+  if [[ "${DETACH_MODE}" != "foreground" ]]; then
+    launch_detached_worker
+    exit $?
+  fi
+
+  # Synchronous --foreground mode (still protected by flock and real-time install.log)
+  install -d -m 0700 "${RUNTIME_DIR}"
+  ACTIVE_RUN_ID="$(date -u +%Y%m%dT%H%M%SZ)-$$"
+  WORKER_BACKEND="foreground"
+  trap worker_cleanup EXIT
+  exec 9>"${LOCK_FILE}"
+  chmod 0600 "${LOCK_FILE}" 2>/dev/null || true
+  if ! flock -n 9; then
+    WORKER_STATUS_FINALIZED=1
+    die "INSTALLER_BUSY: another installer/upgrader worker already holds ${LOCK_FILE}"
+  fi
+  write_status_json "running" ""
+  execute_mutating_workflow
 }
 
 main "$@"
