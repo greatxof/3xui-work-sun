@@ -669,12 +669,34 @@ def _restart_and_verify_service(service: str, run_cmd_fn) -> None:
     run_cmd_fn(['systemctl', 'is-active', '--quiet', service])
 
 
+def _is_transient_panel_api_error(exc: Exception) -> bool:
+    if isinstance(exc, (ConnectionError, TimeoutError, OSError)):
+        return True
+    msg = str(exc).lower()
+    return any(
+        needle in msg
+        for needle in (
+            'panel api request failed',
+            'connection refused',
+            'connection reset',
+            'timed out',
+            'remote end closed',
+            'temporarily unavailable',
+        )
+    )
+
+
 def _verify_post_restart_health(
     bpath: Path,
     cpath: Path | None,
     svc: str | None,
     run_cmd_fn,
     post_restart_check_fn=None,
+    *,
+    verify_h2flow_fn=None,
+    retry_timeout_sec: float = 15.0,
+    retry_interval_sec: float = 0.5,
+    sleep_fn=time.sleep,
 ) -> dict:
     if post_restart_check_fn is not None:
         result = post_restart_check_fn(bpath, cpath, svc)
@@ -685,7 +707,7 @@ def _verify_post_restart_health(
         cfg = json.loads(cpath.read_text(encoding='utf-8'))
         inbounds = cfg.get('inbounds') or []
         info['activeInbounds'] = len(inbounds)
-        if run_cmd_fn is _default_run_cmd:
+        if verify_h2flow_fn is not None or run_cmd_fn is _default_run_cmd:
             try:
                 import inbound_h2flow as h2flow_mod
             except ImportError:
@@ -698,14 +720,34 @@ def _verify_post_restart_health(
                 )
                 for ib in inbounds
             )
-            if has_h2flow and h2flow_mod.DEFAULT_DB_FILE.is_file():
-                drift = h2flow_mod.verify_h2flow_drift(
-                    config_path=cpath,
-                    xray_bin=bpath,
-                    service=svc or '3xui-work-sun.service',
-                    restart=False,
-                )
+            if has_h2flow and (verify_h2flow_fn is not None or h2flow_mod.DEFAULT_DB_FILE.is_file()):
+                checker = verify_h2flow_fn or h2flow_mod.verify_h2flow_drift
+                deadline = time.monotonic() + max(0.0, float(retry_timeout_sec))
+                attempt = 0
+                last_exc: Exception | None = None
+                while True:
+                    attempt += 1
+                    try:
+                        drift = checker(
+                            config_path=cpath,
+                            xray_bin=bpath,
+                            service=svc or '3xui-work-sun.service',
+                            restart=False,
+                        )
+                        last_exc = None
+                        break
+                    except Exception as exc:
+                        last_exc = exc
+                        if not _is_transient_panel_api_error(exc) or time.monotonic() >= deadline:
+                            raise CoreManagerError(
+                                f'post-restart verify-h2flow failed after {attempt} attempt(s): {exc}'
+                            ) from exc
+                        if retry_interval_sec > 0:
+                            sleep_fn(retry_interval_sec)
+                if last_exc is not None:
+                    raise CoreManagerError(f'post-restart verify-h2flow failed: {last_exc}') from last_exc
                 info['h2flowStatus'] = drift.get('status')
+                info['h2flowAttempts'] = attempt
                 if drift.get('status') not in ('OK', 'REPAIRED'):
                     raise CoreManagerError(f'post-restart verify-h2flow failed: {drift}')
     return info

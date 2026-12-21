@@ -411,6 +411,73 @@ ui_run_step 1 1 "Second run step" true
             self.assertEqual(stat.S_IMODE(prev_log.stat().st_mode), 0o600)
             self.assertEqual(stat.S_IMODE(install_log.stat().st_mode), 0o600)
 
+    def test_finalize_upgrade_checks_logs_preflight_json_error_and_syncs_h2flow_core(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            runtime_dir = base / 'run'
+            log_dir = base / 'log'
+            fake_opt = base / 'opt'
+            fake_data = base / 'data'
+            (fake_opt / 'panel/bin').mkdir(parents=True)
+            (fake_opt / 'panel/bin/config.json').write_text('{}', encoding='utf-8')
+            fake_data.mkdir(parents=True)
+            (fake_data / 'xray-core-state.json').write_text(
+                json.dumps({'activeProfile': 'jolymmiles-h2flow'}),
+                encoding='utf-8',
+            )
+            switch_marker = base / 'core-switched.txt'
+
+            fake_wrapper = base / '3xui-work-sun'
+            fake_wrapper.write_text(
+                f"""#!/usr/bin/env bash
+if [[ "$1" == "core" && "$2" == "status" ]]; then
+  printf '{{"activeProfile":"jolymmiles-h2flow","h2flowSupported":false}}\\n'
+  exit 0
+fi
+if [[ "$1" == "core" && "$2" == "switch" ]]; then
+  printf '%s' "$3" > {switch_marker!s}
+  printf '{{"status":"SWITCHED","profile":"%s"}}\\n' "$3"
+  exit 0
+fi
+if [[ "$1" == "preflight" && "$2" == "check-config" ]]; then
+  printf '{{"ok":false,"errors":["inbound XHTTP-REALITY-ENC-H2FLOW requires h2Flow"]}}\\n'
+  exit 1
+fi
+exit 0
+""",
+                encoding='utf-8',
+                newline='\n',
+            )
+            fake_wrapper.chmod(0o755)
+
+            hook = base / 'hook.sh'
+            hook.write_text(
+                f"""#!/usr/bin/env bash
+OPT_WORK_SUN="{fake_opt!s}"
+DATA_DIR="{fake_data!s}"
+WRAPPER_BIN="{fake_wrapper!s}"
+ui_run_step 1 1 "Preflight-проверка Xray и синхронизация порядка подписок" _finalize_upgrade_checks
+""",
+                encoding='utf-8',
+                newline='\n',
+            )
+
+            env = self._base_env(runtime_dir, log_dir, hook, XUI_DETACH_BACKEND='setsid')
+            res = subprocess.run(
+                ['bash', str(SCRIPT_PATH), '--upgrade'],
+                capture_output=True,
+                text=True,
+                env=env,
+                timeout=15,
+            )
+            self.assertEqual(res.returncode, 1)
+            self.assertTrue(switch_marker.is_file(), '_ensure_expected_xray_core_if_needed did not invoke core switch')
+            self.assertEqual(switch_marker.read_text(encoding='utf-8'), 'jolymmiles-h2flow')
+
+            install_log = (log_dir / 'install.log').read_text(encoding='utf-8')
+            self.assertIn('inbound XHTTP-REALITY-ENC-H2FLOW requires h2Flow', install_log)
+            self.assertIn('<<< STEP [1/1] FAIL (rc=1', install_log)
+
 
 if __name__ == '__main__':
     unittest.main()

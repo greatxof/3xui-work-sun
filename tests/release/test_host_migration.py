@@ -213,6 +213,55 @@ class TestHostMigration(unittest.TestCase):
             self.assertTrue((root / 'var/lib/3xui-pro-fork/x-ui.db').is_file())
             self.assertTrue(restarted_legacy)
 
+    def test_migration_syncs_live_xray_binary_and_rewrites_xray_core_state_integrity(self):
+        import recovery_journal
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            # Pre-existing /opt/3xui-work-sun/panel with stale upstream Xray binary
+            dst_xray = root / 'opt/3xui-work-sun/panel/bin/xray-linux-amd64'
+            dst_xray.parent.mkdir(parents=True)
+            dst_xray.write_bytes(b'upstream-xray-26.11.9')
+
+            # Legacy /opt/3xui-pro-fork/panel with live switched jolymmiles Xray binary
+            src_xray = root / 'opt/3xui-pro-fork/panel/bin/xray-linux-amd64'
+            src_xray.parent.mkdir(parents=True)
+            src_xray.write_bytes(b'jolymmiles-xray-26.11.10-1249')
+            (root / 'opt/3xui-pro-fork/panel/x-ui').write_bytes(b'fake-x-ui')
+
+            (root / 'opt/3xui-work-sun/configs/systemd').mkdir(parents=True)
+            (root / 'opt/3xui-work-sun/configs/systemd/3xui-work-sun.service').write_text('[Unit]\n', encoding='utf-8')
+            _seed_legacy_db(root / 'var/lib/3xui-pro-fork/x-ui.db')
+
+            # Pre-existing /var/lib/3xui-work-sun/xray-core-state.json with legacy 3xui-pro-fork paths
+            state_path = root / 'var/lib/3xui-work-sun/xray-core-state.json'
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            recovery_journal.atomic_write_json(
+                state_path,
+                {
+                    'activeProfile': 'jolymmiles-h2flow',
+                    'binaryPath': '/opt/3xui-pro-fork/panel/bin/xray-linux-amd64',
+                    'configPath': '/opt/3xui-pro-fork/panel/bin/config.json',
+                    'service': '3xui-pro-fork.service',
+                    'version': '26.11.10-1249',
+                },
+                mode=0o600,
+                embed_integrity=True,
+                write_sidecar=True,
+            )
+
+            res = hm.migrate_legacy_host(root_prefix=root, skip_service_ops=True)
+            self.assertEqual(res['status'], 'MIGRATED')
+            self.assertIn('panel/bin/xray-linux-amd64', res['optDirs'])
+            self.assertEqual(dst_xray.read_bytes(), b'jolymmiles-xray-26.11.10-1249')
+
+            # Rewritten xray-core-state.json must have 3xui-work-sun paths AND valid integrity digest
+            verified = recovery_journal.read_verified_json(state_path, require_private=False)
+            self.assertEqual(verified['binaryPath'], '/opt/3xui-work-sun/panel/bin/xray-linux-amd64')
+            self.assertEqual(verified['configPath'], '/opt/3xui-work-sun/panel/bin/config.json')
+            self.assertEqual(verified['service'], '3xui-work-sun.service')
+            self.assertNotIn('3xui-pro-fork', json.dumps(verified))
+
 
 if __name__ == '__main__':
     unittest.main()

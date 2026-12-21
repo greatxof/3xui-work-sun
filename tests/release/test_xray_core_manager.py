@@ -273,6 +273,69 @@ class XrayCoreManagerTests(unittest.TestCase):
                 )
             self.assertEqual(bin_path.read_bytes(), old_elf)
 
+    def test_post_restart_health_retries_transient_panel_api_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            bpath = t / 'xray-linux-amd64'
+            bpath.write_bytes(_make_fake_elf(0x3E, b'jolymmiles'))
+            cpath = t / 'config.json'
+            cpath.write_text(
+                json.dumps({
+                    'inbounds': [
+                        {
+                            'tag': 'XHTTP-REALITY-ENC-H2FLOW',
+                            'streamSettings': {'xhttpSettings': {'h2Flow': {'enabled': True}}},
+                        }
+                    ]
+                }),
+                encoding='utf-8',
+            )
+
+            calls = {'n': 0}
+            slept: list[float] = []
+
+            def flaky_verify(**kwargs):
+                calls['n'] += 1
+                if calls['n'] == 1:
+                    raise RuntimeError('panel API request failed; response withheld')
+                if calls['n'] == 2:
+                    raise ConnectionRefusedError('Connection refused')
+                return {'status': 'OK', 'inboundId': 12}
+
+            info = mgr._verify_post_restart_health(
+                bpath,
+                cpath,
+                '3xui-work-sun.service',
+                run_cmd_fn=lambda *a, **k: None,
+                verify_h2flow_fn=flaky_verify,
+                retry_timeout_sec=5.0,
+                retry_interval_sec=0.1,
+                sleep_fn=slept.append,
+            )
+            self.assertEqual(info['h2flowStatus'], 'OK')
+            self.assertEqual(info['h2flowAttempts'], 3)
+            self.assertEqual(len(slept), 2)
+
+            # Non-transient error must fail immediately without retrying
+            non_transient_calls = {'n': 0}
+
+            def fatal_verify(**kwargs):
+                non_transient_calls['n'] += 1
+                raise ValueError('corrupt inbound schema')
+
+            with self.assertRaisesRegex(mgr.CoreManagerError, 'corrupt inbound schema'):
+                mgr._verify_post_restart_health(
+                    bpath,
+                    cpath,
+                    '3xui-work-sun.service',
+                    run_cmd_fn=lambda *a, **k: None,
+                    verify_h2flow_fn=fatal_verify,
+                    retry_timeout_sec=5.0,
+                    retry_interval_sec=0.1,
+                    sleep_fn=slept.append,
+                )
+            self.assertEqual(non_transient_calls['n'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()
