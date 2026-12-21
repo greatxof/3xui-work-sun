@@ -2,6 +2,16 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [v1.12.1] — 2026-12-21
+
+### Fixed
+- **Устойчивость `quick-install.sh` к обрыву SSH-соединения (`ADR-026`):**
+  - Все мутирующие режимы (`--upgrade`, `--install`, `--rollback`, `--uninstall`) по умолчанию запускаются в изолированном фоновом воркере через `systemd-run --unit=3xui-work-sun-installer` (`system.slice`, `StandardInput/Output/Error=null`, `KillMode=process`, `--collect`) с автоматическим fallback на `setsid` для сред без активного `systemd` (Docker CI / chroot).
+  - Воркер запускается через явный бинарник `bash` для совместимости с `noexec` монтированием `/run` на Debian 13; при запуске через пайп `curl ... | sudo bash -s -- ...` скрипт самоматериализуется из памяти через `init_globals()` + `declare -f` (без `eval` и `/tmp/`).
+  - NUL-разделённые `0600` `.env`/`.args` файлы удаляются сразу после чтения в память и дополнительно зачищаются двойным `trap EXIT` при любом исходе; эксклюзивный `flock` на `/run/3xui-work-sun/installer.lock` (с закрытием `exec 9>&-` в дочерних шагах) поддерживает `Auto-Attach`, fail-closed `INSTALLER_BUSY` при конфликтах и флаги `--detach`, `--foreground`/`--no-detach`, `--attach`, `--no-attach`, `--status`.
+  - Построчный сброс (`PYTHONUNBUFFERED=1`) напрямую в `/var/log/3xui-work-sun/install.log` (`0600`) с маркерами `>>> STEP START / <<< STEP OK|FAIL` и ротацией предыдущего лога в `/var/log/3xui-work-sun/install.prev.log` (`0600`).
+- **Автотесты:** добавлен набор `tests/release/test_quick_install_ssh_resilience.py` (5 тестов: выживание после `SIGHUP`/`SIGTERM`, `systemd-run` + `noexec`/setsid, очистка секретов в `trap EXIT`, `flock` + `Auto-Attach` + изоляция fd 9, построчный flush и ротация `install.prev.log`).
+
 ## [v1.12.0] — 2026-12-20
 
 ### Changed

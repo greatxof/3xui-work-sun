@@ -107,13 +107,13 @@
       "users"
     ]
   },
-  "generatedAtUtc": "2026-12-21T02:08:16Z",
+  "generatedAtUtc": "2026-12-21T02:26:13Z",
   "git": {
-    "branch": "fix/quick-install-ssh-resilience",
-    "buildCommit": "f8d356dfc88c729b71446efb34ab98ec17c109f0",
+    "branch": "main",
+    "buildCommit": "08ee41daee068f98eb785d3668bf546e3ea3eeb0",
     "releaseTag": "v1.12.1",
     "repository": "https://github.com/greatxof/3xui-work-sun",
-    "sourceCommit": "f8d356dfc88c729b71446efb34ab98ec17c109f0"
+    "sourceCommit": "08ee41daee068f98eb785d3668bf546e3ea3eeb0"
   },
   "project": "3xui-work-sun",
   "releaseFiles": {
