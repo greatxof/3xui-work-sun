@@ -271,11 +271,17 @@ def verify_installed(
     if xray_state_path.is_file() and not xray_state_path.is_symlink():
         try:
             xstate = recovery_journal.read_verified_json(xray_state_path, require_private=False)
-            cur_x = xstate.get('current') if isinstance(xstate, dict) else None
-            if isinstance(cur_x, dict) and cur_x.get('profile_id') in ('jolymmiles-h2flow', 'upstream'):
-                cand_sha = str(cur_x.get('binary_sha256') or '').strip().lower()
-                if len(cand_sha) == 64:
-                    switched_xray_sha = cand_sha
+            if isinstance(xstate, dict):
+                top_profile = str(xstate.get('activeProfile') or '').strip()
+                top_sha = str(xstate.get('sha256') or '').strip().lower()
+                if top_profile in ('jolymmiles-h2flow', 'upstream') and len(top_sha) == 64:
+                    switched_xray_sha = top_sha
+                else:
+                    cur_x = xstate.get('current')
+                    if isinstance(cur_x, dict) and cur_x.get('profile_id') in ('jolymmiles-h2flow', 'upstream'):
+                        cand_sha = str(cur_x.get('binary_sha256') or cur_x.get('sha256') or '').strip().lower()
+                        if len(cand_sha) == 64:
+                            switched_xray_sha = cand_sha
         except Exception:
             switched_xray_sha = ''
 

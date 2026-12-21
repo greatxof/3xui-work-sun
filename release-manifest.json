@@ -5,7 +5,7 @@
     "panel/bin/geoip.dat": "a6271d3c96361d96156e6d3f7cf1550ef21b00d2f951deb772f464db91e89ac5",
     "panel/bin/geosite.dat": "e16ee9af893247f9c8b15c5259e5c0a6ae491b85ee351c22f1954e696ebb8997",
     "panel/bin/xray-linux-amd64": "e87bce586acdb9136aa5b1f1d9c8db9f1ea1d145b6d86368c7f6f662f9f6a66d",
-    "panel/x-ui": "dfcf6120ea239239e2c43a7ca0d25f2fb976a33c3ace3a79145a75cbb5837ecb"
+    "panel/x-ui": "fb7b3776334fce69299f90168c8c31377b69f89c7787088e6dbf561d07b3d345"
   },
   "compiler": {
     "go": "go1.27.3",
@@ -34,35 +34,9 @@
       "source": "debian13-apt-signed",
       "version": "1.26.3-3+deb13u11+"
     },
-    "openvpn-errorfree": {
-      "algorithm": "error-free",
-      "assets": {
-        "openvpn-errorfree-linux-amd64": "bbce7a51f8749e7de9347639af53a7c1cd353308ffbb266573633649ca0ac119",
-        "openvpn-errorfree-linux-arm64": "4e717b2f8adf55b9c2e5eca9a0940c80cae1e3c8723ea78101b12f1991f4c130"
-      },
-      "binaryPath": "/usr/local/sbin/openvpn-errorfree",
-      "patchSource": "GubernievS/AntiZapret-VPN",
-      "sha256": "bbce7a51f8749e7de9347639af53a7c1cd353308ffbb266573633649ca0ac119",
-      "version": "2.6-errorfree"
-    },
-    "trusttunnel-endpoint": {
-      "assets": {
-        "trusttunnel-endpoint-linux-amd64": "70e0349a55d977f6df8b14e476f8897aa2c1d8d5d441c3cba14f2039b8e35767",
-        "trusttunnel-endpoint-linux-arm64": "f089cbc3a16600a5d04431b0baaae8d603b41ccd13952da9a52366e4bd603ae9"
-      },
-      "binaryPath": "/usr/local/sbin/trusttunnel-endpoint",
-      "gpgFingerprint": "28645AC9776EC4C00BCE2AFC0FE641E7235E2EC6",
-      "sha256": "70e0349a55d977f6df8b14e476f8897aa2c1d8d5d441c3cba14f2039b8e35767",
-      "upstream": "TrustTunnel/TrustTunnel",
-      "version": "1.3.1"
-    },
     "x-ui": {
-      "assets": {
-        "x-ui-linux-amd64": "dfcf6120ea239239e2c43a7ca0d25f2fb976a33c3ace3a79145a75cbb5837ecb",
-        "x-ui-linux-arm64": "e09502ee022327aaf2c36b16432c6ee3d2c8b29df0b07c504b716e7ae9441e7e"
-      },
       "binaryPath": "panel/x-ui",
-      "sha256": "dfcf6120ea239239e2c43a7ca0d25f2fb976a33c3ace3a79145a75cbb5837ecb",
+      "sha256": "fb7b3776334fce69299f90168c8c31377b69f89c7787088e6dbf561d07b3d345",
       "version": "3.11.0-work-sun"
     },
     "xray": {
@@ -133,13 +107,13 @@
       "users"
     ]
   },
-  "generatedAtUtc": "2026-12-21T09:28:49Z",
+  "generatedAtUtc": "2026-12-21T09:38:24Z",
   "git": {
-    "branch": "main",
-    "buildCommit": "7809082bfe4af86f77e804a846e57d1563af57bd",
-    "releaseTag": "v1.13.0",
+    "branch": "fix/v1.13.1-installed-verify-and-nft-parser",
+    "buildCommit": "afe88418da591286bce0e9e1fff942ddcbee5721",
+    "releaseTag": "v1.13.1",
     "repository": "https://github.com/greatxof/3xui-work-sun",
-    "sourceCommit": "7809082bfe4af86f77e804a846e57d1563af57bd"
+    "sourceCommit": "afe88418da591286bce0e9e1fff942ddcbee5721"
   },
   "project": "3xui-work-sun",
   "releaseFiles": {
@@ -157,7 +131,7 @@
     "release/backup_candidate.py": "1c1a77727ba1910ff064895e164712f2fcda8fb49cb93873e71fb33645263834",
     "release/cascade_relay.py": "37372f9113cff41dabf94589905930b80fd3cb7bf02afbcabcdd8b972f39f044",
     "release/finalmask_presets.py": "2ce99063af70372404d66ea541cfd5fbee7257abcf6818a6a0db7f8371feceb2",
-    "release/firewall_sync.py": "e44f59eecf6ecf19e86f5b6111a41d14be4ce518ff3ba61a5bff5d3a7adf7628",
+    "release/firewall_sync.py": "0091f12340c7b8cd76c3fe658f8fe2f9d11c4e86e407829411f7556ddf5f3efc",
     "release/host_migration.py": "5d9d327e9214f9c2c6091a233fe9ecf0cbc17e286802bd2a69dedd5a51c20483",
     "release/host_platform.py": "cb9b49afe26433a3f8f60befbab04355fa6e8afff2da8c21edbdc51316906b4d",
     "release/inbound_h2flow.py": "34ebf61795053ffb01da6e8e7a1c00771d8e534a910ecfadcb72b1d3e707d0a6",
@@ -207,7 +181,7 @@
     "scripts/generate_release_notes.py": "e035c47efc1433f39cc63feb44d151fae0f977df528c21055406c5a0535c805d",
     "scripts/mtu_pqtls_matrix.py": "fbcca9cc4df83dc7db2893c7c2cf70f3c0d50491e8e8335fbd516ef79cdc2122",
     "scripts/secret_scan.py": "004c19a5dd706993a1456eed2cd2fd267caea4fbc6751d48ddcff4e42812e94c",
-    "scripts/verify_release_consistency.py": "c6c233143d59f8c5cff527f44c7c1f2d5ce5a0e1904c681afdeceeb1e5b64c06",
+    "scripts/verify_release_consistency.py": "a059b23f6fee8368e51070fc27614fdaf2ab8a8e322276c50ce668c9cf7d0f16",
     "tools/trusttunnel-import/import-tt.html": "42a118c275f52d0730d51bf881b8ce2d024326bf6eef3b6e87d0f65f1f1dc62a",
     "tools/trusttunnel-import/import-tt.ps1": "c46810958f17d5f953d5044588d2309d6e8435ebc931ce5738a2ee1e6ae511ab",
     "tools/trusttunnel-import/import_toml_to_tt.py": "78a012cec81dfcc58a7aa46be450103e071121004def6fe3d00e363d790411b6",
@@ -224,7 +198,7 @@
     "web/manager/selector.py": "18a72a4249fd45742dc6eb833b3efbf7bbced5f32cc8f008926d2c024cebba23",
     "web/manager/validator.py": "183641edca680110b4b63437ec94b2c9b873bc531da192f41bdf8ade0c0a6e58"
   },
-  "releaseStatus": "RELEASED",
+  "releaseStatus": "CANDIDATE",
   "schemaVersion": 1,
   "signature": {
     "algorithm": "Ed25519",

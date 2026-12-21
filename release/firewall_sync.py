@@ -30,6 +30,7 @@ FIREWALL_UNIT_SRC = Path('/opt/3xui-work-sun/configs/systemd/3xui-work-sun-firew
 FIREWALL_UNIT_DST = Path('/etc/systemd/system/3xui-work-sun-firewall.service')
 
 _TAG_COMMENT_RE = re.compile(r'"((?:tt|ovpn)-(\d+))"')
+_NFT_CHAIN_RE = re.compile(r'^chain\s+([A-Za-z0-9_.-]+)\s*\{')
 _NFT_HANDLE_RE = re.compile(r'#\s*handle\s+(\d+)\s*$')
 _IPT_COMMENT_RE = re.compile(r'--comment\s+"?((?:tt|ovpn)-(\d+))"?')
 _OVPN_FILE_ID_RE = re.compile(r'-(\d+)\.(?:conf|key|crt|pem|txt|json|pid|status)$')
@@ -236,8 +237,9 @@ def _delete_nft_orphan_rules(
         current_chain = None
         for line in (res.stdout or '').splitlines():
             stripped = line.strip()
-            if stripped.startswith('chain ') and stripped.endswith('{'):
-                current_chain = stripped.split()[1]
+            chain_m = _NFT_CHAIN_RE.match(stripped)
+            if chain_m:
+                current_chain = chain_m.group(1)
                 continue
             if stripped == '}':
                 current_chain = None

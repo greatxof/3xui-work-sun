@@ -82,10 +82,20 @@ class FirewallAndOrphanCleanupTests(unittest.TestCase):
                     if argv[5] == 'xui_trusttunnel':
                         return subprocess.CompletedProcess(
                             argv, 0,
-                            'table inet xui_trusttunnel {\n'
-                            '    chain input {\n'
+                            'table inet xui_trusttunnel { # handle 4\n'
+                            '    chain input { # handle 1\n'
                             '        tcp dport 28443 accept comment "tt-10" # handle 5\n'
                             '        tcp dport 29443 accept comment "tt-26" # handle 9\n'
+                            '    }\n'
+                            '}\n',
+                            '',
+                        )
+                    if argv[5] == 'xui_openvpn':
+                        return subprocess.CompletedProcess(
+                            argv, 0,
+                            'table inet xui_openvpn { # handle 6\n'
+                            '    chain input { # handle 1\n'
+                            '        udp dport 41194 accept comment "ovpn-13" # handle 3800\n'
                             '    }\n'
                             '}\n',
                             '',
@@ -116,6 +126,7 @@ class FirewallAndOrphanCleanupTests(unittest.TestCase):
             self.assertFalse((ovpn_dir / 'server-13.conf').exists())
             self.assertFalse((ovpn_dir / 'ca-13.crt').exists())
             self.assertIn(['nft', 'delete', 'rule', 'inet', 'xui_trusttunnel', 'input', 'handle', '9'], calls)
+            self.assertIn(['nft', 'delete', 'rule', 'inet', 'xui_openvpn', 'input', 'handle', '3800'], calls)
             self.assertIn(['ufw', '--force', 'delete', '2'], calls)
             self.assertIn(['systemctl', 'disable', '--now', 'x-ui-trusttunnel@26.service'], calls)
             self.assertIn(['systemctl', 'disable', '--now', 'x-ui-openvpn@13.service'], calls)
