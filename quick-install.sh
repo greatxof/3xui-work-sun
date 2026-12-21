@@ -1641,7 +1641,7 @@ _finalize_clean_install_checks() {
   apply_default_sub_sort_order
   local live_cfg
   if live_cfg="$(resolve_live_config)"; then
-    "${WRAPPER_BIN}" preflight check-config --config "${live_cfg}" --json >/dev/null
+    "${WRAPPER_BIN}" preflight check-config --config "${live_cfg}" --json
   fi
 }
 
@@ -1765,10 +1765,34 @@ _upgrade_h2flow_step() {
   fi
 }
 
+_ensure_expected_xray_core_if_needed() {
+  (( CORE_EXPLICIT == 0 )) || return 0
+  [[ -x "${WRAPPER_BIN}" && -f "${DATA_DIR}/xray-core-state.json" ]] || return 0
+  local status_json=""
+  status_json="$("${WRAPPER_BIN}" core status --json 2>/dev/null || true)"
+  [[ -n "${status_json}" ]] || return 0
+  local needs_sync=""
+  needs_sync="$(python3 - "${status_json}" <<'PY' 2>/dev/null || true
+import json, sys
+try:
+    d = json.loads(sys.argv[1])
+except Exception:
+    sys.exit(0)
+if d.get('activeProfile') == 'jolymmiles-h2flow' and not d.get('h2flowSupported'):
+    print('jolymmiles-h2flow')
+PY
+)"
+  if [[ -n "${needs_sync}" ]]; then
+    log_info "Detected Xray core drift (expected ${needs_sync} with h2Flow, active binary lacks h2Flow); syncing core..."
+    "${WRAPPER_BIN}" core switch "${needs_sync}" --json
+  fi
+}
+
 _finalize_upgrade_checks() {
+  _ensure_expected_xray_core_if_needed || return $?
   local live_cfg=""
   if live_cfg="$(resolve_live_config)"; then
-    "${WRAPPER_BIN}" preflight check-config --config "${live_cfg}" --auto-fix-freedom --json >/dev/null
+    "${WRAPPER_BIN}" preflight check-config --config "${live_cfg}" --auto-fix-freedom --json || return $?
   fi
   apply_default_sub_sort_order
 }

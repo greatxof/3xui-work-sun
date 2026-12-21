@@ -271,6 +271,63 @@ def _sync_web_state_nginx_sha(web_state_path: Path, nginx_conf_path: Path) -> No
     )
 
 
+def _rewrite_xray_core_state_paths(state_path: Path) -> bool:
+    """Rewrite legacy 3xui-pro-fork paths/service in xray-core-state.json and refresh integrity."""
+    if not state_path.is_file() or state_path.is_symlink():
+        return False
+    raw_text = state_path.read_text(encoding='utf-8', errors='replace')
+    if '3xui-pro-fork' not in raw_text:
+        return False
+    updated_text = (
+        raw_text
+        .replace('/opt/3xui-pro-fork', '/opt/3xui-work-sun')
+        .replace('/var/lib/3xui-pro-fork', '/var/lib/3xui-work-sun')
+        .replace('/var/www/3xui-pro-fork/decoy', '/var/www/3xui-work-sun/decoy')
+        .replace('3xui-pro-fork.service', '3xui-work-sun.service')
+    )
+    try:
+        payload = json.loads(updated_text)
+    except json.JSONDecodeError:
+        _atomic_write_bytes(state_path, updated_text.encode('utf-8'), 0o600)
+        return True
+    if not isinstance(payload, dict):
+        return False
+    payload.pop('_integrity', None)
+    recovery_journal.atomic_write_json(
+        state_path,
+        payload,
+        mode=0o600,
+        embed_integrity=True,
+        write_sidecar=True,
+    )
+    return True
+
+
+def _sync_live_xray_binaries(legacy_panel_dir: Path, target_panel_dir: Path) -> list[str]:
+    """Ensure live Xray binary (e.g. switched jolymmiles-h2flow) is migrated even if target panel/ exists."""
+    synced: list[str] = []
+    legacy_bin_dir = legacy_panel_dir / 'bin'
+    target_bin_dir = target_panel_dir / 'bin'
+    if not legacy_bin_dir.is_dir() or legacy_bin_dir.is_symlink():
+        return synced
+    for bin_name in ('xray-linux-amd64', 'xray-linux-arm64'):
+        src_bin = legacy_bin_dir / bin_name
+        if not src_bin.is_file() or src_bin.is_symlink():
+            continue
+        dst_bin = target_bin_dir / bin_name
+        src_bytes = src_bin.read_bytes()
+        src_sha = hashlib.sha256(src_bytes).hexdigest()
+        dst_sha = (
+            hashlib.sha256(dst_bin.read_bytes()).hexdigest()
+            if dst_bin.is_file() and not dst_bin.is_symlink()
+            else ''
+        )
+        if src_sha != dst_sha:
+            _atomic_write_bytes(dst_bin, src_bytes, 0o755)
+            synced.append(f'panel/bin/{bin_name}')
+    return synced
+
+
 def _migrate_state_directory(legacy_data: Path, target_data: Path) -> list[str]:
     """Copy legacy state files and SQLite DB into unified /var/lib/3xui-work-sun."""
     migrated_items: list[str] = []
@@ -311,9 +368,14 @@ def _migrate_state_directory(legacy_data: Path, target_data: Path) -> list[str]:
             text = text.replace('/opt/3xui-pro-fork', '/opt/3xui-work-sun')
             text = text.replace('/var/lib/3xui-pro-fork', '/var/lib/3xui-work-sun')
             text = text.replace('/var/www/3xui-pro-fork/decoy', '/var/www/3xui-work-sun/decoy')
+            text = text.replace('3xui-pro-fork.service', '3xui-work-sun.service')
             raw = text.encode('utf-8')
         _atomic_write_bytes(dst, raw, 0o600)
         migrated_items.append(name)
+
+    if _rewrite_xray_core_state_paths(target_data / 'xray-core-state.json'):
+        if 'xray-core-state.json' not in migrated_items:
+            migrated_items.append('xray-core-state.json')
 
     return migrated_items
 
@@ -408,6 +470,8 @@ def migrate_legacy_host(
     target_unit = _join_root(rp, 'etc/systemd/system/3xui-work-sun.service')
 
     if not has_legacy:
+        if not dry_run:
+            _rewrite_xray_core_state_paths(target_data / 'xray-core-state.json')
         client_res = normalize_legacy_client_names(target_data / 'x-ui.db', dry_run=dry_run)
         return {
             'status': 'ALREADY_UNIFIED',
@@ -469,6 +533,8 @@ def migrate_legacy_host(
                 if src_sub.is_dir() and not src_sub.is_symlink() and not dst_sub.exists():
                     shutil.copytree(src_sub, dst_sub, symlinks=False)
                     migrated_opt_dirs.append(subdir)
+                elif subdir == 'panel' and src_sub.is_dir() and not src_sub.is_symlink() and dst_sub.exists():
+                    migrated_opt_dirs.extend(_sync_live_xray_binaries(src_sub, dst_sub))
 
         if legacy_data.is_dir() and not legacy_data.is_symlink():
             migrated_data_items = _migrate_state_directory(legacy_data, target_data)
