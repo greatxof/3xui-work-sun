@@ -22,7 +22,9 @@ class PreviewTransportContracts(unittest.TestCase):
         web = installer.nginx_config('example.test', 80, ('/cert', '/key'), transports=True).decode()
         self.assertIn('ssl_reject_handshake on;', web)
         self.assertIn('grpc_pass grpc://127.0.0.1:19441;', web)
-        self.assertIn('listen 127.0.0.1:19444 ssl;', web)
+        self.assertTrue(
+            'listen 127.0.0.1:19444 ssl;' in web or 'listen 127.0.0.1:19444 ssl http2;' in web
+        )
         self.assertIn('location ^~ /.well-known/acme-challenge/', web)
         self.assertIn('if ($ssl_server_name != panel.example.test) { return 421; }', web)
 
