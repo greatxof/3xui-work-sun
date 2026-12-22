@@ -16,15 +16,56 @@ except ImportError:  # pragma: no cover
     fcntl = None
 
 try:
+    import host_platform
     import path_safety
     from preview_profiles import VERSION, render_pair
     from xhttp_hardening import apply_anti_16kb
 except ImportError:  # pragma: no cover
+    from release import host_platform
     from release import path_safety
     from release.preview_profiles import VERSION, render_pair
     from release.xhttp_hardening import apply_anti_16kb
 
-XRAY = Path('/opt/3xui-work-sun/panel/bin/xray-linux-amd64')
+
+def xray_binary_path(arch=None):
+    """Return the architecture-specific Xray binary path under /opt/3xui-work-sun/panel/bin."""
+    if arch is None:
+        try:
+            norm_arch = host_platform.normalize_arch()
+        except RuntimeError:
+            norm_arch = 'amd64'
+    else:
+        norm_arch = host_platform.normalize_arch(arch)
+    return Path('/opt/3xui-work-sun/panel/bin') / host_platform.xray_binary_name(norm_arch)
+
+
+def render_service_unit(xray_path=None):
+    """Render the standalone preview Xray systemd unit for the target Xray binary path."""
+    binary = Path(xray_path if xray_path is not None else XRAY).as_posix()
+    return (
+        '[Unit]\n'
+        'Description=3xui preview sandbox Xray transports\n'
+        'After=network.target nginx.service\n'
+        '\n'
+        '[Service]\n'
+        'Type=simple\n'
+        f'ExecStart={binary} run -config /var/lib/3xui-work-sun/preview-xray.json\n'
+        'Restart=on-failure\n'
+        'UMask=0077\n'
+        'NoNewPrivileges=true\n'
+        'CapabilityBoundingSet=\n'
+        'ProtectSystem=strict\n'
+        'ProtectHome=true\n'
+        'PrivateTmp=true\n'
+        'PrivateDevices=true\n'
+        'RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6\n'
+        '\n'
+        '[Install]\n'
+        'WantedBy=multi-user.target\n'
+    ).encode('utf-8')
+
+
+XRAY = xray_binary_path()
 UNIT = Path('/etc/systemd/system/3xui-preview-xray.service')
 STREAM = Path('/etc/nginx/modules-enabled/99-3xui-preview-stream.conf')
 HTTP_CONF = Path('/etc/nginx/conf.d/3xui-work-sun-preview.conf')
@@ -45,26 +86,7 @@ _SNI_HOST_RE = re.compile(r'^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,
 _NGINX_ENDPOINT_RE = re.compile(r'^(?:\[[0-9a-fA-F:]+\]|[0-9.]+|[A-Za-z0-9.-]+):[0-9]{1,5}$')
 _NGINX_TIMEOUT_RE = re.compile(r'^[0-9]{1,5}[smh]$')
 
-SERVICE = b'''[Unit]
-Description=3xui preview sandbox Xray transports
-After=network.target nginx.service
-
-[Service]
-Type=simple
-ExecStart=/opt/3xui-work-sun/panel/bin/xray-linux-amd64 run -config /var/lib/3xui-work-sun/preview-xray.json
-Restart=on-failure
-UMask=0077
-NoNewPrivileges=true
-CapabilityBoundingSet=
-ProtectSystem=strict
-ProtectHome=true
-PrivateTmp=true
-PrivateDevices=true
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-
-[Install]
-WantedBy=multi-user.target
-'''
+SERVICE = render_service_unit(XRAY)
 
 
 def names(domain, subscription_domain=None):
@@ -375,7 +397,7 @@ def new_files(domain, certificate, address=None, test_origin=None, layout=None, 
     return {'stream': stream_config(domain, address, layout, address6=address6,
                                     expose_legacy_ports=expose_legacy_ports,
                                     cascade_stream_spec=cascade_stream_spec),
-            'unit': SERVICE, 'xray': encode(config), 'clients': encode(clients)}
+            'unit': render_service_unit(XRAY), 'xray': encode(config), 'clients': encode(clients)}
 
 
 def _atomic_write_bytes(path: Path, data: bytes, mode: int) -> None:

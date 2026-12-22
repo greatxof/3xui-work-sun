@@ -478,6 +478,82 @@ ui_run_step 1 1 "Preflight-проверка Xray и синхронизация �
             self.assertIn('inbound XHTTP-REALITY-ENC-H2FLOW requires h2Flow', install_log)
             self.assertIn('<<< STEP [1/1] FAIL (rc=1', install_log)
 
+    def test_ui_run_step_preserves_stderr_across_all_modes_and_handles_closed_fd9(self):
+        # Verify stderr is never swallowed by `exec 9>&-` in non-TTY, TTY, and --verbose modes.
+        marker = 'PREVIEW_INSTALL_INCOMPLETE: synthetic stderr failure'
+        for mode_name, extra_args, extra_env in (
+            ('non-tty', ['--upgrade'], {'XUI_CALLER_IS_TTY': '0'}),
+            ('tty', ['--upgrade'], {'XUI_CALLER_IS_TTY': '1'}),
+            ('verbose', ['--upgrade', '--verbose'], {'XUI_CALLER_IS_TTY': '0'}),
+        ):
+            with self.subTest(mode=mode_name):
+                with tempfile.TemporaryDirectory() as td:
+                    base = Path(td)
+                    runtime_dir = base / 'run'
+                    log_dir = base / 'log'
+                    hook = base / 'hook.sh'
+                    hook.write_text(
+                        f"""#!/usr/bin/env bash
+failing_stderr_step() {{
+  python3 -c 'import sys; print("{marker}", file=sys.stderr); raise SystemExit(1)'
+}}
+ui_run_step 1 1 "Synthetic stderr failure step" failing_stderr_step
+""",
+                        encoding='utf-8',
+                        newline='\n',
+                    )
+                    env = self._base_env(runtime_dir, log_dir, hook, XUI_DETACH_BACKEND='setsid', **extra_env)
+                    res = subprocess.run(
+                        ['bash', str(SCRIPT_PATH), *extra_args],
+                        capture_output=True,
+                        text=True,
+                        env=env,
+                        timeout=15,
+                    )
+                    self.assertEqual(res.returncode, 1)
+                    combined_output = (res.stdout or '') + '\n' + (res.stderr or '')
+                    self.assertIn(marker, combined_output)
+                    if mode_name != 'verbose':
+                        install_log = (log_dir / 'install.log').read_text(encoding='utf-8')
+                        self.assertIn(marker, install_log)
+                        self.assertIn('<<< STEP [1/1] FAIL (rc=1', install_log)
+
+        # Direct call when fd 9 is NOT open must succeed cleanly with zero stderr noise.
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            log_file = base / 'direct.log'
+            direct_script = base / 'direct.sh'
+            direct_script.write_text(
+                f"""#!/usr/bin/env bash
+set -euo pipefail
+source <(sed '$d' "{SCRIPT_PATH!s}")
+init_globals
+INSTALL_LOG="{log_file!s}"
+: > "${{INSTALL_LOG}}"
+UI_IS_TTY=0
+VERBOSE=0
+ACTIVE_RUN_ID=""
+ok_step() {{
+  printf 'DIRECT_STDOUT_OK\\n'
+  printf 'DIRECT_STDERR_OK\\n' >&2
+}}
+ui_run_step 1 1 "Direct closed fd9 check" ok_step
+""",
+                encoding='utf-8',
+                newline='\n',
+            )
+            direct_res = subprocess.run(
+                ['bash', str(direct_script)],
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            self.assertEqual(direct_res.returncode, 0, direct_res.stderr)
+            self.assertEqual(direct_res.stderr.strip(), '')
+            log_text = log_file.read_text(encoding='utf-8')
+            self.assertIn('DIRECT_STDOUT_OK', log_text)
+            self.assertIn('DIRECT_STDERR_OK', log_text)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -24,6 +24,7 @@ AWG_ARCHIVE = ROOT / 'release/distribution/awg-linux-amd64.tar.gz'
 AWG_SHA256 = '1273dc4a82b2eff7624db91b77a18f0f603365606e938d052a3a0dc17323d50b'
 MAX_ARCHIVE = 96 * 1024 * 1024
 _CANDIDATE_FILES = frozenset({
+    'host_platform.py',
     'install_candidate.py',
     'awg_config_candidate.py',
     'awg_service.py',

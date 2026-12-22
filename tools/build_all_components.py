@@ -41,6 +41,7 @@ _EXECUTABLE_COMPONENTS = frozenset({
     'awg/amneziawg-go',
 })
 _CANDIDATE_RELEASE_FILES = (
+    'host_platform.py',
     'install_candidate.py',
     'awg_config_candidate.py',
     'awg_service.py',

@@ -205,5 +205,142 @@ class PublishTest(unittest.TestCase):
                 module.subscription_config(path, 'example.test', 42)
 
 
+class FreshInstallDetectionTests(unittest.TestCase):
+    def test_fresh_host_detection_allows_precreated_web_state_and_refuses_partial_panel(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / 'var_lib'
+            prefix_dir = root / 'opt_prefix'
+            data_dir.mkdir(mode=0o700)
+            (data_dir / 'web-state.json').write_text('{"schemaVersion":1}\n', encoding='utf-8')
+            (data_dir / 'web-state.json.lock').write_text('', encoding='utf-8')
+            for sub in ('release', 'configs', 'bin', 'scripts', 'web'):
+                (prefix_dir / sub).mkdir(parents=True)
+
+            # Pre-created DATA with web-state.json/.lock and OPT tree (without panel/x-ui.db) is fresh.
+            self.assertTrue(module._is_fresh_panel_host(data_dir=data_dir, prefix=prefix_dir))
+
+            # Partial installation (PREFIX/panel exists without x-ui.db) must fail closed (not fresh).
+            (prefix_dir / 'panel').mkdir()
+            self.assertFalse(module._is_fresh_panel_host(data_dir=data_dir, prefix=prefix_dir))
+            (prefix_dir / 'panel').rmdir()
+
+            # Existing x-ui.db or preview-web.json also marks host as non-fresh.
+            (data_dir / 'x-ui.db').write_bytes(b'')
+            self.assertFalse(module._is_fresh_panel_host(data_dir=data_dir, prefix=prefix_dir))
+            (data_dir / 'x-ui.db').unlink()
+            (data_dir / 'preview-web.json').write_text('{}', encoding='utf-8')
+            self.assertFalse(module._is_fresh_panel_host(data_dir=data_dir, prefix=prefix_dir))
+
+            if os.name == 'posix':
+                sym_data = root / 'sym_data'
+                sym_data.symlink_to(data_dir)
+                with self.assertRaisesRegex(RuntimeError, 'symlink refused'):
+                    module._is_fresh_panel_host(data_dir=sym_data, prefix=prefix_dir)
+
+    def test_install_runs_candidate_no_standalone_awg_when_web_state_preexists(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            data_dir = root / 'var_lib'
+            prefix_dir = root / 'opt_prefix'
+            comp_dir = root / 'staged'
+            data_dir.mkdir(mode=0o700)
+            prefix_dir.mkdir(mode=0o755)
+            comp_dir.mkdir(mode=0o755)
+            (data_dir / 'web-state.json').write_text('{"schemaVersion":1}\n', encoding='utf-8')
+            (data_dir / 'web-state.json.lock').write_text('', encoding='utf-8')
+
+            args = mock.MagicMock(
+                domain='vpn.example.test',
+                subscription_domain='sub.example.test',
+                layout={
+                    'subscription_domain': 'sub.example.test',
+                    'p0_port': 8443,
+                    'p3_port': 9443,
+                    'subscription_port': 2096,
+                    'panel_path': '/console-0123456789abcdef/',
+                },
+                panel_inbounds=True,
+                vless_only=False,
+                add_vpn_inbounds=False,
+                handoff_standalone_awg=False,
+                wg_port=51820,
+                awg_port=29177,
+                hy2_port=24443,
+                wg_subnet='10.89.8.0/24',
+                awg_subnet='10.88.32.0/24',
+                sandbox_tls_cert=None,
+                sandbox_tls_key=None,
+                sandbox_transports=False,
+                public_bind='198.51.100.10',
+                expose_legacy_ports=False,
+                udp_443_hysteria2=True,
+                acme_test_ca=None,
+                test_mode=False,
+            )
+
+            recorded_runs = []
+
+            def fake_run(*cmd, **kw):
+                recorded_runs.append(cmd)
+
+            class _StopAfterInspect(RuntimeError):
+                pass
+
+            inspect_calls = []
+
+            def fake_inspect(manifest, *, require_standalone_awg=True):
+                inspect_calls.append(require_standalone_awg)
+                raise _StopAfterInspect('stop-after-candidate')
+
+            with mock.patch.object(module, 'DATA', data_dir), \
+                 mock.patch.object(module, 'STATE', data_dir / 'preview-web.json'), \
+                 mock.patch.object(module.candidate, 'PREFIX', prefix_dir), \
+                 mock.patch.object(module.vpn, 'STATE', data_dir / 'preview-vpn-inbounds.json'), \
+                 mock.patch.object(module.native, 'requested', return_value=False), \
+                 mock.patch.object(module.vpn, 'validate_vpn_spec'), \
+                 mock.patch.object(module.two, 'check_subscription_port') as sub_port_chk, \
+                 mock.patch.object(module, 'verify_package', return_value={'panel': '3.11.0-work-sun'}), \
+                 mock.patch.object(module.transport, 'check_available'), \
+                 mock.patch.object(module.transport, 'check_nginx'), \
+                 mock.patch.object(module.acme, 'renewal_files', return_value=[]), \
+                 mock.patch.object(module, 'install_dependencies'), \
+                 mock.patch.object(module.shutil, 'which', return_value='/usr/bin/ss'), \
+                 mock.patch.object(module, 'preflight_nginx'), \
+                 mock.patch.object(module, 'run', side_effect=fake_run), \
+                 mock.patch.object(module.ownership, 'inspect_installed', side_effect=fake_inspect):
+                with self.assertRaises(_StopAfterInspect):
+                    module.install(args, comp_dir)
+
+            sub_port_chk.assert_called_once_with(args.layout)
+            self.assertIn(
+                (sys.executable, str(comp_dir / 'install_candidate.py'), '--no-standalone-awg'),
+                recorded_runs,
+            )
+            self.assertEqual(inspect_calls, [False])
+
+            # Negative case: partial PREFIX/panel without x-ui.db skips install_candidate and fails closed.
+            (prefix_dir / 'panel').mkdir()
+            recorded_runs.clear()
+            inspect_calls.clear()
+            with mock.patch.object(module, 'DATA', data_dir), \
+                 mock.patch.object(module, 'STATE', data_dir / 'preview-web.json'), \
+                 mock.patch.object(module.candidate, 'PREFIX', prefix_dir), \
+                 mock.patch.object(module.vpn, 'STATE', data_dir / 'preview-vpn-inbounds.json'), \
+                 mock.patch.object(module.native, 'requested', return_value=False), \
+                 mock.patch.object(module, 'verify_package', return_value={'panel': '3.11.0-work-sun'}), \
+                 mock.patch.object(module.transport, 'check_available'), \
+                 mock.patch.object(module.transport, 'check_nginx'), \
+                 mock.patch.object(module.acme, 'renewal_files', return_value=[]), \
+                 mock.patch.object(module, 'install_dependencies'), \
+                 mock.patch.object(module.shutil, 'which', return_value='/usr/bin/ss'), \
+                 mock.patch.object(module, 'preflight_nginx'), \
+                 mock.patch.object(module, 'run', side_effect=fake_run), \
+                 mock.patch.object(module.ownership, 'inspect_installed', side_effect=FileNotFoundError('missing x-ui.db')):
+                with self.assertRaises(FileNotFoundError):
+                    module.install(args, comp_dir)
+            self.assertFalse(any('install_candidate.py' in str(c) for c in recorded_runs))
+
+
 if __name__ == '__main__':
     unittest.main()

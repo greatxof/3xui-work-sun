@@ -2,24 +2,33 @@
 """Tests for Ubuntu 24.04/26.04 LTS, Debian 13, arm64 support, Nginx HTTP/2 adaptation, and v1.13.0 fixes."""
 import hashlib
 import json
+import os
 from pathlib import Path
+import shutil
 import sqlite3
+import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / 'release'))
 sys.path.insert(0, str(REPO_ROOT / 'scripts'))
+sys.path.insert(0, str(REPO_ROOT / 'tools'))
 sys.path.insert(0, str(REPO_ROOT))
 
+import build_all_components
+import fetch_preview_components
 import host_platform
 import host_migration
+import preview_install
 import preview_nginx_packages as nginx_pkgs
 import preview_transport
 import preview_two_domain
 import recovery_journal
+import upgrade_candidate as ownership
 import verify_release_consistency as vrc
 from web.manager import nginx_integrator
 
@@ -240,6 +249,216 @@ class MigrationAndConsistencyFixesTests(unittest.TestCase):
                         skip_systemd=True,
                     )
             self.assertEqual(res['status'], 'CONSISTENT')
+
+
+class StagedIsolationAndArm64Tests(unittest.TestCase):
+    def test_staged_candidate_files_include_host_platform_and_run_isolated(self):
+        self.assertIn('host_platform.py', fetch_preview_components._CANDIDATE_FILES)
+        self.assertIn('host_platform.py', build_all_components._CANDIDATE_RELEASE_FILES)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            staged = Path(tmp) / 'staged'
+            staged.mkdir()
+            for fname in fetch_preview_components._CANDIDATE_FILES:
+                src = REPO_ROOT / 'release' / fname
+                if src.is_file():
+                    shutil.copyfile(src, staged / fname)
+
+            clean_env = {k: v for k, v in os.environ.items() if k != 'PYTHONPATH'}
+            help_res = subprocess.run(
+                [sys.executable, str(staged / 'install_candidate.py'), '--help'],
+                cwd=str(staged),
+                env=clean_env,
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+            self.assertEqual(help_res.returncode, 0, help_res.stderr)
+            self.assertIn('--no-standalone-awg', help_res.stdout)
+
+            staged_modules = [
+                'host_platform',
+                'install_candidate',
+                'upgrade_candidate',
+                'awg_config_candidate',
+                'backup_candidate',
+            ]
+            if os.name == 'posix':
+                staged_modules.extend(['prepare_candidate', 'awg_service'])
+            imp_res = subprocess.run(
+                [
+                    sys.executable,
+                    '-c',
+                    f'import {", ".join(staged_modules)}; print("STAGED_IMPORTS_OK")',
+                ],
+                cwd=str(staged),
+                env=clean_env,
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+            self.assertEqual(imp_res.returncode, 0, imp_res.stderr)
+            self.assertIn('STAGED_IMPORTS_OK', imp_res.stdout)
+
+    def test_verify_package_rejects_tampered_host_platform_in_staged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            staged = Path(tmp) / 'staged'
+            (staged / 'panel' / 'bin').mkdir(parents=True)
+            (staged / 'awg').mkdir(parents=True)
+
+            fake_elf = b'\x7fELF\x02\x01' + b'\x00' * 12 + b'\x3e\x00' + b'amd64-test'
+            panel_sha = hashlib.sha256(fake_elf).hexdigest()
+            files_map = {
+                'panel/x-ui': panel_sha,
+                'panel/bin/xray-linux-amd64': ownership.PINNED_FILES['panel/bin/xray-linux-amd64'],
+                'panel/bin/geoip.dat': 'a' * 64,
+                'panel/bin/geosite.dat': 'b' * 64,
+                'awg/awg': ownership.PINNED_FILES['awg/awg'],
+                'awg/amneziawg-go': ownership.PINNED_FILES['awg/amneziawg-go'],
+            }
+            for rel in files_map:
+                p = staged / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(fake_elf)
+
+            comp_manifest = {
+                'status': 'STAGED_NOT_A_RELEASE',
+                'arch': 'amd64',
+                'panel': '3.11.0-work-sun',
+                'xray': '26.11.9',
+                'awg_runtime': '3.1.20260828',
+                'awg_tools': '3.1.20260812',
+                'files': files_map,
+            }
+            (staged / 'components-manifest.json').write_text(json.dumps(comp_manifest), encoding='utf-8')
+            for fname in ('host_platform.py', 'install_candidate.py', 'awg_config_candidate.py',
+                          'awg_service.py', 'upgrade_candidate.py'):
+                shutil.copyfile(REPO_ROOT / 'release' / fname, staged / fname)
+            for unit in ('3xui-work-sun.service', '3xui-work-sun-awg.service'):
+                shutil.copyfile(REPO_ROOT / 'configs' / 'systemd' / unit, staged / unit)
+
+            with mock.patch.object(preview_install.host_platform, 'normalize_arch', return_value='amd64'), \
+                 mock.patch.object(preview_install.candidate, 'check_components'), \
+                 mock.patch.object(ownership, 'matches_pinned_files', return_value=True):
+                preview_install.verify_package(staged)
+
+                # Tamper staged/host_platform.py -> must fail closed.
+                (staged / 'host_platform.py').write_text('# tampered\n', encoding='utf-8')
+                with self.assertRaisesRegex(RuntimeError, 'host_platform.py'):
+                    preview_install.verify_package(staged)
+
+    def test_arm64_pin_consistency_transport_paths_and_inspect_installed(self):
+        # Prevent drift between build_all_components.XRAY_ARCHIVES['arm64'] and upgrade_candidate.
+        self.assertEqual(
+            ownership.PINNED_ARM64_XRAY_ARCHIVE_SHA256,
+            build_all_components.XRAY_ARCHIVES['arm64'],
+        )
+
+        arm64_xray_path = preview_transport.xray_binary_path('arm64')
+        self.assertEqual(arm64_xray_path.as_posix(), '/opt/3xui-work-sun/panel/bin/xray-linux-arm64')
+        unit_bytes = preview_transport.render_service_unit(arm64_xray_path)
+        self.assertIn(b'ExecStart=/opt/3xui-work-sun/panel/bin/xray-linux-arm64 run -config', unit_bytes)
+
+        manifest_data = json.loads((REPO_ROOT / 'release-manifest.json').read_text(encoding='utf-8'))
+        arm64_panel_sha = manifest_data['components']['x-ui']['assets']['x-ui-linux-arm64']
+
+        fake_arm64_elf = b'\x7fELF\x02\x01' + b'\x00' * 12 + b'\xb7\x00' + b'arm64-bin'
+        fake_amd64_elf = b'\x7fELF\x02\x01' + b'\x00' * 12 + b'\x3e\x00' + b'amd64-bin'
+        arm64_xray_sha = hashlib.sha256(fake_arm64_elf).hexdigest()
+
+        arm64_files = {
+            'panel/x-ui': arm64_panel_sha,
+            'panel/bin/xray-linux-arm64': arm64_xray_sha,
+            'panel/bin/geoip.dat': 'c' * 64,
+            'panel/bin/geosite.dat': 'd' * 64,
+        }
+        valid_sources = {'xray': {'sha256': ownership.PINNED_ARM64_XRAY_ARCHIVE_SHA256}}
+        bad_sources = {'xray': {'sha256': '0' * 64}}
+
+        self.assertTrue(ownership.matches_pinned_files(arm64_files, arch='arm64', sources=valid_sources))
+        self.assertFalse(ownership.matches_pinned_files(arm64_files, arch='arm64', sources=bad_sources))
+
+        arm64_manifest = {
+            'arch': 'arm64',
+            'panel': '3.11.0-work-sun',
+            'xray': '26.11.9',
+            'awg_runtime': '3.1.20260828',
+            'awg_tools': '3.1.20260812',
+            'sources': valid_sources,
+            'files': arm64_files,
+        }
+
+        with self.assertRaisesRegex(RuntimeError, 'standalone AWG is not supported on arm64'):
+            ownership.inspect_installed(arm64_manifest, require_standalone_awg=True)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prefix = root / 'opt'
+            data_dir = root / 'data'
+            (prefix / 'panel' / 'bin').mkdir(parents=True)
+            (prefix / 'awg').mkdir(parents=True)
+            data_dir.mkdir()
+            (data_dir / 'x-ui.db').write_bytes(b'sqlite-stub')
+            (prefix / 'panel' / 'x-ui').write_bytes(fake_arm64_elf)
+            (prefix / 'panel' / 'bin' / 'xray-linux-arm64').write_bytes(fake_arm64_elf)
+            (prefix / 'panel' / 'bin' / 'geoip.dat').write_bytes(b'geoip')
+            (prefix / 'panel' / 'bin' / 'geosite.dat').write_bytes(b'geosite')
+            shutil.copyfile(REPO_ROOT / 'release' / 'awg_service.py', prefix / 'awg' / 'awg_service.py')
+            shutil.copyfile(REPO_ROOT / 'release' / 'awg_config_candidate.py', prefix / 'awg' / 'config_candidate.py')
+
+            def fake_sha(p):
+                p = Path(p)
+                rel = p.relative_to(prefix).as_posix() if prefix in p.parents else p.name
+                if rel in arm64_files:
+                    return arm64_files[rel]
+                if rel in ownership.BASELINE_SCRIPTS:
+                    return ownership.BASELINE_SCRIPTS[rel]
+                if p.name in ownership.UNITS:
+                    return ownership.UNITS[p.name]
+                return hashlib.sha256(p.read_bytes()).hexdigest()
+
+            def fake_props(unit):
+                if unit == '3xui-work-sun-awg.service':
+                    return {'ActiveState': 'inactive', 'MainPID': '0'}
+                return {
+                    'FragmentPath': str(Path('/etc/systemd/system') / unit),
+                    'DropInPaths': '',
+                    'NeedDaemonReload': 'no',
+                    'ActiveState': 'active',
+                    'MainPID': str(os.getpid()),
+                }
+
+            orig_stat = Path.stat
+            orig_read_bytes = Path.read_bytes
+
+            def patched_stat(path_obj, *a, **kw):
+                if str(path_obj).replace('\\', '/').startswith('/proc/'):
+                    return SimpleNamespace(st_uid=0)
+                return orig_stat(path_obj, *a, **kw)
+
+            def patched_read_bytes(path_obj, *a, **kw):
+                if str(path_obj).replace('\\', '/').endswith('/cmdline'):
+                    return b'/opt/3xui-work-sun/panel/x-ui\0'
+                return orig_read_bytes(path_obj, *a, **kw)
+
+            with mock.patch.object(ownership, 'PREFIX', prefix), \
+                 mock.patch.object(ownership, 'DATA', data_dir), \
+                 mock.patch.object(ownership, 'root_dir'), \
+                 mock.patch.object(ownership, 'regular_root_file'), \
+                 mock.patch.object(ownership, 'sha', side_effect=fake_sha), \
+                 mock.patch.object(ownership, 'service_properties', side_effect=fake_props), \
+                 mock.patch.object(ownership.os.path, 'samefile', return_value=True), \
+                 mock.patch.object(Path, 'stat', patched_stat), \
+                 mock.patch.object(Path, 'read_bytes', patched_read_bytes):
+                info = ownership.inspect_installed(arm64_manifest, require_standalone_awg=False)
+                self.assertEqual(info['installed']['panel/bin/xray-linux-arm64'], arm64_xray_sha)
+
+                # Wrong ELF architecture (amd64 binary masquerading on arm64) must fail closed.
+                (prefix / 'panel' / 'bin' / 'xray-linux-arm64').write_bytes(fake_amd64_elf)
+                with self.assertRaisesRegex(RuntimeError, 'ELF header mismatch'):
+                    ownership.inspect_installed(arm64_manifest, require_standalone_awg=False)
 
 
 if __name__ == '__main__':

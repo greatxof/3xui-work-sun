@@ -2,6 +2,15 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [v1.13.2] — 2026-12-22
+
+### Fixed
+- **Чистая установка при предсозданном `/var/lib/3xui-work-sun/web-state.json` (`release/preview_install.py`):** введён единый fail-closed хелпер `_is_fresh_panel_host()`, проверяющий реальные маркеры установленной панели и журналов (`x-ui.db`, `awg/`, `preview-*.json`, `/opt/3xui-work-sun/{panel,awg}`) вместо факта существования каталога `DATA`. Устранён пропуск `install_candidate.py` и падение `ownership.inspect_installed(...)` на шаге `[1/10]` после `web set <placeholder>` (при сохранении fail-closed отказа на симлинках и частично развёрнутых артефактах).
+- **Изолированный запуск `install_candidate.py` из каталога `staged` (`tools/fetch_preview_components.py`, `tools/build_all_components.py`, `release/preview_install.py`):** `host_platform.py` добавлен в `_CANDIDATE_FILES`, `_CANDIDATE_RELEASE_FILES` и побайтовую сверку `verify_package()` (вместе с `upgrade_candidate.py`), устраняя `ModuleNotFoundError: No module named 'host_platform'` при запуске из `/tmp/3xui-work-sun-components-*/staged/`.
+- **Сохранение `stderr` во всех режимах `ui_run_step` (`quick-install.sh`):** заменено `exec 9>&- 2>/dev/null || true` на `exec 9>&-` во всех трёх ветках (`VERBOSE`, `UI_IS_TTY=1`, `UI_IS_TTY=0`), так как bare `exec ... 2>/dev/null` перенаправлял `fd 2` всего subshell в `/dev/null` и съедал диагностику `nginx -t`, `PREVIEW_INSTALL_INCOMPLETE` и `INSTALL_FAILED` в `/var/log/3xui-work-sun/install.log`.
+- **Чистая установка на `arm64` (`release/upgrade_candidate.py`, `release/preview_transport.py`, `release/preview_install.py`):** добавлена архитектурно-осведомлённая валидация `matches_pinned_files(..., arch=..., sources=...)` и `inspect_installed()` (с проверкой `ELF64 arm64` и `PINNED_ARM64_XRAY_ARCHIVE_SHA256`), автономный импорт `host_platform` в `upgrade_candidate.py` для изолированного `staged`, а также динамический путь `xray_binary_path()` / `render_service_unit()` в `preview_transport.py`.
+- **Регрессионные тесты:** добавлены 4 сценария в `tests/release/test_preview_install.py`, `tests/release/test_ubuntu_and_arch_support.py` и `tests/release/test_quick_install_ssh_resilience.py` (включая проверку синхронности `PINNED_ARM64_XRAY_ARCHIVE_SHA256` с `build_all_components.XRAY_ARCHIVES['arm64']`).
+
 ## [v1.13.1] — 2026-12-21
 
 ### Fixed
