@@ -482,9 +482,10 @@ ui_run_step 1 1 "Preflight-проверка Xray и синхронизация �
         # Verify stderr is never swallowed by `exec 9>&-` in non-TTY, TTY, and --verbose modes.
         marker = 'PREVIEW_INSTALL_INCOMPLETE: synthetic stderr failure'
         for mode_name, extra_args, extra_env in (
-            ('non-tty', ['--upgrade'], {'XUI_CALLER_IS_TTY': '0'}),
-            ('tty', ['--upgrade'], {'XUI_CALLER_IS_TTY': '1'}),
-            ('verbose', ['--upgrade', '--verbose'], {'XUI_CALLER_IS_TTY': '0'}),
+            ('non-tty', ['--upgrade', '--foreground'], {'XUI_CALLER_IS_TTY': '0'}),
+            ('tty', ['--upgrade', '--foreground'], {'XUI_CALLER_IS_TTY': '1'}),
+            ('verbose', ['--upgrade', '--foreground', '--verbose'], {'XUI_CALLER_IS_TTY': '0'}),
+            ('detached-setsid', ['--upgrade'], {'XUI_CALLER_IS_TTY': '0'}),
         ):
             with self.subTest(mode=mode_name):
                 with tempfile.TemporaryDirectory() as td:
@@ -511,8 +512,9 @@ ui_run_step 1 1 "Synthetic stderr failure step" failing_stderr_step
                         timeout=15,
                     )
                     self.assertEqual(res.returncode, 1)
-                    combined_output = (res.stdout or '') + '\n' + (res.stderr or '')
-                    self.assertIn(marker, combined_output)
+                    if mode_name != 'detached-setsid':
+                        combined_output = (res.stdout or '') + '\n' + (res.stderr or '')
+                        self.assertIn(marker, combined_output)
                     if mode_name != 'verbose':
                         install_log = (log_dir / 'install.log').read_text(encoding='utf-8')
                         self.assertIn(marker, install_log)

@@ -361,8 +361,7 @@ class StagedIsolationAndArm64Tests(unittest.TestCase):
         unit_bytes = preview_transport.render_service_unit(arm64_xray_path)
         self.assertIn(b'ExecStart=/opt/3xui-work-sun/panel/bin/xray-linux-arm64 run -config', unit_bytes)
 
-        manifest_data = json.loads((REPO_ROOT / 'release-manifest.json').read_text(encoding='utf-8'))
-        arm64_panel_sha = manifest_data['components']['x-ui']['assets']['x-ui-linux-arm64']
+        arm64_panel_sha = ownership.WORK_SUN_PANEL_SHA256
 
         fake_arm64_elf = b'\x7fELF\x02\x01' + b'\x00' * 12 + b'\xb7\x00' + b'arm64-bin'
         fake_amd64_elf = b'\x7fELF\x02\x01' + b'\x00' * 12 + b'\x3e\x00' + b'amd64-bin'
