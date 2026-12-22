@@ -48,8 +48,8 @@
 
 ## 3. Текущее состояние проекта (Handoff — смена `2026-12-22` / релиз `v1.13.3`)
 
-- **Актуальная ветка:** `fix/v1.13.3-explicit-manifest-and-mawk` (подготовка патч-релиза `v1.13.3`, `ADR-027`).
-- **Последний опубликованный и подписанный релиз в `main`:** `v1.13.2` (`releaseStatus: "RELEASED"`, подпись `release-manifest.json.sig` валидна, GitHub Release `v1.13.2` опубликован с мультиархитектурными артефактами `amd64`/`arm64`, кросс-дистрибутивная матрица CI Debian 13 / Ubuntu 24.04 / Ubuntu 26.04 зелёная, SonarQube Cloud Quality Gate: `OK`).
+- **Актуальная ветка:** `main` (релиз `v1.13.3`, `ADR-027`).
+- **Последний опубликованный и подписанный релиз в `main`:** `v1.13.3` (`releaseStatus: "RELEASED"`, подпись `release-manifest.json.sig` валидна, GitHub Release `v1.13.3` опубликован с мультиархитектурными артефактами `amd64`/`arm64`, кросс-дистрибутивная матрица CI Debian 13 / Ubuntu 24.04 / Ubuntu 26.04 зелёная, SonarQube Cloud Quality Gate: `OK`).
 - **Что сделано в `v1.13.3` (хотфикс синхронизации `--manifest` при чистой установке и `mawk` в `uninstall.sh`):**
   - `release/universal_installer.py`: добавлен `_sync_manifest_to_opt()`, копирующий актуальный `--manifest` (`RELEASED`) и его `.sig` (fail-closed на симлинках) в `/opt/3xui-work-sun/release-manifest.json(.sig)` до запуска `preview_install.py` (устраняет `component manifest differs from pinned baseline` при `quick-install.sh --version vX.Y.Z`).
   - `uninstall.sh`: выражение `awk` для фильтрации правил `iptables`/`ip6tables` приведено к однострочному виду, совместимому с `mawk` на Ubuntu 24.04/26.04.
