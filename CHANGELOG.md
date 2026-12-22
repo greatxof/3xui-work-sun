@@ -2,6 +2,13 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [v1.13.3] — 2026-12-22
+
+### Fixed
+- **Синхронизация явного `--manifest` в `/opt/3xui-work-sun/` до запуска `preview_install.py` (`release/universal_installer.py`):** добавлен хелпер `_sync_manifest_to_opt()`, копирующий актуальный подписанный `RELEASED`-манифест (`--manifest` и его `.sig` без следования симлинкам) в `/opt/3xui-work-sun/release-manifest.json(.sig)` всегда при `src.resolve() != dst.resolve()`. Устранена ошибка `component manifest differs from pinned baseline` при чистой установке через `quick-install.sh --version vX.Y.Z` (когда в тарболе тега лежит `CANDIDATE`-манифест со старым `panel/x-ui` SHA-256).
+- **Совместимость `awk`-фильтра очистки `iptables` с `mawk` на Ubuntu 24.04/26.04 (`uninstall.sh`):** выражение фильтрации правил переведено в однострочный POSIX-совместимый вид без переноса строки после `(`, устраняя синтаксическую ошибку `mawk: unexpected newline or end of string`.
+- **Регрессионные тесты:** добавлены тесты в `tests/release/test_universal_installer_security.py` (копирование явного `RELEASED` `--manifest` + `.sig`, запрет симлинков, прохождение `matches_pinned_files`) и `tests/release/test_uninstall_and_version_pin.py` (проверка фильтра `iptables` в `uninstall.sh` под `mawk`/`awk`).
+
 ## [v1.13.2] — 2026-12-22
 
 ### Fixed

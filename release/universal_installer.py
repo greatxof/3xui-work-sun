@@ -1022,6 +1022,36 @@ def deploy_work_sun_tree(
     return site_to_activate
 
 
+def _sync_manifest_to_opt(manifest_path, *, opt_root=OPT_ROOT, repo_root=None):
+    """Copy verified manifest_path (and sibling .sig if present) into opt_root without following symlinks."""
+    if not manifest_path:
+        return False
+    src_mf = _safe_installer_path(manifest_path, extra_roots=(repo_root,) if repo_root else ())
+    if src_mf.is_symlink() or not src_mf.is_file():
+        raise RuntimeError(f'missing or symlink release manifest: {src_mf}')
+    opt_dir = Path(opt_root)
+    opt_dir.mkdir(mode=0o755, parents=True, exist_ok=True)
+    dst_mf = opt_dir / 'release-manifest.json'
+    if dst_mf.is_symlink():
+        raise RuntimeError(f'refusing to overwrite symlink manifest target: {dst_mf}')
+    copied = False
+    if not dst_mf.exists() or src_mf.resolve() != dst_mf.resolve():
+        shutil.copyfile(src_mf, dst_mf)
+        dst_mf.chmod(0o644)
+        copied = True
+    src_sig = src_mf.with_name(src_mf.name + '.sig')
+    if src_sig.is_symlink():
+        raise RuntimeError(f'symlink release manifest signature refused: {src_sig}')
+    if src_sig.is_file():
+        dst_sig = opt_dir / 'release-manifest.json.sig'
+        if dst_sig.is_symlink():
+            raise RuntimeError(f'refusing to overwrite symlink signature target: {dst_sig}')
+        if not dst_sig.exists() or src_sig.resolve() != dst_sig.resolve():
+            shutil.copyfile(src_sig, dst_sig)
+            dst_sig.chmod(0o644)
+    return copied
+
+
 def install_systemd_templates(repo_root, *, systemd_dir=SYSTEMD_DIR):
     src_dir = Path(repo_root) / 'configs' / 'systemd'
     systemd_dir = Path(systemd_dir)
@@ -1292,13 +1322,8 @@ def main():
             install_all_placeholders=args.install_all_placeholders,
             selected_site=active_site,
         )
-        if manifest_dir_guard is not None:
-            for fname in ('release-manifest.json', 'release-manifest.json.sig'):
-                src_mf = Path(manifest_dir_guard.name) / fname
-                if src_mf.is_file():
-                    dst_mf = OPT_ROOT / fname
-                    shutil.copyfile(src_mf, dst_mf)
-                    dst_mf.chmod(0o644)
+        if manifest_path is not None and (Path(manifest_path).is_file() or Path(manifest_path).is_symlink()):
+            _sync_manifest_to_opt(manifest_path, opt_root=OPT_ROOT, repo_root=repo_root)
         install_systemd_templates(repo_root)
 
         install_started_epoch = int(time.time())

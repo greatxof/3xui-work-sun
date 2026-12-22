@@ -174,12 +174,7 @@ fi
 for ipt_bin in iptables ip6tables; do
     if command -v "$ipt_bin" >/dev/null 2>&1; then
         for tbl in filter nat; do
-            "$ipt_bin" -t "$tbl" -S 2>/dev/null | awk '
-                /^-A / && (
-                    /--comment "?(3xui-work-sun|ovpn-[0-9]+|tt-[0-9]+)"?/ ||
-                    (/--dport 443/ && /REDIRECT/ && /--to-ports 24443/)
-                ) { print }
-            ' | while IFS= read -r rule_line; do
+            "$ipt_bin" -t "$tbl" -S 2>/dev/null | awk '/^-A / && (/--comment "?(3xui-work-sun|ovpn-[0-9]+|tt-[0-9]+)"?/ || (/--dport 443/ && /REDIRECT/ && /--to-ports 24443/)) { print }' | while IFS= read -r rule_line; do
                 del_line="${rule_line#-A }"
                 # shellcheck disable=SC2086
                 "$ipt_bin" -t "$tbl" -D $del_line >/dev/null 2>&1 || true
