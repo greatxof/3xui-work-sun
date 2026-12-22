@@ -48,8 +48,8 @@
 
 ## 3. Текущее состояние проекта (Handoff — смена `2026-12-22` / релиз `v1.13.2`)
 
-- **Актуальная ветка:** `fix/v1.13.2-clean-install-ubuntu-and-arm64` (подготовка патч-релиза `v1.13.2`, `ADR-027`).
-- **Последний опубликованный и подписанный релиз в `main`:** `v1.13.1` (`releaseStatus: "RELEASED"`, подпись `release-manifest.json.sig` валидна, GitHub Release `v1.13.1` опубликован с мультиархитектурными артефактами `amd64`/`arm64`, кросс-дистрибутивная матрица CI Debian 13 / Ubuntu 24.04 / Ubuntu 26.04 зелёная, SonarQube Cloud Quality Gate: `OK`).
+- **Актуальная ветка:** `main` (релиз `v1.13.2`, `ADR-027`).
+- **Последний опубликованный и подписанный релиз в `main`:** `v1.13.2` (`releaseStatus: "RELEASED"`, подпись `release-manifest.json.sig` валидна, GitHub Release `v1.13.2` опубликован с мультиархитектурными артефактами `amd64`/`arm64`, кросс-дистрибутивная матрица CI Debian 13 / Ubuntu 24.04 / Ubuntu 26.04 зелёная, SonarQube Cloud Quality Gate: `OK`).
 - **Что сделано в `v1.13.2` (хотфикс чистой установки на Ubuntu 24.04/26.04 LTS и `arm64`):**
   - `release/preview_install.py`: добавлен единый fail-closed хелпер `_is_fresh_panel_host()`, проверяющий реальные маркеры установленной панели и журналов `preview-*.json` (а не существование каталога `DATA` с предсозданным `web-state.json` / `.lock`).
   - `tools/fetch_preview_components.py`, `tools/build_all_components.py`, `release/preview_install.py`: `host_platform.py` включён в `_CANDIDATE_FILES`, `_CANDIDATE_RELEASE_FILES` и побайтовую сверку `verify_package()` (вместе с `upgrade_candidate.py`).
