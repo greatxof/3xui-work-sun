@@ -99,6 +99,61 @@ class UniversalInstallerSecurityTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'outside allowed directories'):
                 ui.write_installed_release_record(manifest_path=outside, state_dir=state_dir)
 
+    def test_sync_manifest_to_opt_copies_explicit_released_manifest_and_unblocks_pinned_check(self):
+        import upgrade_candidate as ownership
+
+        old_candidate_sha = '1' * 64
+        new_released_sha = '2' * 64
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo_dir = root / 'repo'
+            opt_dir = root / 'opt'
+            meta_dir = root / 'release-meta'
+            repo_dir.mkdir()
+            opt_dir.mkdir()
+            meta_dir.mkdir()
+
+            # Simulate repo tarball containing stale CANDIDATE manifest copied by deploy_work_sun_tree.
+            candidate_mf = {'releaseStatus': 'CANDIDATE', 'artifactFiles': {'panel/x-ui': old_candidate_sha}}
+            (repo_dir / 'release-manifest.json').write_text(json.dumps(candidate_mf), encoding='utf-8')
+            (opt_dir / 'release-manifest.json').write_text(json.dumps(candidate_mf), encoding='utf-8')
+
+            # Simulate explicit --manifest (RELEASED with new CI x-ui SHA-256) + sibling .sig from quick-install.sh.
+            released_mf = {
+                'releaseStatus': 'RELEASED',
+                'artifactFiles': {'panel/x-ui': new_released_sha},
+                'components': {'x-ui': {'assets': {'x-ui-linux-amd64': new_released_sha}}},
+            }
+            src_mf = meta_dir / 'release-manifest.json'
+            src_sig = meta_dir / 'release-manifest.json.sig'
+            src_mf.write_text(json.dumps(released_mf), encoding='utf-8')
+            src_sig.write_bytes(b'S' * 64)
+
+            copied = ui._sync_manifest_to_opt(src_mf, opt_root=opt_dir, repo_root=repo_dir)
+            self.assertTrue(copied)
+            self.assertEqual(json.loads((opt_dir / 'release-manifest.json').read_text(encoding='utf-8')), released_mf)
+            self.assertEqual((opt_dir / 'release-manifest.json.sig').read_bytes(), b'S' * 64)
+
+            # Verify upgrade_candidate accepts the new panel/x-ui SHA-256 from synced opt_dir manifest.
+            synced_files = dict(ownership.PINNED_FILES)
+            synced_files['panel/x-ui'] = new_released_sha
+            opt_shas = {
+                json.loads((opt_dir / 'release-manifest.json').read_text(encoding='utf-8'))['artifactFiles']['panel/x-ui']
+            }
+            with mock.patch.object(ownership, '_manifest_panel_sha256s', return_value=opt_shas):
+                self.assertTrue(ownership.matches_pinned_files(synced_files))
+
+            if os.name == 'posix':
+                sym_mf = meta_dir / 'link-manifest.json'
+                sym_mf.symlink_to(src_mf)
+                with self.assertRaisesRegex(RuntimeError, 'missing or symlink'):
+                    ui._sync_manifest_to_opt(sym_mf, opt_root=opt_dir, repo_root=repo_dir)
+                dst_link_opt = root / 'opt-link'
+                dst_link_opt.mkdir()
+                (dst_link_opt / 'release-manifest.json').symlink_to(src_mf)
+                with self.assertRaisesRegex(RuntimeError, 'symlink manifest target'):
+                    ui._sync_manifest_to_opt(src_mf, opt_root=dst_link_opt, repo_root=repo_dir)
+
 
 if __name__ == '__main__':
     unittest.main()

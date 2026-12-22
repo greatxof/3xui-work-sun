@@ -427,6 +427,39 @@ exit 0
             self.assertFalse((rootfs / 'var/backups/3xui-work-sun').exists())
             self.assertFalse((rootfs / 'root/backups/3xui-work-sun').exists())
 
+    def test_uninstall_iptables_awk_filter_is_mawk_compatible(self):
+        awk_bin = shutil.which('mawk') or shutil.which('awk')
+        if not awk_bin:
+            self.skipTest('mawk/awk not available')
+        text = (ROOT / 'uninstall.sh').read_text(encoding='utf-8')
+        import re as _re
+        match = _re.search(r'"\$ipt_bin" -t "\$tbl" -S 2>/dev/null \| awk \'([^\']+)\'', text)
+        self.assertIsNotNone(match, 'iptables awk filter not found in uninstall.sh')
+        awk_prog = match.group(1)
+        self.assertNotIn('\n', awk_prog, 'iptables awk filter must stay single-line for mawk compatibility')
+
+        sample_rules = '\n'.join([
+            '-P INPUT ACCEPT',
+            '-A INPUT -p udp --dport 41194 -m comment --comment "ovpn-10" -j ACCEPT',
+            '-A INPUT -p tcp --dport 28443 -m comment --comment "tt-12" -j ACCEPT',
+            '-A INPUT -p udp --dport 51820 -m comment --comment "3xui-work-sun" -j ACCEPT',
+            '-A PREROUTING -p udp --dport 443 -j REDIRECT --to-ports 24443',
+            '-A INPUT -p tcp --dport 22 -m comment --comment "ssh-keep" -j ACCEPT',
+        ]) + '\n'
+        res = subprocess.run(
+            [awk_bin, awk_prog],
+            input=sample_rules,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(res.stderr.strip(), '')
+        out_lines = [l for l in res.stdout.splitlines() if l.strip()]
+        self.assertEqual(len(out_lines), 4)
+        self.assertTrue(all('ssh-keep' not in l for l in out_lines))
+
 
 if __name__ == '__main__':
     unittest.main()
