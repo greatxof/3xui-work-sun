@@ -1026,7 +1026,10 @@ def _sync_manifest_to_opt(manifest_path, *, opt_root=OPT_ROOT, repo_root=None):
     """Copy verified manifest_path (and sibling .sig if present) into opt_root without following symlinks."""
     if not manifest_path:
         return False
-    src_mf = _safe_installer_path(manifest_path, extra_roots=(repo_root,) if repo_root else ())
+    raw_mf = Path(manifest_path)
+    if raw_mf.is_symlink():
+        raise RuntimeError(f'missing or symlink release manifest: {raw_mf}')
+    src_mf = _safe_installer_path(raw_mf, extra_roots=(repo_root,) if repo_root else ())
     if src_mf.is_symlink() or not src_mf.is_file():
         raise RuntimeError(f'missing or symlink release manifest: {src_mf}')
     opt_dir = Path(opt_root)

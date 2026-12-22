@@ -107,13 +107,13 @@
       "users"
     ]
   },
-  "generatedAtUtc": "2026-12-22T14:17:33Z",
+  "generatedAtUtc": "2026-12-22T14:23:11Z",
   "git": {
     "branch": "fix/v1.13.3-explicit-manifest-and-mawk",
-    "buildCommit": "b7f8be13d4d5f4817cb0c800a4021c4d693668eb",
+    "buildCommit": "f53a71a9b340d86b4914f47e43d082bdf5ed9451",
     "releaseTag": "v1.13.3",
     "repository": "https://github.com/greatxof/3xui-work-sun",
-    "sourceCommit": "b7f8be13d4d5f4817cb0c800a4021c4d693668eb"
+    "sourceCommit": "f53a71a9b340d86b4914f47e43d082bdf5ed9451"
   },
   "project": "3xui-work-sun",
   "releaseFiles": {
@@ -168,7 +168,7 @@
     "release/sub_aggregator.py": "5895096acaf1657a5b79fa025e51c74ae2c0d1e3fc3cca069d531366ea85aeec",
     "release/sub_sort_order.py": "e0f6e07a4ac5f3d752722c6915d893434007bb4f899ade835847b220853909b5",
     "release/udp_443_redirect.py": "331c871ed42db96e3bf38a8ed5437291847b7b08f4a1b9fa64ed8fff2665ed61",
-    "release/universal_installer.py": "15d9e0f6c53d2d943ebb16d01c88dc04dedd805b75254dbb8194a73c120a392e",
+    "release/universal_installer.py": "59be23c09e38e37b194f60136dbda83bb75992964cdf440aa4f0cbca095e647c",
     "release/upgrade_candidate.py": "21f6de327d6234774148f2e6d30d196d89b6e1608ec0d15e032438df1e858160",
     "release/veth_guard.py": "f3307432829b3aa1a35ee4cfeae715a1a35d4fe7fbe22b1ee7db6e14360e8bc3",
     "release/vps_geo_remark.py": "79da1a6e9cd09c65545a7c6aec20037fb7fd582fab027db52eba093cb6d00721",
