@@ -288,7 +288,7 @@ ui_run_step() {
   if (( VERBOSE == 1 )); then
     printf '\n[%d/%d] %s...\n' "${step_idx}" "${total_steps}" "${title}"
     (
-      exec 9>&- 2>/dev/null || true
+      exec 9>&-
       PYTHONUNBUFFERED=1 PYTHONIOENCODING=utf-8 "$@"
     )
     return $?
@@ -306,7 +306,7 @@ ui_run_step() {
     local frames=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏')
     local fi=0
     (
-      exec 9>&- 2>/dev/null || true
+      exec 9>&-
       PYTHONUNBUFFERED=1 PYTHONIOENCODING=utf-8 "$@"
     ) >> "${INSTALL_LOG}" 2>&1 &
     local pid=$!
@@ -340,7 +340,7 @@ ui_run_step() {
   else
     local rc=0
     (
-      exec 9>&- 2>/dev/null || true
+      exec 9>&-
       PYTHONUNBUFFERED=1 PYTHONIOENCODING=utf-8 "$@"
     ) >> "${INSTALL_LOG}" 2>&1 || rc=$?
     local elapsed=$(( $(date +%s 2>/dev/null || echo 0) - start_ts ))

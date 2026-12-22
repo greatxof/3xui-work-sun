@@ -46,10 +46,16 @@
 
 ---
 
-## 3. Текущее состояние проекта (Handoff — смена `2026-12-21` / релиз `v1.13.1`)
+## 3. Текущее состояние проекта (Handoff — смена `2026-12-22` / релиз `v1.13.2`)
 
-- **Актуальная ветка:** `main` (релиз `v1.13.1`, `ADR-027`).
-- **Последний опубликованный и подписанный релиз в `main`:** `v1.13.1` (`releaseStatus: "RELEASED"`, подпись `release-manifest.json.sig` валидна, GitHub Release `v1.13.1` опубликован с мультиархитектурными артефактами `amd64`/`arm64`, кросс-дистрибутивная матрица CI Debian 13 / Ubuntu 24.04 / Ubuntu 26.04 зелёная, SonarQube Cloud Quality Gate: `OK`, `verify_release_consistency.py --installed --require-signature` → `CONSISTENT` (`rc=0`) на `de119` и `hl`).
+- **Актуальная ветка:** `fix/v1.13.2-clean-install-ubuntu-and-arm64` (подготовка патч-релиза `v1.13.2`, `ADR-027`).
+- **Последний опубликованный и подписанный релиз в `main`:** `v1.13.1` (`releaseStatus: "RELEASED"`, подпись `release-manifest.json.sig` валидна, GitHub Release `v1.13.1` опубликован с мультиархитектурными артефактами `amd64`/`arm64`, кросс-дистрибутивная матрица CI Debian 13 / Ubuntu 24.04 / Ubuntu 26.04 зелёная, SonarQube Cloud Quality Gate: `OK`).
+- **Что сделано в `v1.13.2` (хотфикс чистой установки на Ubuntu 24.04/26.04 LTS и `arm64`):**
+  - `release/preview_install.py`: добавлен единый fail-closed хелпер `_is_fresh_panel_host()`, проверяющий реальные маркеры установленной панели и журналов `preview-*.json` (а не существование каталога `DATA` с предсозданным `web-state.json` / `.lock`).
+  - `tools/fetch_preview_components.py`, `tools/build_all_components.py`, `release/preview_install.py`: `host_platform.py` включён в `_CANDIDATE_FILES`, `_CANDIDATE_RELEASE_FILES` и побайтовую сверку `verify_package()` (вместе с `upgrade_candidate.py`).
+  - `quick-install.sh`: во всех 3 ветках `ui_run_step` заменено `exec 9>&- 2>/dev/null || true` на `exec 9>&-`, восстановив запись `stderr` в `/var/log/3xui-work-sun/install.log` и вывод ошибок.
+  - `release/upgrade_candidate.py`, `release/preview_transport.py`: добавлена архитектурно-осведомлённая валидация `arm64` (`PINNED_ARM64_XRAY_ARCHIVE_SHA256`, ELF64 `arm64`, автономный импорт `host_platform`) и динамический путь `xray_binary_path()` / `render_service_unit()`.
+  - Добавлены 4 регрессионных теста в `tests/release/test_preview_install.py`, `tests/release/test_ubuntu_and_arch_support.py` и `tests/release/test_quick_install_ssh_resilience.py`.
 - **Что сделано в `v1.13.1` (хотфикс поверх `v1.13.0`):**
   - `scripts/verify_release_consistency.py --installed` поддерживает верхнеуровневые поля `activeProfile` и `sha256` в `xray-core-state.json` (с обратной совместимостью `current.binary_sha256`).
   - `release/firewall_sync.py` парсит заголовки цепочек `nft -a list table ...` формата `chain <name> { # handle <N>` и полностью вычищает осиротевшие правила `ovpn-*` / `tt-*` из `nftables`.

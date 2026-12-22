@@ -9,6 +9,12 @@ import os
 from pathlib import Path
 import stat
 import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+import host_platform
 
 
 PREFIX = Path('/opt/3xui-work-sun')
@@ -62,16 +68,40 @@ def _manifest_panel_sha256s():
 
 
 DYNAMIC_GEODATA_FILES = frozenset({'panel/bin/geoip.dat', 'panel/bin/geosite.dat'})
+PINNED_ARM64_XRAY_ARCHIVE_SHA256 = '64ed6858982a7f5eb85d88b811089063bd4f17561f4c8f44e0f1dc8e6f6430be'
 
 
 def _is_sha256_hex(val):
     return isinstance(val, str) and len(val) == 64 and all(c in '0123456789abcdef' for c in val)
 
 
-def matches_pinned_files(files_map, extra_panel_sha256s=()):
-    if not isinstance(files_map, dict) or set(files_map.keys()) != set(PINNED_FILES.keys()):
+def matches_pinned_files(files_map, extra_panel_sha256s=(), *, arch='amd64', sources=None):
+    if not isinstance(files_map, dict):
         return False
+    norm_arch = host_platform.normalize_arch(arch)
     allowed = ALLOWED_PANEL_SHA256S | _manifest_panel_sha256s() | set(extra_panel_sha256s)
+    if norm_arch == 'arm64':
+        expected_keys = {
+            'panel/x-ui',
+            'panel/bin/xray-linux-arm64',
+            'panel/bin/geoip.dat',
+            'panel/bin/geosite.dat',
+        }
+        if set(files_map.keys()) != expected_keys:
+            return False
+        if files_map.get('panel/x-ui') not in allowed:
+            return False
+        if not _is_sha256_hex(files_map.get('panel/bin/xray-linux-arm64')):
+            return False
+        if any(not _is_sha256_hex(files_map.get(k)) for k in DYNAMIC_GEODATA_FILES):
+            return False
+        if isinstance(sources, dict):
+            xray_src = sources.get('xray')
+            if not isinstance(xray_src, dict) or xray_src.get('sha256') != PINNED_ARM64_XRAY_ARCHIVE_SHA256:
+                return False
+        return True
+    if set(files_map.keys()) != set(PINNED_FILES.keys()):
+        return False
     if files_map.get('panel/x-ui') not in allowed:
         return False
     for k, v in PINNED_FILES.items():
@@ -117,7 +147,14 @@ def inspect_installed(candidate_manifest, *, require_standalone_awg=True):
             candidate_manifest.get('xray'), candidate_manifest.get('awg_runtime'),
             candidate_manifest.get('awg_tools')) != ('26.11.9', '3.1.20260828', '3.1.20260812'):
         raise RuntimeError('unsupported component tuple')
-    if not matches_pinned_files(candidate_manifest.get('files')):
+    files_map = candidate_manifest.get('files') or {}
+    inferred_arch = candidate_manifest.get('arch') or (
+        'arm64' if 'panel/bin/xray-linux-arm64' in files_map else 'amd64'
+    )
+    target_arch = host_platform.normalize_arch(inferred_arch)
+    if target_arch == 'arm64' and require_standalone_awg:
+        raise RuntimeError('standalone AWG is not supported on arm64')
+    if not matches_pinned_files(files_map, arch=target_arch, sources=candidate_manifest.get('sources')):
         raise RuntimeError('component manifest does not match the pinned baseline')
     root_dir(PREFIX)
     private_dirs = (DATA, DATA / 'awg') if require_standalone_awg else (DATA,)
@@ -130,11 +167,16 @@ def inspect_installed(candidate_manifest, *, require_standalone_awg=True):
         for name in ('server.setconf', 'client.conf', 'metadata.json'):
             regular_root_file(DATA / 'awg' / name, private=True)
     installed = {}
+    arm64_machine = host_platform.elf64_machine_bytes('arm64') if target_arch == 'arm64' else None
     for name, expected in candidate_manifest['files'].items():
         path = PREFIX / name
         regular_root_file(path)
         if sha(path) != expected:
             raise RuntimeError('installed component differs from pinned tuple: ' + name)
+        if arm64_machine is not None and name in ('panel/x-ui', 'panel/bin/xray-linux-arm64'):
+            head = path.read_bytes()[:20]
+            if head[:6] != b'\x7fELF\x02\x01' or head[18:20] != arm64_machine:
+                raise RuntimeError('installed arm64 executable ELF header mismatch: ' + name)
         installed[name] = expected
     for name, expected in BASELINE_SCRIPTS.items():
         path = PREFIX / name

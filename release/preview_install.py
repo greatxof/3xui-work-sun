@@ -103,14 +103,15 @@ def verify_package(path):
     candidate.check_components(path, arch=target_arch)
     manifest = json.loads((path / 'components-manifest.json').read_text())
     files_map = manifest.get('files') or {}
-    if target_arch == 'amd64' and not ownership.matches_pinned_files(files_map):
+    if not ownership.matches_pinned_files(files_map, arch=target_arch, sources=manifest.get('sources')):
         raise RuntimeError('component manifest differs from pinned baseline')
     panel_ver = manifest.get('panel')
     if panel_ver not in ('3.11.0', '3.11.0-work-sun') or tuple(
             manifest.get(x) for x in ('xray', 'awg_runtime', 'awg_tools')) != (
             '26.11.9', '3.1.20260828', '3.1.20260812'):
         raise RuntimeError('unsupported component versions')
-    for name in ('install_candidate.py', 'awg_config_candidate.py', 'awg_service.py'):
+    for name in ('host_platform.py', 'install_candidate.py', 'awg_config_candidate.py',
+                 'awg_service.py', 'upgrade_candidate.py'):
         if (path / name).is_symlink() or (path / name).read_bytes() != (REPO / 'release' / name).read_bytes():
             raise RuntimeError('candidate executable differs from reviewed source: ' + name)
     for name in ('3xui-work-sun.service', '3xui-work-sun-awg.service'):
@@ -711,6 +712,30 @@ def _disable_stock_nginx_default_site():
             default_site.unlink(missing_ok=True)
 
 
+def _is_fresh_panel_host(data_dir=None, prefix=None):
+    """Return True when no panel binaries, SQLite DB, or preview journals exist yet.
+
+    Allows a pre-created DATA directory containing web-state.json / web-state.json.lock
+    from deploy_work_sun_tree(), while failing closed on symlinks or partial installs.
+    """
+    ddir = DATA if data_dir is None else Path(data_dir)
+    pdir = candidate.PREFIX if prefix is None else Path(prefix)
+    for root_path in (ddir, pdir):
+        if root_path.is_symlink():
+            raise RuntimeError('symlink refused for managed root directory: ' + str(root_path))
+    panel_markers = (
+        ddir / 'x-ui.db',
+        ddir / 'awg',
+        ddir / 'preview-web.json',
+        ddir / 'preview-panel.json',
+        ddir / 'preview-panel-inbounds.json',
+        ddir / 'preview-vpn-inbounds.json',
+        pdir / 'panel',
+        pdir / 'awg',
+    )
+    return not any(marker.exists() or marker.is_symlink() for marker in panel_markers)
+
+
 def install(args, components):
     layout = args.layout
     panel_managed = native.requested(args)
@@ -730,7 +755,7 @@ def install(args, components):
                 regular(path)
                 if path.stat().st_mode & 0o777 != mode or digest(path.read_bytes()) != old['transport'].get(name):
                     raise RuntimeError('managed transport file changed externally')
-    fresh = not (DATA.exists() or DATA.is_symlink())
+    fresh = _is_fresh_panel_host()
     vpn_exists = vpn.STATE.exists() or vpn.STATE.is_symlink()
     if vpn_exists and args.vless_only:
         raise RuntimeError('existing six-inbound VPN state refuses --vless-only')
@@ -775,7 +800,7 @@ def install(args, components):
         if routed:
             transport.check_available(args.public_bind, layout, expose_legacy_ports=expose_legacy)
             transport.check_nginx()
-    if not (DATA.exists() or DATA.is_symlink()):
+    if fresh:
         if six_inbounds:
             run(sys.executable, str(components / 'install_candidate.py'), '--no-standalone-awg')
         else:
