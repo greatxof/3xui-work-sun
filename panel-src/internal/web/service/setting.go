@@ -101,6 +101,7 @@ var defaultValueMap = map[string]string{
 	"twoFactorEnable":             "false",
 	"twoFactorToken":              "",
 	"happLinkEnable":              "false",
+	"mcpEnable":                   "false",
 	"subEnable":                   "true",
 	"subJsonEnable":               "false",
 	"subJsonAutoDetect":           "false",
@@ -695,6 +696,10 @@ func (s *SettingService) GetTgLang() (string, error) {
 
 func (s *SettingService) GetTwoFactorEnable() (bool, error) {
 	return s.getBool("twoFactorEnable")
+}
+
+func (s *SettingService) GetMcpEnable() (bool, error) {
+	return s.getBool("mcpEnable")
 }
 
 func (s *SettingService) SetTwoFactorEnable(value bool) error {

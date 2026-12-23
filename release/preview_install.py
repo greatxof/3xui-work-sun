@@ -206,6 +206,8 @@ server {{
     ssl_certificate {cert};
     ssl_certificate_key {key};
     {panel_extra}
+    location = /panel/api/mcp {{ return 404; }}
+    location ^~ /panel/api/mcp/ {{ return 404; }}
     location / {{
         proxy_pass http://127.0.0.1:2053;
         proxy_http_version 1.1;

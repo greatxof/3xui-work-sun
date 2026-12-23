@@ -497,6 +497,53 @@ def _rollback_migration(
         run_cmd(['systemctl', 'reload', 'nginx'], check=False)
 
 
+def _ensure_nginx_mcp_guard(
+    nginx_conf: Path,
+    panel_state_path: Path,
+    web_state_path: Path,
+    *,
+    run_cmd=_default_run_cmd,
+    skip_service_ops: bool = False,
+) -> bool:
+    """Idempotently inject WAN 404 blocks for /panel/api/mcp into existing Nginx conf on --upgrade."""
+    if nginx_conf.is_symlink() or not nginx_conf.is_file():
+        return False
+    if panel_state_path.is_symlink() or not panel_state_path.is_file():
+        return False
+    try:
+        panel_state = json.loads(panel_state_path.read_text(encoding='utf-8'))
+    except Exception:
+        return False
+    raw_panel = str((panel_state.get('layout') or {}).get('panel_path') or '').strip()
+    if not raw_panel:
+        return False
+    panel = '/' + raw_panel.strip('/') + '/'
+    exact_line = f'location = {panel}panel/api/mcp {{ return 404; }}'
+    prefix_line = f'location ^~ {panel}panel/api/mcp/ {{ return 404; }}'
+
+    original = nginx_conf.read_text(encoding='utf-8')
+    if exact_line in original and prefix_line in original:
+        return False
+    needle = f'location ^~ {panel} {{'
+    if needle not in original:
+        return False
+
+    guard_block = f'{exact_line}\n    {prefix_line}\n    {needle}'
+    updated = original.replace(needle, guard_block)
+    if updated == original:
+        return False
+
+    _atomic_write_bytes(nginx_conf, updated.encode('utf-8'), 0o644)
+    if not skip_service_ops:
+        chk = run_cmd(['nginx', '-t'], check=False)
+        if getattr(chk, 'returncode', 1) != 0:
+            _atomic_write_bytes(nginx_conf, original.encode('utf-8'), 0o644)
+            return False
+        run_cmd(['systemctl', 'reload', 'nginx'], check=False)
+    _sync_web_state_nginx_sha(web_state_path, nginx_conf)
+    return True
+
+
 def migrate_legacy_host(
     *,
     root_prefix: Path = Path('/'),
@@ -523,10 +570,18 @@ def migrate_legacy_host(
             _rewrite_xray_core_state_paths(target_data / 'xray-core-state.json')
         client_res = normalize_legacy_client_names(target_data / 'x-ui.db', dry_run=dry_run)
         nginx_sha_healed = False
+        nginx_mcp_guarded = False
         firewall_healed = None
         orphans_cleaned = None
         finalmask_migrated = None
         if not dry_run:
+            nginx_mcp_guarded = _ensure_nginx_mcp_guard(
+                target_nginx,
+                target_data / 'preview-panel.json',
+                target_data / 'preview-web.json',
+                run_cmd=cmd_runner,
+                skip_service_ops=skip_service_ops,
+            )
             nginx_sha_healed = _sync_web_state_nginx_sha(target_data / 'preview-web.json', target_nginx)
             try:
                 import finalmask_presets
