@@ -26,7 +26,9 @@ class FinalMaskTests(unittest.TestCase):
         m2 = fm.build_finalmask('tlshello-0-len', udphop_range='24443-24493')
         self.assertEqual(m2['tcp'][0]['settings']['length'], '1-3')
         self.assertEqual(m2['udp'][0]['type'], 'udphop')
-        self.assertEqual(m2['udp'][0]['settings']['port'], '24443-24493')
+        self.assertEqual(m2['udp'][0]['settings']['mode'], 'intervalRemote')
+        self.assertEqual(m2['udp'][0]['settings']['remotePorts'], '24443-24493')
+        self.assertNotIn('port', m2['udp'][0]['settings'])
 
         for bad in ('invalid', '50000-40000', '20-30', '29170-29180', '41190-41200', '51810-51830'):
             with self.assertRaises(fm.FinalMaskError):
@@ -53,7 +55,9 @@ class FinalMaskTests(unittest.TestCase):
                 st = fm.get_status(db_path=db)
                 self.assertTrue(st['enabled'])
                 self.assertEqual(st['preset'], 'tlshello-6-98')
-                self.assertEqual(st['subJsonFinalMask']['udp'][0]['settings']['port'], '24443-24493')
+                self.assertEqual(st['subJsonFinalMask']['udp'][0]['settings']['mode'], 'intervalRemote')
+                self.assertEqual(st['subJsonFinalMask']['udp'][0]['settings']['remotePorts'], '24443-24493')
+                self.assertNotIn('port', st['subJsonFinalMask']['udp'][0]['settings'])
 
                 # Idempotent re-apply
                 res2 = fm.apply_finalmask(
@@ -71,6 +75,56 @@ class FinalMaskTests(unittest.TestCase):
                 st2 = fm.get_status(db_path=db)
                 self.assertFalse(st2['enabled'])
                 self.assertEqual(st2['preset'], 'none')
+
+    def test_migrate_legacy_udphop_finalmask_and_strict_noop(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            db = root / 'x-ui.db'
+            backups = root / 'backups'
+            with closing(sqlite3.connect(db)) as conn:
+                conn.execute('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)')
+                conn.commit()
+
+            with mock.patch.object(fm.path_safety, 'safe_confined_path', side_effect=lambda p, **kw: Path(p)):
+                # 1. Absent subJsonFinalMask -> strict NOOP with zero backups created
+                res_empty = fm.migrate_legacy_udphop_finalmask(db_path=db, backup_root=backups)
+                self.assertEqual(res_empty['status'], 'NOOP')
+                self.assertFalse(res_empty['migrated'])
+                self.assertFalse(backups.exists())
+
+                # 2. Already modern udphop -> strict NOOP with zero backups created
+                modern = json.dumps({
+                    'udp': [{'type': 'udphop', 'settings': {'mode': 'intervalRemote', 'remotePorts': '24443-24493', 'interval': '30-60'}}]
+                })
+                with closing(sqlite3.connect(db)) as conn:
+                    conn.execute("INSERT INTO settings (key, value) VALUES ('subJsonFinalMask', ?)", (modern,))
+                    conn.commit()
+                res_modern = fm.migrate_legacy_udphop_finalmask(db_path=db, backup_root=backups)
+                self.assertEqual(res_modern['status'], 'NOOP')
+                self.assertFalse(res_modern['migrated'])
+                self.assertFalse(backups.exists())
+
+                # 3. Legacy udphop with 'port' -> migrates with backup, then second call is NOOP
+                legacy = json.dumps({
+                    'udp': [{'type': 'udphop', 'settings': {'port': '24443-24493', 'interval': '30-60'}}]
+                })
+                with closing(sqlite3.connect(db)) as conn:
+                    conn.execute("UPDATE settings SET value = ? WHERE key = 'subJsonFinalMask'", (legacy,))
+                    conn.commit()
+                res_mig = fm.migrate_legacy_udphop_finalmask(db_path=db, backup_root=backups)
+                self.assertEqual(res_mig['status'], 'MIGRATED')
+                self.assertTrue(res_mig['migrated'])
+                self.assertTrue(Path(res_mig['backup']).is_file())
+                st = fm.get_status(db_path=db)
+                udp_settings = st['subJsonFinalMask']['udp'][0]['settings']
+                self.assertEqual(udp_settings['mode'], 'intervalRemote')
+                self.assertEqual(udp_settings['remotePorts'], '24443-24493')
+                self.assertNotIn('port', udp_settings)
+
+                backup_count = len(list(backups.iterdir()))
+                res_again = fm.migrate_legacy_udphop_finalmask(db_path=db, backup_root=backups)
+                self.assertEqual(res_again['status'], 'NOOP')
+                self.assertEqual(len(list(backups.iterdir())), backup_count)
 
     def test_cli_parses_security_finalmask_commands(self):
         parser = cli.build_parser()

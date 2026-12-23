@@ -525,8 +525,21 @@ def migrate_legacy_host(
         nginx_sha_healed = False
         firewall_healed = None
         orphans_cleaned = None
+        finalmask_migrated = None
         if not dry_run:
             nginx_sha_healed = _sync_web_state_nginx_sha(target_data / 'preview-web.json', target_nginx)
+            try:
+                import finalmask_presets
+            except ImportError:  # pragma: no cover
+                from release import finalmask_presets
+            try:
+                b_root = Path(backup_root) if backup_root else _join_root(rp, 'root/backups/3xui-work-sun')
+                finalmask_migrated = finalmask_presets.migrate_legacy_udphop_finalmask(
+                    db_path=target_data / 'x-ui.db',
+                    backup_root=b_root,
+                )
+            except Exception as fm_exc:
+                finalmask_migrated = {'status': 'warn', 'migrated': False, 'error': str(fm_exc)}
             if not skip_service_ops and rp == Path('/'):
                 try:
                     import firewall_sync
@@ -546,6 +559,7 @@ def migrate_legacy_host(
             'detected': detected,
             'clients': client_res,
             'nginxShaHealed': nginx_sha_healed,
+            'finalmaskMigrated': finalmask_migrated,
             'orphansCleaned': orphans_cleaned,
             'firewallHealed': firewall_healed,
         }

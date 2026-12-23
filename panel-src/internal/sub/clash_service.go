@@ -135,7 +135,7 @@ func (s *SubClashService) getClash(subId string, host string, legacy bool, mode 
 					cl := client
 					v := variant
 					render := func() []clashProxyEntry {
-						ps := s.getProxies(subReq, v.inbound(subReq, ib), cl, host)
+						ps := s.budgetedProxies(subReq, v.inbound(subReq, ib), cl, host)
 						out := make([]clashProxyEntry, len(ps))
 						for i, p := range ps {
 							out[i] = clashProxyEntry{sortIndex: ib.SubSortIndex, inboundID: ib.Id, proxy: p}
@@ -157,7 +157,7 @@ func (s *SubClashService) getClash(subId string, host string, legacy bool, mode 
 				injectExternalProxy(&clone, effectiveEps)
 				effective = &clone
 			}
-			for _, p := range s.getProxies(subReq, effective, client, host) {
+			for _, p := range s.budgetedProxies(subReq, effective, client, host) {
 				entries = append(entries, clashProxyEntry{sortIndex: inbound.SubSortIndex, inboundID: inbound.Id, proxy: p})
 			}
 		}

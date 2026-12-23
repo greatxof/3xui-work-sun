@@ -103,12 +103,94 @@ def build_finalmask(preset: str = 'none', *, udphop_range: str | None = None) ->
             {
                 'type': 'udphop',
                 'settings': {
-                    'port': hop,
+                    'mode': 'intervalRemote',
+                    'remotePorts': hop,
                     'interval': '30-60',
                 },
             }
         ]
     return base if base else None
+
+
+def normalize_finalmask_obj(obj: dict) -> tuple[dict, bool]:
+    """Upgrade legacy udphop settings.port/ports to Xray 26.10.10+ mode/remotePorts."""
+    if not isinstance(obj, dict):
+        return obj, False
+    udp_masks = obj.get('udp')
+    if not isinstance(udp_masks, list):
+        return obj, False
+    updated = copy.deepcopy(obj)
+    changed = False
+    for mask in updated['udp']:
+        if not isinstance(mask, dict) or str(mask.get('type') or '').lower() != 'udphop':
+            continue
+        settings = mask.get('settings')
+        if not isinstance(settings, dict):
+            continue
+        has_port = 'port' in settings
+        has_ports = 'ports' in settings
+        if not has_port and not has_ports:
+            continue
+        raw_ports = settings.pop('port', None)
+        if not str(raw_ports or '').strip():
+            raw_ports = settings.pop('ports', None)
+        else:
+            settings.pop('ports', None)
+        if not str(settings.get('remotePorts') or '').strip() and str(raw_ports or '').strip():
+            settings['remotePorts'] = str(raw_ports).strip()
+        if not str(settings.get('mode') or '').strip() and str(settings.get('remotePorts') or '').strip():
+            settings['mode'] = 'intervalRemote'
+        if not str(settings.get('interval') or '').strip():
+            settings['interval'] = '30-60'
+        changed = True
+    return (updated if changed else obj), changed
+
+
+def migrate_legacy_udphop_finalmask(
+    *,
+    db_path: Path = DEFAULT_DB_FILE,
+    backup_root: Path = DEFAULT_BACKUP_ROOT,
+) -> dict:
+    """Atomically upgrade legacy subJsonFinalMask udphop.settings.port -> mode/remotePorts.
+
+    Performs a strict read-only no-op (no backup, no write) when the database or
+    subJsonFinalMask is absent or already uses the Xray 26.10.10+ schema.
+    """
+    dpath = path_safety.safe_confined_path(db_path)
+    if not dpath.is_file():
+        return {'status': 'NOOP', 'migrated': False, 'reason': 'db_missing'}
+    with closing(sqlite3.connect(f'file:{dpath}?mode=ro', uri=True)) as conn:
+        row = conn.execute("SELECT value FROM settings WHERE key = 'subJsonFinalMask'").fetchone()
+    raw = str(row[0] or '').strip() if row else ''
+    if not raw:
+        return {'status': 'NOOP', 'migrated': False, 'reason': 'empty'}
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        return {'status': 'NOOP', 'migrated': False, 'reason': 'invalid_json'}
+    upgraded, changed = normalize_finalmask_obj(parsed)
+    if not changed:
+        return {'status': 'NOOP', 'migrated': False, 'reason': 'already_current'}
+
+    broot = path_safety.safe_confined_path(backup_root)
+    stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    backup_file = broot / f'x-ui.db.finalmask-udphop-migrate-{stamp}.bak'
+    _sqlite_backup(dpath, backup_file)
+
+    serialized = json.dumps(upgraded, separators=(',', ':'))
+    with closing(sqlite3.connect(str(dpath), timeout=15)) as conn:
+        conn.execute('BEGIN IMMEDIATE')
+        conn.execute("UPDATE settings SET value = ? WHERE key = 'subJsonFinalMask'", (serialized,))
+        conn.commit()
+    with closing(sqlite3.connect(f'file:{dpath}?mode=ro', uri=True)) as chk:
+        if chk.execute('PRAGMA integrity_check').fetchone() != ('ok',):
+            raise FinalMaskError('SQLite integrity_check failed after legacy udphop migration')
+    return {
+        'status': 'MIGRATED',
+        'migrated': True,
+        'backup': str(backup_file),
+        'subJsonFinalMask': upgraded,
+    }
 
 
 def get_status(*, db_path: Path = DEFAULT_DB_FILE) -> dict:

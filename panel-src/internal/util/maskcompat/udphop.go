@@ -7,13 +7,19 @@ import (
 )
 
 // UpgradeLegacyUDPHop moves the quicParams.udpHop xray-core 26.9.9 ignores into an intervalRemote
-// "udphop" mask, rewriting only finalmask's own keys: a merged finalmask shares quicParams and udp.
+// "udphop" mask and normalizes legacy udp[].settings.port/ports entries into mode/remotePorts,
+// rewriting only finalmask's own keys: a merged finalmask shares quicParams and udp.
 func UpgradeLegacyUDPHop(finalmask any) bool {
 	fm, _ := finalmask.(map[string]any)
+	if fm == nil {
+		return false
+	}
+	changed := upgradeLegacyUDPMaskEntries(fm)
+
 	quicParams, _ := fm["quicParams"].(map[string]any)
 	legacy, found := quicParams["udpHop"]
 	if !found {
-		return false
+		return changed
 	}
 	restQuic := maps.Clone(quicParams)
 	delete(restQuic, "udpHop")
@@ -35,6 +41,56 @@ func UpgradeLegacyUDPHop(finalmask any) bool {
 	masks, _ := fm["udp"].([]any)
 	fm["udp"] = append(slices.Clip(masks), map[string]any{"type": "udphop", "settings": settings})
 	return true
+}
+
+func upgradeLegacyUDPMaskEntries(fm map[string]any) bool {
+	masks, _ := fm["udp"].([]any)
+	if len(masks) == 0 {
+		return false
+	}
+	var updated []any
+	changed := false
+	for i, entry := range masks {
+		if !isUDPHopMask(entry) {
+			continue
+		}
+		mask, _ := entry.(map[string]any)
+		settings, _ := mask["settings"].(map[string]any)
+		if settings == nil {
+			continue
+		}
+		legacyPort, hasPort := settings["port"]
+		legacyPorts, hasPorts := settings["ports"]
+		if !hasPort && !hasPorts {
+			continue
+		}
+		nextSettings := maps.Clone(settings)
+		delete(nextSettings, "port")
+		delete(nextSettings, "ports")
+		if isEmptyHopValue(nextSettings["remotePorts"]) {
+			rawPorts := legacyPort
+			if isEmptyHopValue(rawPorts) {
+				rawPorts = legacyPorts
+			}
+			if !isEmptyHopValue(rawPorts) {
+				nextSettings["remotePorts"] = rawPorts
+			}
+		}
+		if isEmptyHopValue(nextSettings["mode"]) && !isEmptyHopValue(nextSettings["remotePorts"]) {
+			nextSettings["mode"] = "intervalRemote"
+		}
+		if !changed {
+			updated = slices.Clone(masks)
+			changed = true
+		}
+		nextMask := maps.Clone(mask)
+		nextMask["settings"] = nextSettings
+		updated[i] = nextMask
+	}
+	if changed {
+		fm["udp"] = updated
+	}
+	return changed
 }
 
 // NormalizeUDPHop keeps the last udphop mask alone at the end of udp: the core reverses the list
