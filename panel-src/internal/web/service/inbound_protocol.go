@@ -7,6 +7,7 @@ import (
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
 	"github.com/mhsanaei/3x-ui/v3/internal/util/version"
+	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 
 	"gorm.io/gorm"
 )
@@ -162,4 +163,13 @@ func streamSupportsFallbacks(streamSettings string) bool {
 		return false
 	}
 	return stream.Security == "tls" || stream.Security == "reality"
+}
+
+// validateVlessTestseed rejects invalid VLESS Vision testseed values at save
+// before they can reach Xray-core's XtlsPadding (#7693).
+func validateVlessTestseed(protocol, settings string) error {
+	if !strings.EqualFold(protocol, string(model.VLESS)) || settings == "" {
+		return nil
+	}
+	return xray.ValidateVLESSInboundTestseed([]byte(settings))
 }

@@ -6,6 +6,7 @@ import (
 
 	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
 	"github.com/mhsanaei/3x-ui/v3/internal/logger"
+	"github.com/mhsanaei/3x-ui/v3/internal/web/runtime"
 	"github.com/mhsanaei/3x-ui/v3/internal/xray"
 
 	"gorm.io/gorm"
@@ -116,7 +117,16 @@ func (s *InboundService) applyTrafficMutationBatch(b *trafficMutationBatch) bool
 		if err == nil {
 			switch plan.action {
 			case trafficAddUser:
-				err = rt.AddUser(context.Background(), &plan.inbound, plan.client)
+				if localRt, ok := rt.(*runtime.Local); ok && plan.inbound.Protocol == model.VLESS {
+					err = localRt.AddUserWithResolvedTestseed(
+						context.Background(),
+						&plan.inbound,
+						plan.client,
+						xray.InboundTestseed(string(plan.inbound.Protocol), plan.inbound.Settings),
+					)
+				} else {
+					err = rt.AddUser(context.Background(), &plan.inbound, plan.client)
+				}
 			case trafficRemoveUser:
 				err = rt.RemoveUser(context.Background(), &plan.inbound, plan.email)
 				if err != nil && strings.Contains(err.Error(), "not found") {

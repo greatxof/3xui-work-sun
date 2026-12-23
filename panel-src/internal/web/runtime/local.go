@@ -26,6 +26,10 @@ type LocalDeps struct {
 	APIPort          func() int
 	SetNeedRestart   func()
 	RequestReconcile func()
+	// InboundApplied and InboundRemoved report what an op changed in the running core,
+	// so the config snapshot a reconcile diffs against stays true.
+	InboundApplied func(*xray.InboundConfig)
+	InboundRemoved func(tag string)
 }
 
 type Local struct {
@@ -109,13 +113,18 @@ func (l *Local) AddInbound(_ context.Context, ib *model.Inbound) error {
 		}
 		return openvpn.GetManager().Ensure(inst)
 	}
-	body, err := json.MarshalIndent(ib.GenXrayInboundConfig(), "", "  ")
+	config := ib.GenXrayInboundConfig()
+	body, err := json.MarshalIndent(config, "", "  ")
 	if err != nil {
 		return err
 	}
-	return l.withAPI(func(api *xray.XrayAPI) error {
+	err = l.withAPI(func(api *xray.XrayAPI) error {
 		return api.AddInbound(body)
 	})
+	if err == nil && l.deps.InboundApplied != nil {
+		l.deps.InboundApplied(config)
+	}
+	return err
 }
 
 func (l *Local) DelInbound(_ context.Context, ib *model.Inbound) error {
@@ -146,9 +155,13 @@ func (l *Local) DelInbound(_ context.Context, ib *model.Inbound) error {
 		openvpn.GetManager().Remove(ib.Id)
 		return nil
 	}
-	return l.withAPI(func(api *xray.XrayAPI) error {
+	err := l.withAPI(func(api *xray.XrayAPI) error {
 		return api.DelInbound(ib.Tag)
 	})
+	if err == nil && l.deps.InboundRemoved != nil {
+		l.deps.InboundRemoved(ib.Tag)
+	}
+	return err
 }
 
 func (l *Local) UpdateInbound(ctx context.Context, oldIb, newIb *model.Inbound) error {
@@ -319,7 +332,21 @@ func (l *Local) updateOpenVPNInbound(ctx context.Context, oldIb, newIb *model.In
 	return openvpn.GetManager().Ensure(inst)
 }
 
-func (l *Local) AddUser(_ context.Context, ib *model.Inbound, userMap map[string]any) error {
+func (l *Local) AddUser(ctx context.Context, ib *model.Inbound, userMap map[string]any) error {
+	if ib.Protocol == model.VLESS {
+		userMap = xray.WithInboundTestseed(string(ib.Protocol), ib.Settings, userMap)
+	}
+	return l.addPreparedUser(ctx, ib, userMap)
+}
+
+func (l *Local) AddUserWithResolvedTestseed(ctx context.Context, ib *model.Inbound, userMap map[string]any, testseed []uint32) error {
+	if ib.Protocol == model.VLESS {
+		userMap = xray.WithTestseed(userMap, testseed)
+	}
+	return l.addPreparedUser(ctx, ib, userMap)
+}
+
+func (l *Local) addPreparedUser(_ context.Context, ib *model.Inbound, userMap map[string]any) error {
 	if ib.Protocol == model.TUIC || ib.Protocol == model.AmneziaWG {
 		if l.deps.RequestReconcile != nil {
 			l.deps.RequestReconcile()
