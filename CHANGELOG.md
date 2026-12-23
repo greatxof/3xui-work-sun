@@ -2,6 +2,29 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [v1.14.0] — 2026-12-23
+
+### Added
+- **Выборочный бэкпорт hardening-улучшений `MHSanaei/3x-ui` (`v3.12.0` + `v3.13.0`, `ADR-028`, метка компонента `3.12.0-work-sun`):**
+  - Однократная ротация ключа сессий `SessionSecretRotation` (`4167597a`), сброс сессии `s.Clear()` при логине (`ce532e8d`) и атомарный инкремент `LOGIN_EPOCH` + сброс 2FA в одной транзакции SQLite (`#7697`).
+  - IP-wide и `inFlight` rate-limiter для `/login`, потолок `16 KiB` на тело запроса и `256 B` на имя пользователя (`8e8541a5`, `2e14a2a5`).
+  - Нормализация и защита от паники TOTP 2FA на пустом/невалидном base32-секрете (`#7113`).
+  - Строгая сверка WebSocket `Origin` по `scheme` (с учётом `X-Forwarded-Proto: https` за двухдоменным Nginx) и `host:port`, а также обновление `gorilla/websocket` до `v1.5.4-0.20240701034025-d67f41855da4` и `Go 1.27.5`.
+  - Лимитер соединений `NewLimitListener(2048, 256)` (с освобождением loopback `127.0.0.1`), пулинг `GzipStatic`, лимиты геодаты (`128 MiB`, `60s` idle timeout, `65536` категорий) и `0600` для загружаемых файлов (`#7698` выборочно).
+  - SSRF-защита `netsafe`, `external_subscription.go` (проверка проксируемых редиректов `#7690`, allowlist схем, лимит 1000 ссылок, редакция URL в ошибках), `outbound_subscription.go` (глубина JSON 16, очистка host-local ключей, `parseLegacyIPv4` `#7696`) и запрет HTTPS → HTTP downgrade (`#7689`).
+- **Встроенный opt-in MCP-сервер `/panel/api/mcp` (`#6956`, `d037709e`, `go-sdk v1.8.0`, `CGO_ENABLED=0`):**
+  - Выключен по умолчанию (`mcpEnable = "false"` → `404 Not Found`).
+  - **Loopback-only WAN guard в Nginx:** в `release/preview_two_domain.py` (оба TLS-блока `18443` и `19444`), `release/preview_install.py` и `release/host_migration.py` (идемпотентно при `--upgrade`) добавлены явные блоки `location = <panel>panel/api/mcp { return 404; }` и `location ^~ <panel>panel/api/mcp/ { return 404; }`.
+  - **Двойной барьер H05:** в MCP жёстко заблокированы `manage_xray(action="install")` и вызовы `call_api` к `/server/installXray/*`, `/server/updatePanel*`, `/server/setUpdateChannel*` (включая `%`-кодированные пути).
+
+### Changed
+- **Безобрывное обновление клиентов (Вариант 2A):** `github.com/xtls/xray-core` синхронизирован ровно с запиненным рантаймом `v26.11.9` (без `v26.12.22`); перенесены безобрывное удаление/re-add пиров WireGuard по `publicKey` (`eccf2e71`), точность runtime-снапшота инбаундов (`6aefb145`), немедленный `pendingXraySessionDrop` (`d4ce1195`) и критический фикс краша Xray на live-добавлении `VLESS Vision` с `testseed` (`#7686`, `#7701`, `#7703`).
+- **Контрактная метка панели:** переведена на `'3.12.0-work-sun'` во всех 8 модулях с сохранением обратной совместимости валидаторов с `'3.11.0-work-sun'` для бесшовных апгрейдов и `--allow-downgrade` / rollback на `v1.13.3`. Схема SQLite остаётся неизменной (24 прикладные таблицы).
+
+### Fixed
+- **Схема `udphop` в `release/finalmask_presets.py` и Go `maskcompat`:** `build_finalmask()` теперь формирует валидный для Xray `26.10.10+/26.11.9` формат `{"mode": "intervalRemote", "remotePorts": "...", "interval": "30-60"}`; добавлена строгая no-op авто-миграция `migrate_legacy_udphop_finalmask()` (без лишнего бэкапа, если устаревшего ключа `port` нет) при `--upgrade` и on-the-fly нормализация `udp[].settings.port` в `maskcompat.UpgradeLegacyUDPHop`.
+- **JSON-подписки (`v3.12.0`):** удалён устаревший `"noises": []` из `default.json` (`ff7d3198`), добавлен проброс `finalmask` в WireGuard JSON-аутбаунды (`5414381b`), сохранён `h2Params` (`ba27b74b`) и введён лимит `8 MiB` на рендеринг одного ответа подписки (`2467b9d5`).
+
 ## [v1.13.3] — 2026-12-22
 
 ### Fixed

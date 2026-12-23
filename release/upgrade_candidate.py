@@ -143,7 +143,7 @@ def inspect_installed(candidate_manifest, *, require_standalone_awg=True):
 
     This read-only inspection is a prerequisite, not a durable ownership proof.
     """
-    if candidate_manifest.get('panel') not in ('3.11.0', '3.11.0-work-sun') or (
+    if candidate_manifest.get('panel') not in ('3.11.0', '3.11.0-work-sun', '3.12.0', '3.12.0-work-sun') or (
             candidate_manifest.get('xray'), candidate_manifest.get('awg_runtime'),
             candidate_manifest.get('awg_tools')) != ('26.11.9', '3.1.20260828', '3.1.20260812'):
         raise RuntimeError('unsupported component tuple')

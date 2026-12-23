@@ -619,10 +619,10 @@ def stage_work_sun_components(
 
     comp_manifest_path = staged / 'components-manifest.json'
     comp_manifest = json.loads(comp_manifest_path.read_text(encoding='utf-8'))
-    comp_manifest['panel'] = '3.11.0-work-sun'
+    comp_manifest['panel'] = '3.12.0-work-sun'
     comp_manifest['files']['panel/x-ui'] = actual_sha
     comp_manifest_path.write_text(json.dumps(comp_manifest, indent=2) + '\n', encoding='utf-8')
-    return staged, '3.11.0-work-sun', source_label
+    return staged, '3.12.0-work-sun', source_label
 
 
 def parse_generated_panel_credentials(journal_text):
@@ -655,7 +655,7 @@ def collect_install_summary(
     *,
     data_dir=LEGACY_DATA,
     active_site='xonix',
-    panel_version='3.11.0-work-sun',
+    panel_version='3.12.0-work-sun',
     binary_source=None,
     consistency_result=None,
     install_started_epoch=None,
@@ -817,7 +817,7 @@ def format_install_summary(summary):
     for ep in ovpn_eps:
         lines.append(f'  OpenVPN .ovpn     : {ep}')
     lines.append('')
-    lines.append(f"  Версия x-ui       : {summary.get('panel_version') or '3.11.0-work-sun'}")
+    lines.append(f"  Версия x-ui       : {summary.get('panel_version') or '3.12.0-work-sun'}")
     if summary.get('consistency_status'):
         sig_note = 'Ed25519 OK' if summary.get('signature_verified') else 'без подписи'
         lines.append(f"  Консистентность   : {summary['consistency_status']} ({sig_note})")
@@ -1174,7 +1174,7 @@ def write_installed_release_record(
     record = {
         'schemaVersion': 1,
         'project': contract.PROJECT_NAME,
-        'version': panel_version or manifest.get('version', '3.11.0-work-sun'),
+        'version': panel_version or manifest.get('version', '3.12.0-work-sun'),
         'releaseStatus': manifest.get('releaseStatus', 'CANDIDATE'),
         'manifestSha256': manifest_sha,
         'components': components,
@@ -1330,7 +1330,7 @@ def main():
         install_systemd_templates(repo_root)
 
         install_started_epoch = int(time.time())
-        panel_version = '3.11.0-work-sun'
+        panel_version = '3.12.0-work-sun'
         binary_source = None
         if cmd is not None:
             has_custom_components = any(
@@ -1391,7 +1391,7 @@ def main():
         installed_pubkey = OPT_ROOT / contract.DEFAULT_SIGNING_PUBKEY_REL
         if (
             not args.skip_panel_install
-            and panel_version == '3.11.0-work-sun'
+            and panel_version in ('3.12.0-work-sun', '3.11.0-work-sun')
             and installed_manifest.is_file()
             and installed_sig.is_file()
             and installed_pubkey.is_file()

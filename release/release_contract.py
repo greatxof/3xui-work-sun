@@ -19,8 +19,16 @@ PROJECT_NAME = '3xui-work-sun'
 GIT_REPOSITORY = 'https://github.com/greatxof/3xui-work-sun'
 DEFAULT_SIGNING_PUBKEY_REL = 'configs/release/release-signing-pub.pem'
 
+CURRENT_PANEL_VERSION = '3.12.0-work-sun'
+COMPAT_PANEL_VERSIONS = (
+    '3.11.0',
+    '3.11.0-work-sun',
+    '3.12.0',
+    '3.12.0-work-sun',
+)
+
 PINNED_VERSIONS = {
-    'x-ui': '3.11.0-work-sun',
+    'x-ui': CURRENT_PANEL_VERSION,
     'xray': '26.11.9',
     'amneziawg-go': '3.1.20260828',
     'awg': '3.1.20260812',
@@ -96,7 +104,9 @@ def sha256_file(path):
 
 def is_valid_panel_version(version):
     return isinstance(version, str) and (
-        version == '3.11.0' or version.startswith('3.11.0-work-sun')
+        version in ('3.11.0', '3.12.0')
+        or version.startswith('3.11.0-work-sun')
+        or version.startswith('3.12.0-work-sun')
     )
 
 

@@ -196,7 +196,7 @@ def main():
     manifest = {
         'status': 'STAGED_NOT_A_RELEASE',
         'arch': a.arch,
-        'panel': '3.11.0-work-sun',
+        'panel': '3.12.0-work-sun',
         'xray': '26.11.9',
         'awg_runtime': '3.1.20260828',
         'awg_tools': '3.1.20260812',
