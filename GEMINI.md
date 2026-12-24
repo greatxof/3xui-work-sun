@@ -46,20 +46,20 @@
 
 ---
 
-## 3. Текущее состояние проекта (Handoff — смена `2026-12-23` / релиз `v1.14.0`, Фаза 1)
+## 3. Текущее состояние проекта (Handoff — смена `2026-12-24` / релиз `v1.14.0`, `RELEASED`)
 
-- **Актуальная ветка разработки:** `feat/v1.14.0-panel-backports` от `main` (`v1.13.3`, `ADR-028`).
-- **Последний опубликованный и подписанный релиз в `main`:** `v1.13.3` (`releaseStatus: "RELEASED"`, подпись `release-manifest.json.sig` валидна, GitHub Release `v1.13.3` опубликован, SonarQube Cloud Quality Gate: `OK`).
+- **Актуальная ветка разработки:** `main` (`v1.14.0`, `ADR-028`).
+- **Последний опубликованный и подписанный релиз в `main`:** `v1.14.0` (`releaseStatus: "RELEASED"`, панель `3.12.0-work-sun`, `Go 1.27.5`, `xray-core` строго `v26.11.9`, подпись `release-manifest.json.sig` валидна, GitHub Release `v1.14.0` опубликован).
 - **Актуальный боевой/контрольный стенд оператора:** только `pol` (hands-off без явной команды; прежние стенды выведены из эксплуатации, реальные домены и IP в репозиторий не записываются).
 - **Что сделано в текущей смене (`v1.14.0`, `ADR-028` — выборочный бэкпорт `MHSanaei/3x-ui v3.12.0 + v3.13.0`):**
   1. **Группа 1 (Hardening авторизации, API, DoS и SSRF):** `SessionSecretRotation`, `s.Clear()` + транзакционный `LOGIN_EPOCH` и сброс 2FA (`#7697`), IP/inFlight rate-limiter + лимиты `16 KiB`/`256 B`, фикс TOTP 2FA (`#7113`), проверка WebSocket `Origin` с учётом `X-Forwarded-Proto: https` и `gorilla/websocket v1.5.4-0...`, `NewLimitListener(2048, 256)` + `GzipStatic`, лимиты геодаты `128 MiB`/`60s` + `0600` (`#7698` выборочно), SSRF-защита `netsafe` / `external_subscription.go` (`#7690`) / `outbound_subscription.go` (`parseLegacyIPv4` `#7696`) / `tls_client.go` (`#7689`), обновление до `Go 1.27.5`.
   2. **Группа 2 (In-place client updates, Вариант 2A):** `github.com/xtls/xray-core` синхронизирован ровно до `v26.11.9` (без `v26.12.22`); безобрывный per-peer update WireGuard (`eccf2e71`), точность runtime-снапшота инбаундов (`6aefb145`), `pendingXraySessionDrop` (`d4ce1195`) и фикс краша Xray на live-добавлении `VLESS Vision` с `testseed` (`#7686`, `#7701`, `#7703`).
   3. **Группа 4 (JSON-подписки и баг `udphop`):** исправлена схема `udphop` в `release/finalmask_presets.py` (`mode: "intervalRemote"`, `remotePorts`), добавлена строгая no-op авто-миграция `migrate_legacy_udphop_finalmask()` в `host_migration.py` и on-the-fly нормализация `udp[].settings.port` в Go `maskcompat.UpgradeLegacyUDPHop`; перенесены `ff7d3198`, `5414381b`, `ba27b74b`, `2467b9d5` (`8 MiB` лимит ответа подписки).
   4. **Группа 3 (Opt-in MCP `/panel/api/mcp`):** перенесён `#6956` + `d037709e` (`mcpEnable="false"` по умолчанию, `go-sdk v1.8.0`, `CGO_ENABLED=0`), добавлен двойной барьер H05 (`manage_xray(install)` + блокировка `/server/installXray/*`, `/server/updatePanel*`, `/server/setUpdateChannel*` в `call_api`) и Nginx WAN `404` guard в `preview_two_domain.py`, `preview_install.py` и `host_migration.py` (для `--upgrade`).
-  5. **Контракты `v1.14.0`:** метка панели переведена на `'3.12.0-work-sun'` во всех 8 модулях с сохранением обратной совместимости с `'3.11.0-work-sun'`, 24 таблицы SQLite сохранены.
+  5. **Контракты и публикация `v1.14.0`:** метка панели переведена на `'3.12.0-work-sun'` во всех 8 модулях с сохранением обратной совместимости с `'3.11.0-work-sun'`, 24 таблицы SQLite сохранены; PR #18 смержен в `main`, тег `v1.14.0` и `RELEASED`-манифест подписаны и опубликованы.
 
 ### 3.2. Что незавершено / в работе
-- Подготовлен `CANDIDATE`-манифест `v1.14.0` и PR из `feat/v1.14.0-panel-backports` в `main`; остановка на контрольной точке Фазы 1 до команды оператора «ок, мержим».
+- Релиз `v1.14.0` полностью опубликован в `main` и GitHub Releases; решение об обновлении боевого сервера `pol` на `v1.14.0` остаётся за оператором.
 
 ### 3.3. Известные баги, ограничения и техдолг
 1. **Ложные срабатывания `json:S6418` в `release-manifest.json`:** Ключ `"scripts/secret_scan.py"` с 64-символьным SHA-256 хешем воспринимается эвристикой JSON-сканера как потенциальный захардкоженный секрет в Overall Code (можно исключить `release-manifest.json` из правила `json:S6418` в настройках SonarCloud).
