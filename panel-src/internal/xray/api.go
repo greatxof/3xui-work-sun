@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,7 +27,7 @@ import (
 	routerService "github.com/xtls/xray-core/app/router/command"
 	statsService "github.com/xtls/xray-core/app/stats/command"
 	xnet "github.com/xtls/xray-core/common/net"
-	"github.com/xtls/xray-core/common/platform"
+	"github.com/xtls/xray-core/common/platform/filesystem"
 	"github.com/xtls/xray-core/common/protocol"
 	"github.com/xtls/xray-core/common/serial"
 	"github.com/xtls/xray-core/infra/conf"
@@ -214,6 +215,11 @@ func ValidateOutboundConfig(outbound []byte) error {
 	detour := new(conf.OutboundDetourConfig)
 	if err := json.Unmarshal(outbound, detour); err != nil {
 		return err
+	}
+	if strings.EqualFold(detour.Protocol, "vless") && detour.Settings != nil {
+		if err := ValidateVLESSOutboundTestseed(*detour.Settings); err != nil {
+			return err
+		}
 	}
 	localizeNoiseScripts(detour.StreamSetting)
 	built, err := detour.Build()
@@ -541,7 +547,7 @@ func childLuaScriptPath(script string) string {
 	if script == "" || filepath.IsAbs(script) {
 		return script
 	}
-	if _, err := platform.ResolveLuaFile(script); err == nil {
+	if _, err := filesystem.ResolveLuaFile(script); err == nil {
 		return script
 	}
 	binDir, err := filepath.Abs(config.GetBinFolderPath())
@@ -704,23 +710,11 @@ func buildUserAccount(protocolName string, user map[string]any) (*serial.TypedMe
 		if tag := reverseTag(user["reverse"]); tag != "" {
 			vlessAccount.Reverse = &vless.Reverse{Tag: tag}
 		}
-		if testseedVal, ok := user["testseed"]; ok {
-			if testseedArr, ok := testseedVal.([]any); ok && len(testseedArr) >= 4 {
-				testseed := make([]uint32, len(testseedArr))
-				for i, v := range testseedArr {
-					if num, ok := v.(float64); ok {
-						testseed[i] = uint32(num)
-					}
-				}
-				vlessAccount.Testseed = testseed
-			} else if testseedArr, ok := testseedVal.([]uint32); ok && len(testseedArr) >= 4 {
-				vlessAccount.Testseed = testseedArr
-			}
+		if testseed := parseVLESSTestseed(lookupVLESSTestseedValue(user)); testseed != nil {
+			vlessAccount.Testseed = testseed
 		}
 		if testpreVal, ok := user["testpre"]; ok {
-			if testpre, ok := testpreVal.(float64); ok && testpre > 0 {
-				vlessAccount.Testpre = uint32(testpre)
-			} else if testpre, ok := testpreVal.(uint32); ok && testpre > 0 {
+			if testpre, ok := asUint32(testpreVal); ok && testpre > 0 {
 				vlessAccount.Testpre = testpre
 			}
 		}
@@ -866,6 +860,126 @@ func (x *XrayAPI) AddUser(Protocol string, inboundTag string, user map[string]an
 		}),
 	})
 	return err
+}
+
+// parseVLESSTestseed validates a VLESS testseed for live/hot-diff updates,
+// returning nil when malformed or unsafe for Xray-core's XtlsPadding.
+func parseVLESSTestseed(v any) []uint32 {
+	var seed []uint32
+	switch arr := v.(type) {
+	case []any:
+		if len(arr) < 4 {
+			return nil
+		}
+		seed = make([]uint32, len(arr))
+		for i, elem := range arr {
+			num, ok := asUint32(elem)
+			if !ok {
+				return nil
+			}
+			seed[i] = num
+		}
+	case []uint32:
+		if len(arr) < 4 {
+			return nil
+		}
+		seed = append([]uint32(nil), arr...)
+	default:
+		return nil
+	}
+	if validateVLESSTestseedValues(seed) != nil {
+		return nil
+	}
+	return seed
+}
+
+// asUint32 converts decoded JSON numbers (json.Number from UseNumber or float64)
+// and uint32 values into an exact uint32 without silent truncation or wrap.
+func asUint32(v any) (uint32, bool) {
+	switch n := v.(type) {
+	case json.Number:
+		u, err := strconv.ParseUint(n.String(), 10, 32)
+		if err != nil {
+			return 0, false
+		}
+		return uint32(u), true
+	case float64:
+		if math.IsNaN(n) || math.IsInf(n, 0) || n < 0 || n > math.MaxUint32 || math.Trunc(n) != n {
+			return 0, false
+		}
+		return uint32(n), true
+	case uint32:
+		return n, true
+	default:
+		return 0, false
+	}
+}
+
+// RemoveWireguardUsers removes all WireGuard peers sharing an email on an inbound.
+func (x *XrayAPI) RemoveWireguardUsers(inboundTag, email string) error {
+	if x.HandlerServiceClient == nil {
+		return common.NewError("xray HandlerServiceClient is not initialized")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), handlerRPCTimeout)
+	defer cancel()
+	for {
+		_, err := (*x.HandlerServiceClient).AlterInbound(ctx, &command.AlterInboundRequest{
+			Tag:       inboundTag,
+			Operation: serial.ToTypedMessage(&command.RemoveUserOperation{Email: email}),
+		})
+		if err != nil {
+			if strings.Contains(err.Error(), "not found") {
+				return nil
+			}
+			return fmt.Errorf("remove wireguard users: %w", err)
+		}
+	}
+}
+
+// wireguardRemovalEmail labels the one peer about to go: the core removes by email
+// only, and all of a client's devices share theirs.
+const wireguardRemovalEmail = "3x-ui-wireguard-peer-removal"
+
+// RemoveWireguardPeer removes one peer by public key and leaves every other peer and
+// its session alone: it relabels the peer in place, then removes that label.
+func (x *XrayAPI) RemoveWireguardPeer(inboundTag, publicKey string) error {
+	if x.HandlerServiceClient == nil {
+		return common.NewError("xray HandlerServiceClient is not initialized")
+	}
+	wanted, err := wgutil.KeyToHex(publicKey)
+	if err != nil || wanted == "" {
+		return fmt.Errorf("wireguard publicKey: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), handlerRPCTimeout)
+	defer cancel()
+	response, err := (*x.HandlerServiceClient).GetInboundUsers(ctx, &command.GetInboundUserRequest{Tag: inboundTag})
+	if err != nil {
+		return fmt.Errorf("list wireguard peers: %w", err)
+	}
+	for _, user := range response.GetUsers() {
+		account, err := user.GetAccount().GetInstance()
+		if err != nil {
+			continue
+		}
+		peer, ok := account.(*wireguard.PeerConfig)
+		if !ok || !strings.EqualFold(peer.GetPublicKey(), wanted) {
+			continue
+		}
+		if user.GetEmail() != wireguardRemovalEmail {
+			_, err = (*x.HandlerServiceClient).AlterInbound(ctx, &command.AlterInboundRequest{
+				Tag: inboundTag,
+				Operation: serial.ToTypedMessage(&command.AddUserOperation{
+					User: &protocol.User{Email: wireguardRemovalEmail, Account: user.GetAccount()},
+				}),
+			})
+			if err != nil {
+				return fmt.Errorf("relabel wireguard peer: %w", err)
+			}
+		}
+		break
+	}
+	// Also clears a label an interrupted earlier removal left behind.
+	return x.RemoveWireguardUsers(inboundTag, wireguardRemovalEmail)
 }
 
 // RemoveUser removes a user from an inbound in the Xray core by email.

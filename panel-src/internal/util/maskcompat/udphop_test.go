@@ -104,3 +104,20 @@ func TestUpgradeLegacyUDPHopEdgeCases(t *testing.T) {
 		t.Fatal("UpgradeLegacyUDPHop rewrote a finalmask without the legacy key")
 	}
 }
+
+func TestUpgradeLegacyUDPHopMaskPortKey(t *testing.T) {
+	fm := decodeFinalmask(t, `{"udp":[{"type":"udphop","settings":{"port":"20000-20003","interval":"30-60"}}]}`)
+	if !UpgradeLegacyUDPHop(fm) {
+		t.Fatal("UpgradeLegacyUDPHop reported no change for legacy udp[].settings.port")
+	}
+	got, _ := json.Marshal(fm)
+	const want = `{"udp":[{"settings":{"interval":"30-60","mode":"intervalRemote","remotePorts":"20000-20003"},"type":"udphop"}]}`
+	if string(got) != want {
+		t.Fatalf("upgraded finalmask\n got: %s\nwant: %s", got, want)
+	}
+	hop := coreUDPHop(t, fm)
+	if hop == nil || !hop.Remote || hop.Local || hop.IntervalMin != 30 || hop.IntervalMax != 60 ||
+		len(hop.RemotePorts) != 4 || hop.RemotePorts[0] != 20000 || hop.RemotePorts[3] != 20003 {
+		t.Fatalf("the core hops with %+v, want remote ports 20000-20003 every 30-60s", hop)
+	}
+}

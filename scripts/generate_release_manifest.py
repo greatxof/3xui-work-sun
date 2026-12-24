@@ -186,7 +186,7 @@ def _apply_artifact_dir(artifact_dir, artifact_files):
 def build_manifest(
     repo_root,
     *,
-    version='3.11.0-work-sun',
+    version='3.12.0-work-sun',
     release_status='CANDIDATE',
     branch=None,
     release_tag=None,
@@ -208,7 +208,7 @@ def build_manifest(
 ):
     repo_root = Path(repo_root)
     if not contract.is_valid_panel_version(version):
-        raise contract.ManifestValidationError(f'invalid version {version!r}; must match 3.11.0-work-sun*')
+        raise contract.ManifestValidationError(f'invalid version {version!r}; must match 3.12.0-work-sun* or 3.11.0-work-sun*')
     if release_status not in ('CANDIDATE', 'RELEASED'):
         raise contract.ManifestValidationError(f'invalid releaseStatus {release_status!r}')
 
@@ -396,7 +396,7 @@ def main():
     parser.add_argument('--repo-root', type=Path, default=REPO_ROOT)
     parser.add_argument('--output', type=Path, default=REPO_ROOT / 'release-manifest.json')
     parser.add_argument('--sig-output', type=Path)
-    parser.add_argument('--version', default='3.11.0-work-sun')
+    parser.add_argument('--version', default='3.12.0-work-sun')
     parser.add_argument('--status', choices=('CANDIDATE', 'RELEASED'), default='CANDIDATE')
     parser.add_argument('--branch')
     parser.add_argument('--release-tag')

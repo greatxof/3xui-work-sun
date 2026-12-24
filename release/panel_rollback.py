@@ -168,7 +168,7 @@ def _detect_panel_version(
         try:
             data = json.loads(installed_json.read_text(encoding='utf-8'))
             ver = str(data.get('version') or '').strip()
-            if ver and ver != '3.11.0-work-sun':
+            if ver and ver not in ('3.11.0-work-sun', '3.12.0-work-sun'):
                 return ver
         except Exception:
             pass

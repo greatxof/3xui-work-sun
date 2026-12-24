@@ -1990,6 +1990,53 @@ export const sections: readonly Section[] = [
   },
 
   {
+    id: 'mcp',
+    title: 'MCP',
+    description:
+      'Model Context Protocol endpoint for AI agents (Claude, Cursor, VS Code). Point an MCP client at this URL with an admin Bearer token; restricted token scopes are refused.',
+    endpoints: [
+      {
+        method: 'POST',
+        path: '/panel/api/mcp',
+        summary:
+          'Stateless streamable-HTTP MCP endpoint (JSON-RPC 2.0). Exposes panel tools for inbounds, clients, server, Xray, nodes, hosts and settings; each tool call runs the matching /panel/api route with the caller’s credentials. Off by default: answers 404 until the MCP server is enabled under Settings → Security → API Token.',
+        params: [
+          {
+            name: 'toolsets',
+            in: 'query',
+            type: 'string',
+            optional: true,
+            desc: 'Comma-separated tool groups to expose: inbounds, clients, server, panel. Omit for all. call_api and get_openapi_spec are always included.',
+          },
+        ],
+        body: '{\n  "jsonrpc": "2.0",\n  "id": 1,\n  "method": "tools/list"\n}',
+        responses: {
+          '200': {
+            description: 'JSON-RPC 2.0 response to the request.',
+            content: { 'application/json': { schema: { type: 'object' } } },
+          },
+          '202': { description: 'Notification accepted. No body.' },
+          '404': {
+            description: 'The MCP server is disabled, or the request carried no credentials.',
+          },
+        },
+      },
+      {
+        method: 'GET',
+        path: '/panel/api/mcp',
+        summary:
+          'Always answers 405 Method Not Allowed. The MCP server is stateless and has no server-to-client event stream; MCP clients probe for one after initialize and take the 405 as "none offered".',
+        responses: {
+          '405': { description: 'No event stream is offered. The Allow header lists POST.' },
+          '404': {
+            description: 'The MCP server is disabled, or the request carried no credentials.',
+          },
+        },
+      },
+    ],
+  },
+
+  {
     id: 'settings',
     title: 'Settings',
     description:

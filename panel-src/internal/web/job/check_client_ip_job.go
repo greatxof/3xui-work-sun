@@ -715,6 +715,9 @@ func (j *CheckClientIpJob) disconnectClientTemporarily(inbound *model.Inbound, c
 	if clientConfig == nil {
 		return
 	}
+	if inbound.Protocol == model.VLESS {
+		clientConfig = xray.WithInboundTestseed(string(inbound.Protocol), inbound.Settings, clientConfig)
+	}
 
 	// Protocols XrayAPI can remove and re-add from a marshaled model.Client.
 	// wireguard stays out: keepAlive marshals as a number, AddUser wants a string.

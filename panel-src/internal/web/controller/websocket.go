@@ -34,7 +34,14 @@ func checkSameOrigin(r *http.Request) bool {
 	if err != nil || u.Hostname() == "" {
 		return false
 	}
-	host, _, err := net.SplitHostPort(r.Host)
+	// Cookies ignore scheme and port, so both must match too; behind a TLS-terminating
+	// proxy the request arrives as http with X-Forwarded-Proto: https, so https origins
+	// pass while downgraded http origins are rejected.
+	isHTTPS := r.TLS != nil || strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https")
+	if u.Scheme != "https" && (u.Scheme != "http" || isHTTPS) {
+		return false
+	}
+	host, port, err := net.SplitHostPort(r.Host)
 	if err != nil {
 		// IPv6 literals without a port arrive as "[::1]"; net.SplitHostPort
 		// fails in that case while url.Hostname() returns the address without
@@ -44,7 +51,24 @@ func checkSameOrigin(r *http.Request) bool {
 			host = host[1 : len(host)-1]
 		}
 	}
-	return strings.EqualFold(u.Hostname(), host)
+	if !strings.EqualFold(u.Hostname(), host) {
+		return false
+	}
+	if port == "" && isHTTPS {
+		return originPort(u) == "443"
+	}
+	return port == "" || port == originPort(u)
+}
+
+// originPort is the Origin's port, or the default a browser leaves out for its scheme.
+func originPort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	if u.Scheme == "https" {
+		return "443"
+	}
+	return "80"
 }
 
 // WebSocketController handles the HTTP→WebSocket upgrade for real-time updates.

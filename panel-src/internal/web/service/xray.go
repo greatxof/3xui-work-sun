@@ -191,6 +191,7 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 	xrayConfig.RouterConfig = stripDisabledRules(xrayConfig.RouterConfig)
 	// A pasted or restored template can carry pre-#6258 XHTTP keys, a pre-26.10.10 xdns mask or a
 	// pre-26.9.9 quicParams.udpHop, which the core ignores, or a udphop not last, which it cannot dial.
+	xrayConfig.OutboundConfigs = sanitizeVlessOutboundTestseeds(xrayConfig.OutboundConfigs)
 	xrayConfig.OutboundConfigs = healOutboundStreams(xrayConfig.OutboundConfigs,
 		liftXhttpSessionIDKeys, upgradeStreamLegacyXdns, upgradeStreamLegacyUDPHop, normalizeStreamUDPHop)
 	xrayConfig.OutboundConfigs = dropXDriveOutboundsRefusedByCore(xrayConfig.OutboundConfigs)
@@ -417,9 +418,18 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 			}
 		}
 
+		if inbound.Protocol == model.VLESS {
+			// Heal raw VLESS testseed before fallback/map decoding can alter tokens or key order.
+			if sanitized, ok := model.SanitizeVlessInboundTestseed(inbound.Settings); ok {
+				logger.Warningf("Inbound %q: dropping invalid VLESS testseed so Xray-core falls back to defaults", inbound.Tag)
+				inbound.Settings = sanitized
+			}
+		}
+
 		inboundConfig := inbound.GenXrayInboundConfig()
 		xrayConfig.InboundConfigs = append(xrayConfig.InboundConfigs, *inboundConfig)
 	}
+	sanitizeVlessInboundTestseeds(xrayConfig.InboundConfigs)
 	xrayConfig.InboundConfigs = dropInboundsRefusedByXDrive(xrayConfig.InboundConfigs)
 
 	// Merge subscription-derived outbounds (if any) into the final outbounds array.
@@ -430,6 +440,7 @@ func (s *XrayService) GetXrayConfig() (*xray.Config, error) {
 	subSvc := &OutboundSubscriptionService{}
 	if prepend, appendList, err := subSvc.activeOutboundsSplit(); err == nil && (len(prepend) > 0 || len(appendList) > 0) {
 		mergeSubscriptionOutbounds(xrayConfig, prepend, appendList)
+		xrayConfig.OutboundConfigs = sanitizeVlessOutboundTestseeds(xrayConfig.OutboundConfigs)
 	}
 
 	// Route opted-in local mtproto inbounds through the core's router. Each one
@@ -1759,7 +1770,15 @@ func applyXrayHotDiff(hotAPI *xray.XrayAPI, diff *xray.HotDiff) bool {
 	// Removals first so changed handlers and port swaps never collide with
 	// the additions that follow.
 	for _, u := range diff.RemovedUsers {
-		if err := hotAPI.RemoveUser(u.Tag, u.Email); err != nil && !xray.IsMissingHandlerErr(err) {
+		var err error
+		if key, _ := u.User["publicKey"].(string); u.Protocol == string(model.WireGuard) && key != "" {
+			err = hotAPI.RemoveWireguardPeer(u.Tag, key)
+		} else if u.Protocol == string(model.WireGuard) {
+			err = hotAPI.RemoveWireguardUsers(u.Tag, u.Email)
+		} else {
+			err = hotAPI.RemoveUser(u.Tag, u.Email)
+		}
+		if err != nil && !xray.IsMissingHandlerErr(err) {
 			logger.Info("hot apply: remove user [", u.Email, "] from [", u.Tag, "] failed:", err)
 			return false
 		}
@@ -1938,11 +1957,15 @@ func (s *XrayService) ApplyPendingReconcile() {
 func (s *XrayService) ApplyPendingRestart() {
 	reconcile := isNeedXrayReconcile.Swap(false)
 	restart := s.IsNeedRestartAndSetFalse()
-	if !restart && !reconcile {
+	depleted := pendingXraySessionDrop.Swap(false) && s.IsXrayRunning()
+	if !restart && !reconcile && !depleted {
 		return
 	}
-	if err := s.RestartXray(false); err != nil {
+	if err := s.RestartXray(depleted); err != nil {
 		logger.Error("reconcile xray failed:", err)
+		if depleted {
+			pendingXraySessionDrop.Store(true)
+		}
 		if restart {
 			s.SetToNeedRestart()
 		}
@@ -2012,6 +2035,30 @@ func healOutboundStreams(raw json_util.RawMessage, heals ...func(stream map[stri
 		return rewritten
 	}
 	return raw
+}
+
+// sanitizeVlessInboundTestseeds strips invalid testseed entries from template
+// VLESS inbounds so legacy rows cannot panic Xray-core's XtlsPadding (#7693).
+func sanitizeVlessInboundTestseeds(inbounds []xray.InboundConfig) {
+	for i := range inbounds {
+		if !strings.EqualFold(inbounds[i].Protocol, string(model.VLESS)) {
+			continue
+		}
+		if sanitized, ok := xray.SanitizeVLESSInboundTestseed(inbounds[i].Settings); ok {
+			logger.Warningf("Inbound %q: dropping invalid VLESS testseed so Xray-core falls back to defaults", inbounds[i].Tag)
+			inbounds[i].Settings = json_util.RawMessage(sanitized)
+		}
+	}
+}
+
+// sanitizeVlessOutboundTestseeds drops invalid VLESS testseed values from
+// template or subscription outbounds, keeping original bytes when unchanged (#7693).
+func sanitizeVlessOutboundTestseeds(raw json_util.RawMessage) json_util.RawMessage {
+	sanitized, tags := xray.SanitizeVLESSOutboundsTestseed(raw)
+	for _, tag := range tags {
+		logger.Warningf("Outbound %q: dropping invalid VLESS testseed so Xray-core falls back to defaults", tag)
+	}
+	return json_util.RawMessage(sanitized)
 }
 
 // dropInboundsRefusedByXDrive keeps out an XDRIVE inbound stored before xray-core 26.10.17 made it

@@ -101,6 +101,7 @@ var defaultValueMap = map[string]string{
 	"twoFactorEnable":             "false",
 	"twoFactorToken":              "",
 	"happLinkEnable":              "false",
+	"mcpEnable":                   "false",
 	"subEnable":                   "true",
 	"subJsonEnable":               "false",
 	"subJsonAutoDetect":           "false",
@@ -697,6 +698,10 @@ func (s *SettingService) GetTwoFactorEnable() (bool, error) {
 	return s.getBool("twoFactorEnable")
 }
 
+func (s *SettingService) GetMcpEnable() (bool, error) {
+	return s.getBool("mcpEnable")
+}
+
 func (s *SettingService) SetTwoFactorEnable(value bool) error {
 	return s.setBool("twoFactorEnable", value)
 }
@@ -707,6 +712,57 @@ func (s *SettingService) GetTwoFactorToken() (string, error) {
 
 func (s *SettingService) SetTwoFactorToken(value string) error {
 	return s.setString("twoFactorToken", value)
+}
+
+func getStringSetting(db *gorm.DB, key string) (string, error) {
+	setting := &model.Setting{}
+	err := db.Model(model.Setting{}).Where("key = ?", key).First(setting).Error
+	if database.IsNotFound(err) {
+		value, ok := defaultValueMap[key]
+		if !ok {
+			return "", common.NewErrorf("key <%v> not in defaultValueMap", key)
+		}
+		return value, nil
+	} else if err != nil {
+		return "", err
+	}
+	return setting.Value, nil
+}
+
+func saveSettingOn(db *gorm.DB, key string, value string) error {
+	setting := &model.Setting{}
+	err := db.Model(model.Setting{}).Where("key = ?", key).First(setting).Error
+	if database.IsNotFound(err) {
+		return db.Create(&model.Setting{
+			Key:   key,
+			Value: value,
+		}).Error
+	} else if err != nil {
+		return err
+	}
+	setting.Key = key
+	setting.Value = value
+	return db.Save(setting).Error
+}
+
+// InvalidateSettingKey is a cache-invalidation hook for transactional setting writes.
+func InvalidateSettingKey(_ string) {}
+
+// ResetTwoFactorOnCredentialUpdate applies the existing credential-change
+// 2FA policy within the same transaction as the authenticated user update.
+func (s *SettingService) ResetTwoFactorOnCredentialUpdate(tx *gorm.DB) error {
+	raw, err := getStringSetting(tx, "twoFactorEnable")
+	if err != nil {
+		return err
+	}
+	enabled, err := strconv.ParseBool(effectiveSettingValue("twoFactorEnable", raw))
+	if err != nil || !enabled {
+		return err
+	}
+	if err := saveSettingOn(tx, "twoFactorEnable", "false"); err != nil {
+		return err
+	}
+	return saveSettingOn(tx, "twoFactorToken", "")
 }
 
 func (s *SettingService) VerifyTwoFactorCode(code string) error {
@@ -1700,6 +1756,12 @@ func (s *SettingService) UpdateAllSetting(allSetting *entity.AllSetting, clears 
 	}
 	if err := s.preserveRedactedSecrets(allSetting, clears); err != nil {
 		return err
+	}
+	if allSetting.TwoFactorEnable {
+		if !totp.ValidSecret(allSetting.TwoFactorToken) {
+			return errors.New("two-factor secret must be a non-empty base32 key")
+		}
+		allSetting.TwoFactorToken = totp.NormalizeSecret(allSetting.TwoFactorToken)
 	}
 	if err := validateSettingsURLs(allSetting); err != nil {
 		return err

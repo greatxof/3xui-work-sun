@@ -106,7 +106,7 @@ def verify_package(path):
     if not ownership.matches_pinned_files(files_map, arch=target_arch, sources=manifest.get('sources')):
         raise RuntimeError('component manifest differs from pinned baseline')
     panel_ver = manifest.get('panel')
-    if panel_ver not in ('3.11.0', '3.11.0-work-sun') or tuple(
+    if panel_ver not in ('3.11.0', '3.11.0-work-sun', '3.12.0', '3.12.0-work-sun') or tuple(
             manifest.get(x) for x in ('xray', 'awg_runtime', 'awg_tools')) != (
             '26.11.9', '3.1.20260828', '3.1.20260812'):
         raise RuntimeError('unsupported component versions')
@@ -206,6 +206,8 @@ server {{
     ssl_certificate {cert};
     ssl_certificate_key {key};
     {panel_extra}
+    location = /panel/api/mcp {{ return 404; }}
+    location ^~ /panel/api/mcp/ {{ return 404; }}
     location / {{
         proxy_pass http://127.0.0.1:2053;
         proxy_http_version 1.1;

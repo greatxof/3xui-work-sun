@@ -284,7 +284,7 @@ def nginx(domain, port, sandbox, subscriptions, address, spec, use_work_sun_web=
         else:
             listen_part = f"listen 127.0.0.1:{port_num} ssl http2{pp};"
         return f"{listen_part} port_in_redirect off; server_name {name}; ssl_certificate {cert}; ssl_certificate_key {key};{extra_realip} {private_logs} if ($ssl_server_name != {name}) {{ return 421; }} if ($host != {name}) {{ return 421; }}"
-    panel = spec['panel_path']
+    panel = '/' + str(spec['panel_path']).strip('/') + '/'
     web_port = int(spec.get('web_port') or 2053)
     xhttp_location = (
         f"location ^~ {eff_xhttp_path} {{ access_log off; grpc_pass grpc://127.0.0.1:19441;\n"
@@ -298,6 +298,8 @@ def nginx(domain, port, sandbox, subscriptions, address, spec, use_work_sun_web=
             "        grpc_read_timeout 600s; grpc_send_timeout 600s; grpc_socket_keepalive on; }"
         )
     panel_locations = f"""location = {panel.rstrip('/')} {{ return 308 {panel}; }}
+    location = {panel}panel/api/mcp {{ return 404; }}
+    location ^~ {panel}panel/api/mcp/ {{ return 404; }}
     location ^~ {panel} {{
         proxy_pass http://127.0.0.1:{web_port};
         proxy_http_version 1.1;

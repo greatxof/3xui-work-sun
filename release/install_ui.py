@@ -253,9 +253,9 @@ def collect_full_summary(
     release_tag = (
         str((manifest.get('git') or {}).get('releaseTag') or '').strip()
         or str(installed_rec.get('releaseTag') or '').strip()
-        or 'v1.12.0'
+        or 'v1.14.0'
     )
-    panel_version = str(installed_rec.get('version') or manifest.get('version') or '3.11.0-work-sun')
+    panel_version = str(installed_rec.get('version') or manifest.get('version') or '3.12.0-work-sun')
     active_placeholder = str(installed_rec.get('activePlaceholder') or 'xonix')
     xray_profile = str(core_state.get('activeProfile') or core_state.get('profile') or 'jolymmiles-h2flow')
     ipv6_enabled = bool(dualstack_state.get('ipv6_enabled') or dualstack_state.get('enabled'))
@@ -396,7 +396,7 @@ def render_summary_card(
     net_mode = f"Dual-Stack IPv4 + IPv6 ({summary['ipv6_address']})" if summary.get('ipv6_enabled') else 'IPv4-only'
     lines.append(_kv_row(
         'Версия / Ядро Xray',
-        f"{summary.get('panel_version', '3.11.0-work-sun')}  |  {summary.get('xray_profile', 'jolymmiles-h2flow')}",
+        f"{summary.get('panel_version', '3.12.0-work-sun')}  |  {summary.get('xray_profile', 'jolymmiles-h2flow')}",
         key_w=key_w, inner_width=inner_w, use_color=use_color,
     ))
     lines.append(_kv_row(
