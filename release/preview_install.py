@@ -36,6 +36,7 @@ import preview_panel_inbounds as native
 import preview_ipv6_inbounds as ipv6_inbounds
 import preview_vpn_inbounds as vpn
 import net_dualstack as dualstack
+import panel_gate
 import recovery_journal
 import sub_sort_order
 import udp_443_redirect
@@ -146,19 +147,26 @@ def resolve_address6(args):
 
 
 def nginx_config(domain, port, sandbox=None, subscriptions=None, transports=False,
-                 public_address=None, layout=None, use_work_sun_web=None, address6=None):
+                 public_address=None, layout=None, use_work_sun_web=None, address6=None,
+                 gate_etc_dir=None):
     if layout:
         return two.nginx(domain, port, sandbox, subscriptions, public_address, layout,
-                         use_work_sun_web=use_work_sun_web, ipv6_enabled=bool(address6))
+                         use_work_sun_web=use_work_sun_web, ipv6_enabled=bool(address6),
+                         gate_etc_dir=gate_etc_dir)
     challenge = ('location ^~ /.well-known/acme-challenge/ { '
                  'root /var/www/3xui-work-sun/decoy; try_files $uri =404; }') if sandbox or public_address else ''
     site_root = two.site_root_locations(use_work_sun_web)
     http_names = ' '.join(transport.names(domain)) if public_address else domain
+    private_logs = 'access_log off; error_log /dev/null crit;'
+    gate_dir = Path(gate_etc_dir) if gate_etc_dir is not None else panel_gate.DEFAULT_ETC_DIR
+    gate_http_inc = (gate_dir / panel_gate.DEFAULT_HTTP_SNIPPET_NAME).as_posix()
+    gate_server_inc = (gate_dir / panel_gate.DEFAULT_SERVER_SNIPPET_NAME).as_posix()
     config = (f'''# Managed by 3xui-work-sun; do not edit manually.
 server {{
     listen {port};
     server_name {http_names};
     autoindex off;
+    {private_logs}
     {challenge}
     {site_root}
     location ~ (^|/)\\. {{ return 404; }}
@@ -187,12 +195,14 @@ server {{
     }}
 '''
         config += f'''
+include {gate_http_inc};
 server {{
     listen 127.0.0.1:18443 ssl;
     server_name {domain};
     ssl_certificate {cert};
     ssl_certificate_key {key};
     autoindex off;
+    {private_logs}
     {challenge}
     {locations}
     {site_extra}
@@ -202,13 +212,17 @@ server {{
 }}
 server {{
     listen 127.0.0.1:18443 ssl;
+    port_in_redirect off;
     server_name panel.{domain};
     ssl_certificate {cert};
     ssl_certificate_key {key};
+    {private_logs}
     {panel_extra}
+    include {gate_server_inc};
     location = /panel/api/mcp {{ return 404; }}
     location ^~ /panel/api/mcp/ {{ return 404; }}
     location / {{
+        if ($panel_gate_cookie = 0) {{ return 404; }}
         proxy_pass http://127.0.0.1:2053;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
@@ -259,25 +273,84 @@ def check_http_redirect(domain, port):
     raise RuntimeError('HTTP to HTTPS redirect verification failed after Nginx reload')
 
 
-def check_sandbox_https(domain, expected, certificate=None, public_address=None, layout=None, port=None):
+def check_sandbox_https(domain, expected, certificate=None, public_address=None, layout=None, port=None, gate_state=None):
     context = ssl.create_default_context(cafile=certificate)
     target_port = port if port is not None else (443 if (certificate or public_address) else 18443)
-    def get(name, path='/'):
+    def request_https(name, path='/', extra_headers=None):
+        hdrs = f'GET {path} HTTP/1.1\r\nHost: {name}\r\n'
+        for k, v in (extra_headers or {}).items():
+            hdrs += f'{k}: {v}\r\n'
+        hdrs += 'Connection: close\r\n\r\n'
         with socket.create_connection((public_address or '127.0.0.1', target_port), timeout=10) as raw:
             with context.wrap_socket(raw, server_hostname=name) as tls:
-                tls.sendall(f'GET {path} HTTP/1.1\r\nHost: {name}\r\nConnection: close\r\n\r\n'.encode())
+                tls.sendall(hdrs.encode())
                 response = http.client.HTTPResponse(tls)
                 response.begin()
-                return response.status, response.read()
-    if get(domain) != (200, expected):
+                return response.status, response.headers, response.read()
+    root_status, _, root_body = request_https(domain)
+    if (root_status, root_body) != (200, expected):
         raise RuntimeError('sandbox HTTPS XONIX verification failed')
     if layout:
-        if get(layout['subscription_domain'])[0] != 404:
+        if request_https(layout['subscription_domain'])[0] != 404:
             raise RuntimeError('subscription root must be 404')
-        status, panel = get(domain, layout['panel_path'])
+        panel_host = domain
+        panel_entry = layout['panel_path']
     else:
-        status, panel = get('panel.' + domain)
-    if status not in (200, 301, 302, 303) or panel == expected:
+        panel_host = 'panel.' + domain
+        panel_entry = '/'
+
+    eff_gate = gate_state
+    if eff_gate is None:
+        try:
+            eff_gate = panel_gate.read_state(DATA / 'panel-gate.json')
+        except Exception:
+            eff_gate = None
+
+    if isinstance(eff_gate, dict) and eff_gate.get('enabled'):
+        # Step 1: Unauthenticated probes to panel path and /auth/login must return 404.
+        anon_status, _, _ = request_https(panel_host, panel_entry)
+        if anon_status != 404:
+            raise RuntimeError(f'stealth panel gate failed: unauthenticated panel path returned {anon_status}')
+        knock_path = eff_gate.get('knockPath') or panel_gate.DEFAULT_KNOCK_PATH
+        bare_knock_status, _, _ = request_https(panel_host, knock_path)
+        if bare_knock_status != 404:
+            raise RuntimeError(f'stealth panel gate failed: bare {knock_path} returned {bare_knock_status}')
+
+        # Step 2: Valid secret knock returns 302 to clean URL + Set-Cookie + anti-leak headers.
+        knock_uri = f"{knock_path}?{eff_gate['paramName']}={eff_gate['paramValue']}"
+        k_status, k_headers, _ = request_https(panel_host, knock_uri)
+        expected_loc = f'https://{panel_host}{panel_entry}'
+        if k_status != 302 or k_headers.get('Location') != expected_loc:
+            raise RuntimeError('stealth panel gate knock redirect verification failed')
+        set_cookie = k_headers.get('Set-Cookie') or ''
+        expected_pair = f"{eff_gate['cookieName']}={eff_gate['cookieValue']}"
+        expected_cpath = f"Path={panel_gate.cookie_path_for_panel(panel_entry)}"
+        if (
+            expected_pair not in set_cookie
+            or expected_cpath not in set_cookie
+            or 'HttpOnly' not in set_cookie
+            or 'Secure' not in set_cookie
+            or 'SameSite=Lax' not in set_cookie
+        ):
+            raise RuntimeError('stealth panel gate Set-Cookie attributes verification failed')
+        if 'no-store' not in (k_headers.get('Cache-Control') or '').lower():
+            raise RuntimeError('stealth panel gate Cache-Control: no-store header missing')
+        if (k_headers.get('Referrer-Policy') or '').lower() != 'no-referrer':
+            raise RuntimeError('stealth panel gate Referrer-Policy: no-referrer header missing')
+
+        # Step 3: With stealth cookie, panel responds normally while WAN MCP stays 404.
+        cookie_hdr = {'Cookie': expected_pair}
+        status, _, panel = request_https(panel_host, panel_entry, extra_headers=cookie_hdr)
+        if status not in (200, 301, 302, 303, 307) or panel == expected:
+            raise RuntimeError('sandbox HTTPS authenticated panel verification failed')
+        mcp_path = panel_entry.rstrip('/') + '/panel/api/mcp'
+        mcp_status, _, _ = request_https(panel_host, mcp_path, extra_headers=cookie_hdr)
+        if mcp_status != 404:
+            raise RuntimeError(f'WAN MCP 404 guard failed with stealth cookie: got {mcp_status}')
+        return
+
+    status, _, panel = request_https(panel_host, panel_entry)
+    if status not in (200, 301, 302, 303, 307) or panel == expected:
         raise RuntimeError('sandbox HTTPS panel verification failed')
 
 
@@ -480,6 +553,21 @@ def publish(domain, port, html, sandbox=None, subscriptions=None, transports=Fal
     replaced = []
     starting_transport = False
     try:
+        if sandbox:
+            gate_domain = domain if layout else ('panel.' + domain)
+            gate_panel_path = layout['panel_path'] if layout else '/'
+            eff_gate_etc = (
+                panel_gate.DEFAULT_ETC_DIR
+                if DATA == Path('/var/lib/3xui-work-sun')
+                else (DATA / 'panel-gate-etc')
+            )
+            panel_gate.ensure_install_gate(
+                gate_domain,
+                gate_panel_path,
+                enabled=True,
+                data_dir=DATA,
+                etc_dir=eff_gate_etc,
+            )
         atomic(WEB, html, 0o644)
         replaced.append((WEB, oldweb, html))
         atomic(NGINX, newconfig, 0o644)

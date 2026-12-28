@@ -1,6 +1,6 @@
 # ARCHITECTURE.md — Архитектура Проекта `3xui-work-sun`
 
-Этот документ описывает общую архитектуру системы, зоны ответственности ключевых модулей, потоки данных и неизменяемые технические ограничения проекта `3xui-work-sun` (`v1.14.0`). Главный документ проекта — [GEMINI.md](GEMINI.md). Дополнительные детали по подсистемам доступны в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) и [docs/hardening01/](docs/hardening01/).
+Этот документ описывает общую архитектуру системы, зоны ответственности ключевых модулей, потоки данных и неизменяемые технические ограничения проекта `3xui-work-sun` (`v1.15.0`). Главный документ проекта — [GEMINI.md](GEMINI.md). Дополнительные детали по подсистемам доступны в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) и [docs/hardening01/](docs/hardening01/).
 
 ---
 
@@ -65,7 +65,7 @@ flowchart LR
 ### 3.1. Обработка клиентского трафика и единый контур `:443`
 1. **Внешний TCP `:443`:** Принимается модулем `Nginx` (`ssl_preread` / TLS SAN):
    - Трафик REALITY маршрутизируется на внутренние слушатели Xray (`P0`, `P3`, `VLESS XHTTP h2Flow`), использующие живой локальный Self-Steal блок Nginx (`127.0.0.1:19444`, `proxy_protocol`, `200 OK`, заголовок `Alt-Svc: h3=":443"; ma=86400`).
-   - HTTPS-запросы к основному домену отдают активную HTML5-заглушку из `/var/www/3xui-work-sun/active`, проксируют рандомизированный путь XHTTP (`/assets/stream-<12hex>/`) в `127.0.0.1:19441` (`P1`), динамические каскадные маршруты `cascade_xhttp_routes` (`/cx-<slug>-<rand>/`) в `127.0.0.1:(19446+slot)` и закрытый путь панели `/<panel_path>/` в `127.0.0.1:<webPort>`, при этом внешний доступ к `/<panel_path>/panel/api/mcp` и `/<panel_path>/panel/api/mcp/` жёстко блокируется Nginx (`return 404;`) — opt-in MCP доступен только локально на loopback (`127.0.0.1` / SSH-туннель).
+   - HTTPS-запросы к основному домену отдают активную HTML5-заглушку из `/var/www/3xui-work-sun/active`, проксируют рандомизированный путь XHTTP (`/assets/stream-<12hex>/`) в `127.0.0.1:19441` (`P1`), динамические каскадные маршруты `cascade_xhttp_routes` (`/cx-<slug>-<rand>/`) в `127.0.0.1:(19446+slot)` и закрытый путь панели `/<panel_path>/` в `127.0.0.1:<webPort>` через **Stealth Panel Gate (`ADR-029`, `v1.15.0`)**: без валидной cookie оба TLS-блока (`18443` и `19444`) возвращают штатный `404`; первый вход выполняется по секретной ссылке `/auth/login?<K>=<V>` (`0600`-сниппеты в `/etc/3xui-work-sun/`), выставляющей `HttpOnly; Secure; SameSite=Lax` cookie на `Path=/<panel_segment>` и редиректящей `302` на `https://<domain>/<panel_path>/`. Внешний доступ к `/<panel_path>/panel/api/mcp` и `/<panel_path>/panel/api/mcp/` жёстко блокируется Nginx (`return 404;`) даже при валидной stealth-cookie — opt-in MCP доступен только локально на loopback (`127.0.0.1` / SSH-туннель).
    - HTTPS-запросы к домену подписок (`sub.example.com`) проксируют `/sub-<12hex>/`, `/json-<12hex>/`, `/clash/`, `/mihomo/`, `/ovpn/` и `/trusttunnel/` на внутренний HTTP-порт подписок `127.0.0.1:2096`.
 2. **Внешний UDP `:443` и единый персистентный фаервол (`3xui-work-sun-firewall.service`):** Единая таблица `nftables` (`inet xui_work_sun`) с защитой `iifname != "lo"` атомарно перенаправляет входящий IPv4/IPv6 UDP `:443` на порт `24443` (`Hysteria2` в Xray), синхронизируется с активным `ufw` (включая слоты Multi-Exit Cascade и порты TrustTunnel) и переживает перезагрузку ОС.
 3. **Выделенные IPv6-инбаунды (`--ipv6 enable`):** Слушают непосредственно глобальный IPv6-адрес хоста на 5 портах: `20443/tcp` (REALITY Vision), `20444/tcp` (REALITY XHTTP), `21194/udp` (`OPENVPN-UDP-IPV6`, `fd00:10:8:11::/64`), `21195/tcp` (`OPENVPN-TCP-IPV6`, `fd00:10:8:12::/64` с NAT66 через `table ip6 xui_openvpn_nat`) и `28444/tcp+udp` (`TRUSTTUNNEL-IPV6`).
@@ -99,8 +99,8 @@ flowchart LR
 | `/usr/local/sbin/trusttunnel-endpoint` | Верифицированный бинарник TrustTunnel Endpoint (`v1.3.1`, Apache-2.0) | `0755`, `root` |
 | `/etc/x-ui/openvpn/` | Серверные конфиги, ECDSA P-256 PKI, CRL и ключи `tls-crypt` каждого инстанса | `0755` / `0600`, `root` |
 | `/etc/x-ui/trusttunnel/` | Изолированные каталоги `instance-<id>/` (`vpn.toml`, `hosts.toml`, `credentials.toml`, `rules.toml`, self-signed TLS) | `0700` / `0600`, `root` |
-| `/etc/3xui-work-sun/` | Стейт Multi-Exit каскада `cascade-exit.json` (`cascade-state-v3`, `0600`) и `hy2-udp443.nft` | `0700` / `0600`, `root` |
-| `/var/lib/3xui-work-sun/` | Единый каталог данных: SQLite БД `x-ui.db` (25 таблиц), `cascade.lock`, `preview-panel.json`, `preview-web.json`, `installed-release.json`, `web-state.json`, `xray-core-state.json`, `dualstack-state.json` | `0700` / `0600`, `root` |
+| `/etc/3xui-work-sun/` | Стейт Multi-Exit каскада `cascade-exit.json` (`cascade-state-v3`, `0600`), `hy2-udp443.nft` и `0600`-сниппеты Stealth Panel Gate `panel-gate-{http,server}.conf` | `0700` / `0600`, `root` |
+| `/var/lib/3xui-work-sun/` | Единый каталог данных: SQLite БД `x-ui.db` (25 таблиц), `cascade.lock`, `preview-panel.json`, `preview-web.json`, `panel-gate.json` (`0600`), `installed-release.json`, `web-state.json`, `xray-core-state.json`, `dualstack-state.json` | `0700` / `0600`, `root` |
 | `/var/log/3xui-work-sun/` | Логи панели `x-ui` и лог установки `install.log` (`0600`) | `0700` / `0600`, `root` |
 | `/root/backups/3xui-work-sun/` | Стандартизированные снапшоты `<UTC_STAMP>-<VERSION>/` для быстрого `rollback` | `0700` / `0600`, `root` |
 | `/root/3xui-work-sun-access.txt` | Итоговая текстовая карточка доступа (URL панели, логин/пароль, подписки, таблица протоколов) | `0600`, `root` |

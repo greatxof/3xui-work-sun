@@ -243,7 +243,7 @@ def _normalize_cascade_xhttp_routes(eff_xhttp_path, cascade_xhttp_path, cascade_
 
 def nginx(domain, port, sandbox, subscriptions, address, spec, use_work_sun_web=None,
           ipv6_enabled=False, xhttp_path=None, alt_svc_h3=True, cascade_xhttp_path=None,
-          cascade_xhttp_routes=None):
+          cascade_xhttp_routes=None, gate_etc_dir=None):
     sub = spec['subscription_domain']
     eff_xhttp_path = xhttp_path or spec.get('xhttp_path') or DEFAULT_XHTTP_PATH
     if not _XHTTP_PATH_RE.fullmatch(eff_xhttp_path):
@@ -297,10 +297,15 @@ def nginx(domain, port, sandbox, subscriptions, address, spec, use_work_sun_web=
             f"        grpc_set_header Host {domain}; client_max_body_size 0;\n"
             "        grpc_read_timeout 600s; grpc_send_timeout 600s; grpc_socket_keepalive on; }"
         )
-    panel_locations = f"""location = {panel.rstrip('/')} {{ return 308 {panel}; }}
+    gate_dir = Path(gate_etc_dir) if gate_etc_dir is not None else Path('/etc/3xui-work-sun')
+    gate_http_inc = (gate_dir / 'panel-gate-http.conf').as_posix()
+    gate_server_inc = (gate_dir / 'panel-gate-server.conf').as_posix()
+    panel_locations = f"""include {gate_server_inc};
+    location = {panel.rstrip('/')} {{ if ($panel_gate_cookie = 0) {{ return 404; }} return 308 https://{domain}{panel}; }}
     location = {panel}panel/api/mcp {{ return 404; }}
     location ^~ {panel}panel/api/mcp/ {{ return 404; }}
     location ^~ {panel} {{
+        if ($panel_gate_cookie = 0) {{ return 404; }}
         proxy_pass http://127.0.0.1:{web_port};
         proxy_http_version 1.1;
         proxy_set_header Host {domain};
@@ -313,6 +318,7 @@ def nginx(domain, port, sandbox, subscriptions, address, spec, use_work_sun_web=
     }}"""
     config += f"""
 map $http_upgrade $preview_connection_upgrade {{ default upgrade; '' close; }}
+include {gate_http_inc};
 server {{ listen 127.0.0.1:18443 ssl default_server; ssl_reject_handshake on; {private_logs} }}
 server {{
     {tls(domain)}

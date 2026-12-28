@@ -35,7 +35,7 @@ flowchart LR
   location = /<panel_path>/panel/api/mcp { return 404; }
   location ^~ /<panel_path>/panel/api/mcp/ { return 404; }
   ```
-- Внешний порт `:443` **физически не пропускает** трафик к MCP из интернета, даже если тумблер `mcpEnable` включён в UI, а атакующему известны `<panel_path>` и токен.
+- Внешний порт `:443` **физически не пропускает** трафик к MCP из интернета, даже если тумблер `mcpEnable` включён в UI, атакующему известны `<panel_path>` и токен, либо в запросе присутствует валидная cookie **Stealth Panel Gate (`v1.15.0`, `ADR-029`)** — правила `location = ...mcp` и `location ^~ ...mcp/` имеют высший приоритет над `location ^~ /<panel_path>/`. При этом локальный SSH-туннель на `127.0.0.1:<web_port>` идёт мимо Nginx и не требует stealth-cookie.
 
 ### Уровень 3. Доступ только по Loopback (`127.0.0.1` / SSH-туннель) + Bearer API-токен + барьер `H05`
 1. **Сетевая изоляция на loopback:** веб-сервер `x-ui` слушает строго `127.0.0.1:<web_port>` (`webListen = 127.0.0.1`). Доступ к `/panel/api/mcp` возможен только локально на самом сервере или через зашифрованный SSH port-forwarding.

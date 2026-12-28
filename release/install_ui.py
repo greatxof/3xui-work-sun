@@ -163,6 +163,7 @@ def collect_full_summary(
     ddir = Path(data_dir)
     odir = Path(opt_dir)
     panel_state = _read_json_safe(ddir / 'preview-panel.json')
+    panel_gate_state = _read_json_safe(ddir / 'panel-gate.json')
     installed_rec = _read_json_safe(ddir / 'installed-release.json')
     core_state = _read_json_safe(ddir / 'xray-core-state.json')
     dualstack_state = _read_json_safe(ddir / 'dualstack-state.json')
@@ -236,6 +237,19 @@ def collect_full_summary(
     panel_url = f'https://{domain}{panel_path}' if domain else ''
     web_url = f'https://{domain}/' if domain else ''
 
+    pg_initialized = bool(panel_gate_state)
+    pg_enabled = bool(panel_gate_state.get('enabled')) if pg_initialized else False
+    pg_ttl_days = int(panel_gate_state.get('cookieTtlDays') or 30)
+    pg_knock_path = str(panel_gate_state.get('knockPath') or '/auth/login').strip()
+    pg_param_name = str(panel_gate_state.get('paramName') or '').strip()
+    pg_param_val = str(panel_gate_state.get('paramValue') or '').strip()
+    pg_domain = str(panel_gate_state.get('domain') or domain).strip()
+    pg_knock_url = (
+        f'https://{pg_domain}{pg_knock_path}?{pg_param_name}={pg_param_val}'
+        if (pg_enabled and pg_domain and pg_param_name and pg_param_val)
+        else ''
+    )
+
     sub_urls: dict[str, str] = {}
     for key, uri_key, path_key, default_path in (
         ('Sub', 'subURI', 'subPath', '/sub/'),
@@ -279,6 +293,13 @@ def collect_full_summary(
         'panel_version': panel_version,
         'panel_url': panel_url,
         'panel_path': panel_path,
+        'panel_gate': {
+            'initialized': pg_initialized,
+            'enabled': pg_enabled,
+            'knock_url': pg_knock_url,
+            'knock_path': pg_knock_path,
+            'ttl_days': pg_ttl_days,
+        },
         'web_port': web_port,
         'username': username or '',
         'password': password or '',
@@ -346,6 +367,27 @@ def render_summary_card(
 
     # Section 1: Panel access
     lines.append(_box_line(_c('1. ВХОД В ПАНЕЛЬ УПРАВЛЕНИЯ (3x-ui)', _BOLD + _CYAN, use_color=use_color), inner_w, use_color=use_color))
+    pg_info = summary.get('panel_gate') if isinstance(summary.get('panel_gate'), dict) else {}
+    pg_enabled = bool(pg_info.get('enabled'))
+    pg_knock_url = str(pg_info.get('knock_url') or '').strip()
+    pg_ttl_days = int(pg_info.get('ttl_days') or 30)
+    if pg_enabled:
+        lines.append(_kv_row(
+            'Stealth Panel Gate',
+            f'ВКЛЮЧЁН (404 без cookie, TTL {pg_ttl_days} дн.)',
+            key_w=key_w, inner_width=inner_w, use_color=use_color, val_color=_BOLD + _GREEN,
+        ))
+    else:
+        lines.append(_kv_row(
+            'Stealth Panel Gate',
+            'ВЫКЛЮЧЕН (доступ по прямому URL панели)',
+            key_w=key_w, inner_width=inner_w, use_color=use_color, val_color=_YELLOW,
+        ))
+        lines.append(_kv_row(
+            'Включить защиту',
+            'sudo 3xui-work-sun security panel-gate enable',
+            key_w=key_w, inner_width=inner_w, use_color=use_color, val_color=_BOLD + _CYAN,
+        ))
     lines.append(_kv_row(
         'URL панели',
         summary.get('panel_url') or 'см. /var/lib/3xui-work-sun/preview-panel.json',
@@ -458,6 +500,7 @@ def render_summary_card(
             key_w=key_w, inner_width=inner_w, use_color=use_color, val_color=_GREEN,
         ))
     lines.append(_kv_row('Показать эту сводку', 'sudo 3xui-work-sun info', key_w=key_w, inner_width=inner_w, use_color=use_color))
+    lines.append(_kv_row('Stealth Panel Gate', 'sudo 3xui-work-sun security panel-gate {status|show|rotate}', key_w=key_w, inner_width=inner_w, use_color=use_color))
     lines.append(_kv_row('Сменить заглушку', 'sudo 3xui-work-sun web set <site-id> --reload-nginx', key_w=key_w, inner_width=inner_w, use_color=use_color))
     lines.append(_kv_row('Каскад / Откат', 'sudo 3xui-work-sun cascade status  |  sudo 3xui-work-sun rollback --list', key_w=key_w, inner_width=inner_w, use_color=use_color))
     lines.append(_box_line(
@@ -465,6 +508,17 @@ def render_summary_card(
         inner_w, use_color=use_color,
     ))
     lines.append(_box_rule('╰', '─', '╯', inner_w, use_color=use_color))
+    # Full-width untruncated copy-safe URLs (never clipped with '…' even on long domains).
+    if pg_enabled and pg_knock_url:
+        lines.append(_c('Секретная ссылка входа (Stealth Panel Gate, без обрезки):', _BOLD + _GREEN, use_color=use_color))
+        lines.append(f'  {pg_knock_url}')
+    elif not pg_enabled:
+        lines.append(_c('Подсказка Stealth Panel Gate: для скрытия панели (404 без cookie) выполните:', _YELLOW, use_color=use_color))
+        lines.append('  sudo 3xui-work-sun security panel-gate enable')
+    raw_panel_url = str(summary.get('panel_url') or '').strip()
+    if raw_panel_url and display_width(raw_panel_url) > max(12, inner_w - key_w - 3):
+        lines.append(_c('Полный URL панели (без обрезки):', _DIM, use_color=use_color))
+        lines.append(f'  {raw_panel_url}')
     lines.append('')
     return '\n'.join(lines)
 

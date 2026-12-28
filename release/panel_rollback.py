@@ -257,12 +257,14 @@ def create_backup_snapshot(
         files_sha['panel/x-ui'] = contract.sha256_file(dst_panel)
 
     cascade_src = _find_first_existing((Path('/etc/3xui-work-sun/cascade-exit.json'),))
+    panel_gate_src = _find_first_existing((ddir / 'panel-gate.json',))
     for rel, src_path in (
         ('installed-release.json', installed_src),
         ('config.json', cfg_src),
         ('release-manifest.json', manifest_src),
         ('release-manifest.json.sig', sig_src),
         ('cascade-exit.json', cascade_src),
+        ('panel-gate.json', panel_gate_src),
     ):
         if src_path is not None:
             dst = snap_dir / rel
@@ -663,6 +665,36 @@ def execute_rollback(
             mf_src = _find_first_existing((bdir / mf_name,))
             if mf_src is not None and ows.is_dir():
                 _atomic_copy_file(mf_src, ows / mf_name, 0o600)
+
+        restored_gate = _find_first_existing((bdir / 'panel-gate.json',))
+        try:
+            import panel_gate as gate_mod
+        except ImportError:  # pragma: no cover
+            from release import panel_gate as gate_mod
+        if restored_gate is not None:
+            _atomic_copy_file(restored_gate, ddir / 'panel-gate.json', 0o600)
+            try:
+                loaded_gate = gate_mod.read_state(ddir / 'panel-gate.json')
+                if loaded_gate is not None:
+                    gate_mod.write_snippets(loaded_gate)
+                    if resolved_svc:
+                        runner(['nginx', '-t'])
+                        runner(['systemctl', 'reload', 'nginx'])
+            except Exception:
+                pass
+        elif (gate_mod.DEFAULT_ETC_DIR / gate_mod.DEFAULT_HTTP_SNIPPET_NAME).is_file():
+            # Rolling back to a pre-v1.15.0 backup: switch snippets to disabled pass-through so nginx -t stays valid.
+            try:
+                cur_gate = gate_mod.read_state(ddir / 'panel-gate.json')
+                if cur_gate is not None and cur_gate.get('enabled'):
+                    cur_gate['enabled'] = False
+                    gate_mod.save_state(cur_gate, ddir / 'panel-gate.json')
+                    gate_mod.write_snippets(cur_gate)
+                    if resolved_svc:
+                        runner(['nginx', '-t'])
+                        runner(['systemctl', 'reload', 'nginx'])
+            except Exception:
+                pass
 
         if resolved_svc:
             runner(['systemctl', 'start', resolved_svc])

@@ -35,7 +35,7 @@ flowchart LR
   location = /<panel_path>/panel/api/mcp { return 404; }
   location ^~ /<panel_path>/panel/api/mcp/ { return 404; }
   ```
-- External port `:443` **never forwards traffic** to `/panel/api/mcp`, even if `mcpEnable` is switched on in the UI and an attacker knows `<panel_path>`.
+- External port `:443` **never forwards traffic** to `/panel/api/mcp`, even if `mcpEnable` is switched on in the UI, an attacker knows `<panel_path>`, or the request carries a valid **Stealth Panel Gate (`v1.15.0`, `ADR-029`)** cookie — `location = ...mcp` and `location ^~ ...mcp/` take strict Nginx precedence over `location ^~ /<panel_path>/`. Meanwhile, the loopback SSH tunnel (`127.0.0.1:<web_port>`) bypasses Nginx completely and requires no stealth cookie.
 
 ### Layer 3. Loopback-Only Access (`127.0.0.1` / SSH Tunnel) + Bearer Token Scopes + `H05` Guard
 1. **Loopback listener:** `x-ui` binds strictly to `127.0.0.1:<web_port>` (`webListen = 127.0.0.1`), reachable only locally on the host or over an SSH local port forward.

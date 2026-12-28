@@ -9,6 +9,7 @@ try:
     import cascade_relay as cascade_mod
     import finalmask_presets as fm_mod
     import inbound_h2flow as h2flow_mod
+    import panel_gate as gate_mod
     import panel_rollback as rollback_mod
     import path_safety
     import preview_ipv6_inbounds as ipv6_mod
@@ -25,6 +26,7 @@ except ImportError:  # pragma: no cover
     from release import cascade_relay as cascade_mod
     from release import finalmask_presets as fm_mod
     from release import inbound_h2flow as h2flow_mod
+    from release import panel_gate as gate_mod
     from release import panel_rollback as rollback_mod
     from release import path_safety
     from release import preview_ipv6_inbounds as ipv6_mod
@@ -593,6 +595,39 @@ def build_parser() -> argparse.ArgumentParser:
     fm_clear.add_argument('--dry-run', action='store_true')
     fm_clear.add_argument('--json', action='store_true')
 
+    sec_pg = sec_sub.add_parser(
+        'panel-gate',
+        help='Manage Stealth Panel Gate (Knock-Cookie Access: status, show, enable, disable, rotate)',
+    )
+    pg_sub = sec_pg.add_subparsers(dest='pg_action', required=True)
+
+    def _add_pg_common(p):
+        p.add_argument('--data-dir', type=Path, default=gate_mod.DEFAULT_DATA_DIR)
+        p.add_argument('--etc-dir', type=Path, default=gate_mod.DEFAULT_ETC_DIR)
+        p.add_argument('--nginx-conf', type=Path, default=gate_mod.DEFAULT_NGINX_CONF)
+        p.add_argument('--json', action='store_true')
+
+    pg_status = pg_sub.add_parser('status', help='Show redacted Stealth Panel Gate status (never prints secrets)')
+    _add_pg_common(pg_status)
+
+    pg_show = pg_sub.add_parser('show', help='Show full Stealth Panel Gate secret knock URL and cookie settings')
+    _add_pg_common(pg_show)
+
+    for pg_act, pg_help in (
+        ('enable', 'Enable Stealth Panel Gate and ensure Nginx wiring'),
+        ('rotate', 'Rotate all 4 secrets and immediately invalidate all prior browser cookies'),
+    ):
+        pg_mut = pg_sub.add_parser(pg_act, help=pg_help)
+        pg_mut.add_argument('--ttl-days', type=int, default=None, help='Cookie lifetime in days (1..365, default: 30)')
+        pg_mut.add_argument('--save-card', type=Path, default=gate_mod.DEFAULT_ACCESS_CARD)
+        pg_mut.add_argument('--no-reload', action='store_true', help='Write snippets without running nginx -t / reload')
+        _add_pg_common(pg_mut)
+
+    pg_dis = pg_sub.add_parser('disable', help='Disable Stealth Panel Gate (switch Nginx snippets to pass-through)')
+    pg_dis.add_argument('--save-card', type=Path, default=gate_mod.DEFAULT_ACCESS_CARD)
+    pg_dis.add_argument('--no-reload', action='store_true', help='Write pass-through snippets without running nginx -t / reload')
+    _add_pg_common(pg_dis)
+
     uninstall_p = sub_root.add_parser(
         'uninstall',
         help='Safely uninstall the 3xui-work-sun stack via unified uninstall.sh',
@@ -1062,6 +1097,47 @@ def main(argv: list[str] | None = None) -> int:
                 else:
                     parser.error(f'unsupported finalmask action: {args.fm_action}')
                     return 2
+            elif args.action == 'panel-gate':
+                if args.pg_action == 'status':
+                    res = gate_mod.get_status(
+                        data_dir=args.data_dir,
+                        etc_dir=args.etc_dir,
+                        nginx_conf=args.nginx_conf,
+                    )
+                elif args.pg_action == 'show':
+                    res = gate_mod.show_gate(
+                        data_dir=args.data_dir,
+                        etc_dir=args.etc_dir,
+                    )
+                elif args.pg_action == 'enable':
+                    res = gate_mod.enable_gate(
+                        ttl_days=args.ttl_days,
+                        data_dir=args.data_dir,
+                        etc_dir=args.etc_dir,
+                        nginx_conf=args.nginx_conf,
+                        access_card=args.save_card,
+                        reload_nginx=not args.no_reload,
+                    )
+                elif args.pg_action == 'disable':
+                    res = gate_mod.disable_gate(
+                        data_dir=args.data_dir,
+                        etc_dir=args.etc_dir,
+                        nginx_conf=args.nginx_conf,
+                        access_card=args.save_card,
+                        reload_nginx=not args.no_reload,
+                    )
+                elif args.pg_action == 'rotate':
+                    res = gate_mod.rotate_gate(
+                        ttl_days=args.ttl_days,
+                        data_dir=args.data_dir,
+                        etc_dir=args.etc_dir,
+                        nginx_conf=args.nginx_conf,
+                        access_card=args.save_card,
+                        reload_nginx=not args.no_reload,
+                    )
+                else:
+                    parser.error(f'unsupported panel-gate action: {args.pg_action}')
+                    return 2
             else:
                 parser.error(f'unsupported security action: {args.action}')
                 return 2
@@ -1294,7 +1370,7 @@ def main(argv: list[str] | None = None) -> int:
 
         _emit(res, args.json)
         return 0
-    except (cascade_mod.CascadeRelayError, core_mgr.CoreManagerError, preflight.PreflightError, h2flow_mod.InboundH2FlowError, ovpn_mod.OpenVPNProvisionError, rollback_mod.RollbackError, warp_mod.WarpPresetError, rosvpn_mod.RoscomVPNSyncError, router_mod.RouterExportError, sec_mod.SecurityHardeningError, fm_mod.FinalMaskError, subagg_mod.SubAggregatorError, OSError, ValueError) as exc:
+    except (cascade_mod.CascadeRelayError, core_mgr.CoreManagerError, preflight.PreflightError, h2flow_mod.InboundH2FlowError, ovpn_mod.OpenVPNProvisionError, rollback_mod.RollbackError, warp_mod.WarpPresetError, rosvpn_mod.RoscomVPNSyncError, router_mod.RouterExportError, sec_mod.SecurityHardeningError, fm_mod.FinalMaskError, subagg_mod.SubAggregatorError, gate_mod.PanelGateError, OSError, ValueError) as exc:
         if getattr(args, 'json', False):
             print(json.dumps({'status': 'ERROR', 'error': str(exc)}, ensure_ascii=False))
         else:

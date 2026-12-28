@@ -2,6 +2,22 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [v1.15.0] — 2026-12-28
+
+### Added
+- **«Панель, которой нет» — Stealth Panel Gate / Knock-Cookie Access (`ADR-029`, `release/panel_gate.py`):**
+  - Реализована защита веб-панели на уровне штатного **Nginx** (без Lua/OpenResty/NJS, без правок Go-кода `panel-src/` и без изменения 24 таблиц SQLite / `SCHEMA_CONTRACT_VERSION = 1`), работающая синхронно в обоих TLS-блоках (`127.0.0.1:18443` и Self-Steal `127.0.0.1:19444`) и single-domain `preview_install.py` (с обязательным `access_log off; error_log /dev/null crit;`).
+  - Без валидной секретной cookie и без верного `?K=V` внешние запросы к `/auth/login` и `/<panel_path>/` (включая путь без завершающего слэша) получают штатный `HTTP 404`, неотличимый от `location / { return 404; }`.
+  - Вход по секретной ссылке `https://<domain>/auth/login?<K>=<V>` (4 независимых 16-символьных Base62-секрета `K`, `V`, `CNAME`, `CVAL`, регистрозависимый PCRE `~` в `map $args` / `map $http_cookie`, `error_page 418 = @panel_gate_knock`) выставляет cookie `Path=/<panel_segment>; Max-Age=<TTL>; HttpOnly; Secure; SameSite=Lax` (TTL 30 дней по умолчанию), `Cache-Control: no-store, no-cache, must-revalidate`, `Referrer-Policy: no-referrer` и делает `302 Found` на явный `https://<domain>/<panel_path>/`.
+  - Мастер-стейт вынесен в `/var/lib/3xui-work-sun/panel-gate.json` (`0600`), а секретные директивы Nginx — в `0600`-сниппеты `/etc/3xui-work-sun/panel-gate-{http,server}.conf` (`0700` каталог): ротация секретов не меняет `SHA-256` основного `3xui-work-sun-preview.conf` и не перезапускает `3xui-work-sun.service`.
+  - Добавлена CLI-подкоманда `sudo 3xui-work-sun security panel-gate {status|show|enable|disable|rotate} [--ttl-days N] [--json]` (`status` маскирует секреты; `enable` проверяет и при отсутствии идемпотентно инъектирует директивы в `3xui-work-sun-preview.conf`; `rotate` мгновенно инвалидирует все ранее выданные браузерные cookie через `nginx reload`).
+  - В `.github/workflows/core-ci.yml` добавлен живой HTTPS-прогон реального `nginx` на Debian 13, Ubuntu 24.04 LTS и Ubuntu 26.04 LTS (все сценарии `404` / `302`+`Set-Cookie` / `308` без порта `:18443` / `200` / приоритет WAN MCP `404` / `rotate` / `disable`) и новый тестовый сьют `tests/release/test_panel_gate.py`.
+
+### Changed
+- **Чистая установка vs `--upgrade` (`release/preview_install.py`, `release/host_migration.py`):** на чистых установках Stealth Panel Gate включён по умолчанию (с 3-шаговой самопроверкой в `check_sandbox_https()`); при `--upgrade` с `<= v1.14.0` gate автоматически не включается (создаются валидные pass-through сниппеты `$panel_gate_cookie = 1`), чтобы не закрыть доступ без ведома оператора, а в финале выводится подсказка `sudo 3xui-work-sun security panel-gate enable`.
+- **Необрезаемый вывод секретной ссылки (`release/install_ui.py`, `release/universal_installer.py`):** `3xui-work-sun info`, финальный экран установки и `/root/3xui-work-sun-access.txt` (`0600`) выводят статус Stealth Panel Gate и полную секретную ссылку входа отдельной полноширинной строкой без обрезки `…`.
+- **Резервное копирование и откат (`release/panel_rollback.py`):** `panel-gate.json` включён в `backup-meta.json` и восстанавливается при `rollback` (при откате к снапшоту `<= v1.14.0` сниппеты переводятся в pass-through для сохранения валидности `nginx -t` и совместимости с `--allow-downgrade`).
+
 ## [v1.14.0] — 2026-12-23
 
 ### Added
