@@ -703,6 +703,20 @@ def collect_install_summary(
     panel_url = f'https://{domain}{panel_path}' if domain else None
     web_url = f'https://{domain}/' if domain else None
 
+    pg_state = {}
+    pg_path = data_dir / 'panel-gate.json'
+    if pg_path.is_file() and not pg_path.is_symlink():
+        try:
+            pg_state = json.loads(pg_path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            pg_state = {}
+    pg_enabled = bool(pg_state.get('enabled'))
+    pg_dom = str(pg_state.get('domain') or domain or '').strip()
+    pg_kpath = str(pg_state.get('knockPath') or '/auth/login').strip()
+    pg_k = str(pg_state.get('paramName') or '').strip()
+    pg_v = str(pg_state.get('paramValue') or '').strip()
+    pg_knock_url = f'https://{pg_dom}{pg_kpath}?{pg_k}={pg_v}' if (pg_enabled and pg_dom and pg_k and pg_v) else None
+
     subscription_urls = {}
     for label, uri_key, path_key, default_path in (
         ('sub', 'subURI', 'subPath', '/sub/'),
@@ -776,6 +790,8 @@ def collect_install_summary(
     return {
         'panel_url': panel_url,
         'panel_path': panel_path,
+        'panel_gate_enabled': pg_enabled,
+        'panel_gate_knock_url': pg_knock_url,
         'web_port': settings.get('webPort'),
         'username': username,
         'password': password,
@@ -801,6 +817,11 @@ def format_install_summary(summary):
         '  3XUI-WORK-SUN — УСТАНОВКА ЗАВЕРШЕНА',
         sep,
         f"  URL панели        : {summary.get('panel_url') or 'см. /var/lib/3xui-work-sun/preview-panel.json'}",
+        (
+            f"  Секретный вход    : {summary['panel_gate_knock_url']}"
+            if summary.get('panel_gate_enabled') and summary.get('panel_gate_knock_url')
+            else '  Stealth Panel Gate: выключен (включить: sudo 3xui-work-sun security panel-gate enable)'
+        ),
         f"  Loopback порт     : 127.0.0.1:{summary.get('web_port') or '2053'}",
         f"  Логин             : {summary.get('username') or 'см. journalctl -u 3xui-work-sun.service'}",
         f"  Пароль            : {summary.get('password') or 'используется существующий / смените в панели'}",

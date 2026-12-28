@@ -10,12 +10,12 @@
 
 > 🇬🇧 **English documentation:** [README.en.md](README.en.md) · 🤖 **MCP Server Guide (`/panel/api/mcp`):** [docs/MCP.md](docs/MCP.md) ([EN](docs/MCP.en.md))
 
-Автономный, защищённый (`production-hardened`) серверный VPN/Proxy-стек **v1.14.0** (контракт панели **`3.12.0-work-sun`**) для **Debian 13 (`trixie`)**, **Ubuntu 24.04 LTS (`noble`)** и **Ubuntu 26.04 LTS (`resolute`)** (`systemd`, **`linux/amd64` и `linux/arm64`**).
+Автономный, защищённый (`production-hardened`) серверный VPN/Proxy-стек **v1.15.0** (контракт панели **`3.12.0-work-sun`**) для **Debian 13 (`trixie`)**, **Ubuntu 24.04 LTS (`noble`)** и **Ubuntu 26.04 LTS (`resolute`)** (`systemd`, **`linux/amd64` и `linux/arm64`**).
 
 Стек разворачивается одной командой (`quick-install.sh`) и объединяет:
 - кастомизированную панель `3x-ui` на **Go `1.27.5`** (`CGO_ENABLED=0`, Pure-Go SQLite `modernc.org/sqlite` — полностью статические `ELF64`-бинарники без зависимости от `glibc`);
 - запиненное ядро **`xray-core v26.11.9`** (`upstream` и профиль `Jolymmiles/Xray-core` с поддержкой `h2Flow` / `h2mux`);
-- строгий двухдоменный **`Nginx`** (адаптивный HTTP/2 для `1.24–1.28`) + SAN TLS Let's Encrypt + L4-мультиплексор `stream ssl_preread` на `:443` + живой `Self-Steal` decoy и **5 автономных HTML5 веб-заглушек**;
+- строгий двухдоменный **`Nginx`** (адаптивный HTTP/2 для `1.24–1.28`) + SAN TLS Let's Encrypt + L4-мультиплексор `stream ssl_preread` на `:443` + живой `Self-Steal` decoy, **5 автономных HTML5 веб-заглушек** и **Stealth Panel Gate («Панель, которой нет», `ADR-029`)** — доступ к панели открывается только по секретной knock-ссылке `/auth/login?<K>=<V>` → `HttpOnly; Secure; SameSite=Lax` cookie (без cookie снаружи строго `404`);
 - единый персистентный контур фаервола `3xui-work-sun-firewall.service` (`nftables + ufw`);
 - **9 базовых стартовых протоколов «из коробки»** (12 IPv4-инбаундов с 4-профильной ТСПУ-матрицей `TrustTunnel v1.3.1` + **5 выделенных IPv6-инбаундов** при `--ipv6 enable`);
 - нативный **Multi-Exit Каскад** (`1 Entry → до 8 Exits`, `/panel/cascade`) и лёгкий транзитный ретранслятор (`--role ru-relay`);
@@ -25,7 +25,7 @@
 
 ---
 
-## ⚡ Операционные сценарии — шпаргалка команд (`v1.14.0`)
+## ⚡ Операционные сценарии — шпаргалка команд (`v1.15.0`)
 
 *(Во всех примерах используются зарезервированные RFC-заглушки `example.com`, `sub.example.com`, `198.51.100.10`, `2001:db8::10`).*
 
@@ -45,15 +45,22 @@ curl -fsSLO https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-
 bash quick-install.sh --domain example.com --sub-domain sub.example.com --dry-run
 ```
 
-### 2. Обновление до `v1.14.0` (`--upgrade`)
+### 2. Обновление до `v1.15.0` (`--upgrade`)
 
 > [!IMPORTANT]
-> Для каскадных инсталляций (**Entry → Exit**) всегда обновляйте **сначала выходные узлы (Exit)**, а затем **входной узел (Entry)**. Обновление выполняется в устойчивом к обрыву SSH фоновом воркере с предварительным онлайн-бэкапом SQLite (`VACUUM INTO`), проверкой `Ed25519 + SHA-256` и авто-миграцией схемы `udphop` / Nginx WAN guard для MCP.
+> Для каскадных инсталляций (**Entry → Exit**) всегда обновляйте **сначала выходные узлы (Exit)**, а затем **входной узел (Entry)**. Обновление выполняется в устойчивом к обрыву SSH фоновом воркере с предварительным онлайн-бэкапом SQLite (`VACUUM INTO`), проверкой `Ed25519 + SHA-256` и авто-миграцией. На уже работающих узлах (`<= v1.14.0`) Stealth Panel Gate при `--upgrade` не включается автоматически — включить его можно одной командой `sudo 3xui-work-sun security panel-gate enable`.
 
 ```bash
-# Идемпотентное обновление до актуального подписанного релиза v1.14.0 (с фиксацией тега fail-closed):
+# Идемпотентное обновление до актуального подписанного релиза v1.15.0 (с фиксацией тега fail-closed):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
-  --upgrade --version v1.14.0
+  --upgrade --version v1.15.0
+
+# Управление Stealth Panel Gate («Панель, которой нет», ADR-029):
+sudo 3xui-work-sun security panel-gate status
+sudo 3xui-work-sun security panel-gate show
+sudo 3xui-work-sun security panel-gate enable --ttl-days 30
+sudo 3xui-work-sun security panel-gate rotate
+sudo 3xui-work-sun security panel-gate disable
 
 # Обновление до последнего релиза с включением/проверкой выделенных IPv6-инбаундов:
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
@@ -107,7 +114,7 @@ sudo 3xui-work-sun uninstall --full --yes
 
 ---
 
-## 📦 Актуальный стек и поддерживаемые платформы (`v1.14.0`)
+## 📦 Актуальный стек и поддерживаемые платформы (`v1.15.0`)
 
 | Компонент / Слой | Версия / Контракт | Технические характеристики |
 |---|---|---|
@@ -117,7 +124,7 @@ sudo 3xui-work-sun uninstall --full --yes
 | **`amneziawg-go` + `awg`** | `3.1.20260828` + `3.1.20260812` | Embedded `AMNEZIAWG-3.1` с `HeaderProtectionKey` внутри `MainPID` панели, zero-downtime hot gRPC reconcile (`< 1 с`, `H01`) |
 | **`openvpn-errorfree`** | `2.6-errorfree` (`linux/amd64` и `linux/arm64`) | Патч AntiZapret `Error-Free` UDP, кросс-дистрибутивный ABI (`OPENSSL_3.0.0` / `GLIBC_2.38`), `x-ui-openvpn@<id>.service`, ECDSA P-256 PKI + `tls-crypt`, IPv4 + IPv6 UDP6/TCP6 + NAT66 |
 | **`trusttunnel-endpoint`** | `1.3.1` (`linux/amd64` и `linux/arm64`) | Верифицирован по GPG AdGuard + SHA-256, `x-ui-trusttunnel@<id>.service`, 4-профильная ТСПУ-матрица + `TRUSTTUNNEL-IPV6` + каскадный мост TT-B `socks5` |
-| **`nginx`** | `1.24.0`..`1.28.x` (штатные подписанные пакеты APT Debian/Ubuntu) | Двухдоменная SAN TLS изоляция, адаптивный HTTP/2, L4 `stream ssl_preread` мультиплексор `:443`, `Self-Steal` decoy (`:19444`) и WAN `404` guard для `/panel/api/mcp` |
+| **`nginx`** | `1.24.0`..`1.28.x` (штатные подписанные пакеты APT Debian/Ubuntu) | Двухдоменная SAN TLS изоляция, адаптивный HTTP/2, L4 `stream ssl_preread` мультиплексор `:443`, `Self-Steal` decoy (`:19444`), **Stealth Panel Gate** (`404` без cookie, `0600`-сниппеты) и WAN `404` guard для `/panel/api/mcp` |
 
 ---
 

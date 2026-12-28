@@ -78,20 +78,149 @@ jobs:
             python3 -m unittest discover -s "$suite" -p "test_*.py" -v
           done
 
-          echo "=== NGINX ADAPTIVE CONFIG CHECK (${MATRIX_LABEL}) ==="
+          echo "=== NGINX ADAPTIVE CONFIG & LIVE STEALTH PANEL GATE CHECK (${MATRIX_LABEL}) ==="
           nginx -v
           rm -f /etc/nginx/sites-enabled/default
-          mkdir -p /tmp/test-tls /var/www/3xui-work-sun/decoy /var/www/3xui-work-sun/active
+          mkdir -p /tmp/test-tls /var/www/3xui-work-sun/decoy /var/www/3xui-work-sun/active /var/lib/3xui-work-sun /etc/3xui-work-sun
+          printf '<!doctype html><title>decoy</title>\n' > /var/www/3xui-work-sun/active/index.html
           openssl req -x509 -newkey rsa:2048 -nodes -keyout /tmp/test-tls/key.pem \
-            -out /tmp/test-tls/cert.pem -days 1 -subj "/CN=vpn.example.com" >/dev/null 2>&1
-          PYTHONPATH=/work/release python3 -c '
-          import pathlib, preview_two_domain, preview_nginx_packages
+            -out /tmp/test-tls/cert.pem -days 1 -subj "/CN=vpn.example.com" \
+            -addext "subjectAltName=DNS:vpn.example.com,DNS:sub.example.com" >/dev/null 2>&1
+          PYTHONPATH=/work/release python3 - <<'PY'
+          import http.client
+          import http.server
+          import pathlib
+          import socket
+          import ssl
+          import subprocess
+          import threading
+          import time
+          import panel_gate
+          import preview_nginx_packages
+          import preview_two_domain
+
           print("Detected Nginx version:", preview_nginx_packages.detect_nginx_version(), "http2_directive:", preview_nginx_packages.supports_http2_directive())
-          spec = {"subscription_domain": "sub.example.com", "panel_path": "/panel-test/", "web_port": 2053}
-          cfg = preview_two_domain.nginx("vpn.example.com", 80, ("/tmp/test-tls/cert.pem", "/tmp/test-tls/key.pem"), None, "198.51.100.10", spec)
-          pathlib.Path("/etc/nginx/conf.d/3xui-work-sun-preview.conf").write_bytes(cfg)
-          '
-          nginx -t
+          data_dir = pathlib.Path("/var/lib/3xui-work-sun")
+          etc_dir = pathlib.Path("/etc/3xui-work-sun")
+          nginx_conf = pathlib.Path("/etc/nginx/conf.d/3xui-work-sun-preview.conf")
+
+          gate = panel_gate.ensure_install_gate(
+              "vpn.example.com", "/console-0123456789abcdef/", enabled=True, data_dir=data_dir, etc_dir=etc_dir
+          )
+          spec = {"subscription_domain": "sub.example.com", "panel_path": "/console-0123456789abcdef/", "web_port": 2053}
+          cfg = preview_two_domain.nginx(
+              "vpn.example.com", 80, ("/tmp/test-tls/cert.pem", "/tmp/test-tls/key.pem"), None, "198.51.100.10", spec,
+              gate_etc_dir=etc_dir,
+          )
+          nginx_conf.write_bytes(cfg)
+          subprocess.run(["nginx", "-t"], check=True)
+
+          # Start loopback stub panel on 127.0.0.1:2053
+          class StubHandler(http.server.BaseHTTPRequestHandler):
+              def do_GET(self):
+                  self.send_response(200)
+                  self.send_header("Content-Type", "text/plain")
+                  self.end_headers()
+                  self.wfile.write(b"PANEL_OK:" + self.path.encode())
+              def do_POST(self):
+                  self.do_GET()
+              def log_message(self, *args):
+                  pass
+
+          srv = http.server.ThreadingHTTPServer(("127.0.0.1", 2053), StubHandler)
+          t = threading.Thread(target=srv.serve_forever, daemon=True)
+          t.start()
+
+          subprocess.run(["nginx"], check=True)
+          try:
+              ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+              ctx.check_hostname = False
+              ctx.verify_mode = ssl.CERT_NONE
+
+              def req(method, path, headers=None):
+                  raw_hdr = f"{method} {path} HTTP/1.1\r\nHost: vpn.example.com\r\n"
+                  for hk, hv in (headers or {}).items():
+                      raw_hdr += f"{hk}: {hv}\r\n"
+                  raw_hdr += "Connection: close\r\n\r\n"
+                  with socket.create_connection(("127.0.0.1", 18443), timeout=5) as s:
+                      with ctx.wrap_socket(s, server_hostname="vpn.example.com") as tls:
+                          tls.sendall(raw_hdr.encode())
+                          resp = http.client.HTTPResponse(tls)
+                          resp.begin()
+                          return resp.status, resp.headers, resp.read()
+
+              time.sleep(0.3)
+              # 1. Unauthenticated probes -> 404
+              for bad_path in (
+                  "/console-0123456789abcdef/",
+                  "/console-0123456789abcdef",
+                  "/auth/login",
+                  "/auth/login?wrong=1",
+                  f"/auth/login?{gate['paramName'].swapcase()}={gate['paramValue']}",
+              ):
+                  st, _, body = req("GET", bad_path)
+                  assert st == 404, f"expected 404 for {bad_path}, got {st}"
+                  assert b"PANEL_OK" not in body
+
+              # 2. Valid knock -> 302 to clean URL without :18443 + Set-Cookie + anti-leak headers
+              st, hdrs, _ = req("GET", f"/auth/login?{gate['paramName']}={gate['paramValue']}")
+              assert st == 302, f"expected 302 on knock, got {st}"
+              assert hdrs.get("Location") == "https://vpn.example.com/console-0123456789abcdef/", hdrs.get("Location")
+              sc = hdrs.get("Set-Cookie") or ""
+              cookie_pair = f"{gate['cookieName']}={gate['cookieValue']}"
+              assert cookie_pair in sc and "Path=/console-0123456789abcdef;" in sc and "HttpOnly" in sc and "Secure" in sc and "SameSite=Lax" in sc, sc
+              assert "no-store" in (hdrs.get("Cache-Control") or "").lower()
+              assert (hdrs.get("Referrer-Policy") or "").lower() == "no-referrer"
+
+              # 3. Authenticated without trailing slash -> 308 to clean https:// without :18443
+              st, hdrs, _ = req("GET", "/console-0123456789abcdef", {"Cookie": cookie_pair})
+              assert st == 308, f"expected 308, got {st}"
+              assert hdrs.get("Location") == "https://vpn.example.com/console-0123456789abcdef/", hdrs.get("Location")
+
+              # 4. Authenticated panel -> 200 OK
+              st, _, body = req("GET", "/console-0123456789abcdef/", {"Cookie": cookie_pair})
+              assert st == 200 and body.startswith(b"PANEL_OK:"), (st, body)
+
+              # 5. WAN MCP 404 guard even with valid stealth cookie + knock query
+              for mcp_m, mcp_p in (
+                  ("POST", f"/console-0123456789abcdef/panel/api/mcp?{gate['paramName']}={gate['paramValue']}"),
+                  ("GET", "/console-0123456789abcdef/panel/api/mcp/sse"),
+              ):
+                  st, _, _ = req(mcp_m, mcp_p, {"Cookie": cookie_pair})
+                  assert st == 404, f"MCP must be 404 from WAN, got {st}"
+
+              # 6. Rotate -> old cookie fails with 404, new knock works
+              rot = panel_gate.rotate_gate(
+                  data_dir=data_dir, etc_dir=etc_dir, nginx_conf=nginx_conf, access_card=None, reload_nginx=False
+              )
+              subprocess.run(["nginx", "-t"], check=True)
+              subprocess.run(["nginx", "-s", "reload"], check=True)
+              time.sleep(0.3)
+              st, _, _ = req("GET", "/console-0123456789abcdef/", {"Cookie": cookie_pair})
+              assert st == 404, f"old cookie must fail after rotate, got {st}"
+              new_gate = panel_gate.read_state(data_dir / "panel-gate.json")
+              new_cookie = f"{new_gate['cookieName']}={new_gate['cookieValue']}"
+              st, _, body = req("GET", "/console-0123456789abcdef/", {"Cookie": new_cookie})
+              assert st == 200 and body.startswith(b"PANEL_OK:"), (st, body)
+
+              # 7. Disable -> pass-through allows direct access without cookie, MCP stays 404
+              panel_gate.disable_gate(
+                  data_dir=data_dir, etc_dir=etc_dir, nginx_conf=nginx_conf, access_card=None, reload_nginx=False
+              )
+              subprocess.run(["nginx", "-t"], check=True)
+              subprocess.run(["nginx", "-s", "reload"], check=True)
+              time.sleep(0.3)
+              st, _, body = req("GET", "/console-0123456789abcdef/")
+              assert st == 200 and body.startswith(b"PANEL_OK:"), (st, body)
+              st, _, _ = req("GET", "/auth/login")
+              assert st == 404
+              st, _, _ = req("POST", "/console-0123456789abcdef/panel/api/mcp")
+              assert st == 404
+              print("LIVE_STEALTH_PANEL_GATE_OK")
+          finally:
+              subprocess.run(["nginx", "-s", "quit"], check=False)
+              srv.shutdown()
+          PY
 
           echo "=== NFTABLES RULESET SYNTAX CHECK (${MATRIX_LABEL}) ==="
           PYTHONPATH=/work/release python3 -c '

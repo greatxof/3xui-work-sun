@@ -3,6 +3,7 @@ map $http_upgrade $preview_connection_upgrade {{
     default upgrade;
     '' close;
 }}
+include /etc/3xui-work-sun/panel-gate-http.conf;
 
 server {{
     listen {HTTP_PORT};
@@ -78,8 +79,12 @@ server {{
         log_not_found off;
     }}
 
-    location = {PANEL_PATH_TRIM} {{ return 308 {PANEL_PATH}; }}
+    include /etc/3xui-work-sun/panel-gate-server.conf;
+    location = {PANEL_PATH_TRIM} {{ if ($panel_gate_cookie = 0) {{ return 404; }} return 308 https://{MAIN_DOMAIN}{PANEL_PATH}; }}
+    location = {PANEL_PATH}panel/api/mcp {{ return 404; }}
+    location ^~ {PANEL_PATH}panel/api/mcp/ {{ return 404; }}
     location ^~ {PANEL_PATH} {{
+        if ($panel_gate_cookie = 0) {{ return 404; }}
         proxy_pass http://127.0.0.1:2053;
         proxy_http_version 1.1;
         proxy_set_header Host {MAIN_DOMAIN};
@@ -188,8 +193,12 @@ server {{
         log_not_found off;
     }}
 
-    location = {PANEL_PATH_TRIM} {{ return 308 {PANEL_PATH}; }}
+    include /etc/3xui-work-sun/panel-gate-server.conf;
+    location = {PANEL_PATH_TRIM} {{ if ($panel_gate_cookie = 0) {{ return 404; }} return 308 https://{MAIN_DOMAIN}{PANEL_PATH}; }}
+    location = {PANEL_PATH}panel/api/mcp {{ return 404; }}
+    location ^~ {PANEL_PATH}panel/api/mcp/ {{ return 404; }}
     location ^~ {PANEL_PATH} {{
+        if ($panel_gate_cookie = 0) {{ return 404; }}
         proxy_pass http://127.0.0.1:2053;
         proxy_http_version 1.1;
         proxy_set_header Host {MAIN_DOMAIN};
