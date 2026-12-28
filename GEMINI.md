@@ -46,19 +46,19 @@
 
 ---
 
-## 3. Текущее состояние проекта (Handoff — смена `2026-12-28` / Фаза 1 релиза `v1.15.0`, `CANDIDATE`)
+## 3. Текущее состояние проекта (Handoff — смена `2026-12-28` / релиз `v1.15.0`, `RELEASED`)
 
-- **Актуальная ветка разработки:** `feat/v1.15.0-stealth-panel-gate` (Фаза 1 PR в `main` до команды «ок, мержим»).
-- **Последний опубликованный и подписанный релиз в `main`:** `v1.14.0` (`releaseStatus: "RELEASED"`, панель `3.12.0-work-sun`, `Go 1.27.5`, `xray-core` строго `v26.11.9`).
+- **Актуальная ветка разработки:** `main` (PR #20 смержен `84e77aa`, ветка `feat/v1.15.0-stealth-panel-gate` удалена).
+- **Последний опубликованный и подписанный релиз в `main`:** `v1.15.0` (`releaseStatus: "RELEASED"`, панель `3.12.0-work-sun`, `Go 1.27.5`, `xray-core` строго `v26.11.9`, 104 файла в манифесте, `Ed25519`-подпись `97914dd4028e46099a51f9d30c86e2466a93161c62a931eb467c746ac38ee42c`).
 - **Актуальный боевой/контрольный стенд оператора:** только `pol` (строго hands-off без явной команды; реальные домены и IP в репозиторий не записываются).
 - **Что сделано в текущей смене (`v1.15.0`, `ADR-029` — «Панель, которой нет» / Stealth Panel Gate):**
   1. **Модуль `release/panel_gate.py`:** чистая реализация на штатном Nginx (без Lua/NJS, без правок Go-кода `panel-src/` и 24 таблиц SQLite) с 4 независимыми 16-символьными Base62-секретами (`K`, `V`, `CNAME`, `CVAL`), `0600`-стейтом `/var/lib/3xui-work-sun/panel-gate.json` и `0600`-сниппетами `/etc/3xui-work-sun/panel-gate-{http,server}.conf` (`0700` каталог), коротким alias входа `/auth/login?<K>=<V>` → `302` на `https://<domain>/<panel_path>/` + `Set-Cookie: <CNAME>=<CVAL>; Path=/<panel_segment>; Max-Age=<TTL>; HttpOnly; Secure; SameSite=Lax`, `Cache-Control: no-store...`, `Referrer-Policy: no-referrer`, и pass-through режимом при `disabled`.
   2. **Интеграция в Nginx, установщик, мигратор, UI, CLI и бэкапы:** обновлены `release/preview_two_domain.py` (оба TLS-блока `18443`/`19444`, явный `return 308 https://<domain>/<panel_segment>/;` + `port_in_redirect off;`), `release/preview_install.py` (`access_log off;` в single-domain и 3-шаговая проверка в `check_sandbox_https()`), `release/host_migration.py` (pass-through на `--upgrade` без закрытия доступа), `release/install_ui.py` / `release/universal_installer.py` (необрезаемый вывод секретной ссылки и подсказка включения в `info` и `/root/3xui-work-sun-access.txt`), `release/work_sun_cli.py` / `bin/3xui-work-sun` (`security panel-gate {status|show|enable|disable|rotate}`), `release/panel_rollback.py` (`panel-gate.json` в бэкапе и pass-through откат).
   3. **Тестирование и CI:** добавлен сьют `tests/release/test_panel_gate.py` (10 тестов) и живой HTTPS-прогон реального `nginx` на Debian 13, Ubuntu 24.04 LTS и Ubuntu 26.04 LTS в `.github/workflows/core-ci.yml` (`404` / `302`+`Set-Cookie` / `308` без порта / `200` / приоритет WAN MCP `404` / `rotate` / `disable`).
-  4. **Документация и манифест:** обновлены `DECISIONS.md` (`ADR-029`), `CHANGELOG.md`, `README.md`, `README.en.md`, `docs/MCP.md`, `docs/MCP.en.md`, `SECURITY.md`, `ARCHITECTURE.md`, `DEPLOY.md`, `GEMINI.md`; подписан `CANDIDATE` `release-manifest.json` (Ed25519).
+  4. **Документация и публикация релиза:** обновлены `DECISIONS.md` (`ADR-029`), `CHANGELOG.md`, `README.md`, `README.en.md`, `docs/MCP.md`, `docs/MCP.en.md`, `SECURITY.md`, `ARCHITECTURE.md`, `DEPLOY.md`, `GEMINI.md`; собран `Build Release Artifacts` (`6/6 PASS`, `amd64` + `arm64`), подписан `RELEASED` `release-manifest.json` (`Ed25519`) и опубликован в GitHub Release `v1.15.0`.
 
 ### 3.2. Что незавершено / в работе
-- **Контрольная точка Фазы 1 (`v1.15.0`):** PR из `feat/v1.15.0-stealth-panel-gate` в `main` ожидает подтверждения «ок, мержим» для запуска Фазы 2 (мерж, подписанный тег `v1.15.0`, сборка артефактов и публикация `RELEASED`-манифеста). Боевой сервер `pol` остаётся hands-off.
+- Релиз `v1.15.0` полностью опубликован в `main` и GitHub Release. Боевой сервер `pol` на этапе публикации не затрагивался; решение об его обновлении на `v1.15.0` и включении Stealth Panel Gate (`sudo 3xui-work-sun security panel-gate enable`) принимается оператором отдельно.
 
 ### 3.3. Известные баги, ограничения и техдолг
 1. **Ложные срабатывания `json:S6418` в `release-manifest.json`:** Ключ `"scripts/secret_scan.py"` с 64-символьным SHA-256 хешем воспринимается эвристикой JSON-сканера как потенциальный захардкоженный секрет в Overall Code (можно исключить `release-manifest.json` из правила `json:S6418` в настройках SonarCloud).
