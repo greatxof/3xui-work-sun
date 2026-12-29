@@ -46,19 +46,19 @@
 
 ---
 
-## 3. Текущее состояние проекта (Handoff — смена `2026-12-29` / Фаза 1 патч-релиза `v1.15.1`, `CANDIDATE`)
+## 3. Текущее состояние проекта (Handoff — смена `2026-12-29` / патч-релиз `v1.15.1`, `RELEASED`)
 
-- **Актуальная ветка разработки:** `fix/v1.15.1-xray-state-integrity` (Фаза 1 PR в `main` до команды «ок, мержим»).
-- **Последний опубликованный и подписанный релиз в `main`:** `v1.15.0` (`releaseStatus: "RELEASED"`, панель `3.12.0-work-sun`, `Go 1.27.5`, `xray-core` строго `v26.11.9`, 104 файла в манифесте, `Ed25519`-подпись `97914dd4028e46099a51f9d30c86e2466a93161c62a931eb467c746ac38ee42c`).
+- **Актуальная ветка разработки:** `main` (PR #21 смержен `00980ad`, ветка `fix/v1.15.1-xray-state-integrity` удалена).
+- **Последний опубликованный и подписанный релиз в `main`:** `v1.15.1` (`releaseStatus: "RELEASED"`, панель `3.12.0-work-sun`, `Go 1.27.5`, `xray-core` строго `v26.11.9`, 104 файла в манифесте, `Ed25519`-подпись `6086983242422f41b803d983f5b31f05eb63c7916c034e067898ea38c233ac3d`).
 - **Актуальный боевой/контрольный стенд оператора:** только `pol` (обновлён до `v1.15.0`, Stealth Panel Gate пока выключен; строго hands-off без явной команды; реальные домены и IP в репозиторий не записываются).
 - **Что сделано в текущей смене (`v1.15.1` — фикс целостности `xray-core-state.json` + `.integrity.json` в Go-панели):**
   1. **Аудит:** подтверждено, что `panel-src/internal/web/service/server_xray_update.go` (`persistXrayCoreState()`) — единственное место в `panel-src/`, пишущее напрямую в `/var/lib/3xui-work-sun/*.json`.
   2. **Реализация (`panel-src/internal/web/service/recovery_state_json.go`, `server_xray_update.go`):** добавлен Pure-Go хелпер `writeVerifiedJSONFile()` (`CGO_ENABLED=0`), полностью совместимый с `release/recovery_journal.py` (`_integrity` + `.integrity.json`, `0600`, `Sync()` + `Rename()` с откатом при сбое второго `Rename()`, защита от симлинков), а `persistXrayCoreState()` сохраняет существующие поля `xray_core_manager.py` (`arch`, `service`, `features`, `previous`, `history`).
   3. **Тесты (`server_xray_update_test.go`):** добавлены unit-тесты (`TestPersistXrayCoreStateIntegrityAndOverwrite`) и автоматический кросс-тест Go ↔ Python (`TestPersistXrayCoreStateGoPythonCrossVerify`), проверяющий записанную Go пару файлов через реальные `recovery_journal.read_verified_json()` и `xray_core_manager.get_active_core_status()`.
-  4. **Документация и манифест:** обновлены `CHANGELOG.md` и `GEMINI.md`, переподписан `CANDIDATE` `release-manifest.json` (`3.12.0-work-sun` / `v1.15.1`, Ed25519).
+  4. **Документация и публикация релиза:** обновлены `CHANGELOG.md` и `GEMINI.md`, собран `Build Release Artifacts` (`6/6 PASS`, `amd64` + `arm64`), подписан `RELEASED` `release-manifest.json` (`3.12.0-work-sun` / `v1.15.1`, Ed25519) и опубликован в GitHub Release `v1.15.1`.
 
 ### 3.2. Что незавершено / в работе
-- **Контрольная точка Фазы 1 (`v1.15.1`):** PR из `fix/v1.15.1-xray-state-integrity` в `main` ожидает подтверждения «ок, мержим» для запуска Фазы 2 (мерж, подписанный тег `v1.15.1`, сборка артефактов `amd64`/`arm64` и публикация `RELEASED`-манифеста). Ветка `main` и боевой сервер `pol` на этом этапе не затрагиваются.
+- Патч-релиз `v1.15.1` полностью опубликован в `main` и GitHub Release. Боевой сервер `pol` остаётся на `v1.15.0` (hands-off до отдельного решения оператора об обновлении на `v1.15.1` и включении Stealth Panel Gate).
 
 ### 3.3. Известные баги, ограничения и техдолг
 1. **Ложные срабатывания `json:S6418` в `release-manifest.json`:** Ключ `"scripts/secret_scan.py"` с 64-символьным SHA-256 хешем воспринимается эвристикой JSON-сканера как потенциальный захардкоженный секрет в Overall Code (можно исключить `release-manifest.json` из правила `json:S6418` в настройках SonarCloud).
