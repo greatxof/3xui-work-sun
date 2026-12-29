@@ -2,6 +2,17 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [v1.15.1] — 2026-12-29
+
+### Fixed
+- **Согласованность `xray-core-state.json` и sidecar `.integrity.json` при обновлении Xray из веб-интерфейса (`panel-src/internal/web/service/recovery_state_json.go`, `server_xray_update.go`):**
+  - Исправлен рассинхрон, при котором обновление ядра Xray через веб-панель (`persistXrayCoreState()`) перезаписывало `/var/lib/3xui-work-sun/xray-core-state.json` напрямую без поля `_integrity` и без обновления sidecar `/var/lib/3xui-work-sun/xray-core-state.json.integrity.json`, из-за чего последующий `quick-install.sh --upgrade` (шаг 7/7) или `3xui-work-sun preflight check-config` падал с `RECOVERY_REQUIRED: integrity sidecar digest mismatch`.
+  - Реализован переиспользуемый Pure-Go хелпер `writeVerifiedJSONFile()` (`CGO_ENABLED=0`), полностью совместимый с контрактом `release/recovery_journal.py` (`embed_integrity=True`, `write_sidecar=True`, канонизация JSON с `sort_keys` и экранированием не-ASCII, права `0600`, отказ на симлинках, предварительная запись и `Sync()` обоих временных файлов, атомарный `Rename()` с best-effort откатом при ошибке второго `Rename()`).
+  - `persistXrayCoreState()` теперь сохраняет существующие метаданные `xray_core_manager.py` (`arch`, `configPath`, `service`, `features`, `previous`, `history` и др.) вместо их затирания.
+- **Тесты (`panel-src/internal/web/service/server_xray_update_test.go`):**
+  - Добавлены Go unit-тесты (`TestPersistXrayCoreStateIntegrityAndOverwrite`) на `_integrity`, `.integrity.json`, права `0600`, отсутствие `.tmp`-файлов, перезапись поверх устаревшего sidecar и защиту от симлинков.
+  - Добавлен автоматический кросс-тест Go ↔ Python (`TestPersistXrayCoreStateGoPythonCrossVerify`), проверяющий записанную Go-кодом пару файлов через реальные `recovery_journal.read_verified_json(..., require_integrity=True)` и `xray_core_manager.get_active_core_status(...)`.
+
 ## [v1.15.0] — 2026-12-28
 
 ### Added

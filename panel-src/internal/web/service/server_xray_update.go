@@ -2,6 +2,7 @@ package service
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -592,38 +593,57 @@ func copyBinaryFile(src, dst string, mode os.FileMode) error {
 	return nil
 }
 
-func persistXrayCoreState(statePath, repo, tag, binaryPath string) {
+func readRawXrayCoreStateMap(statePath string) map[string]any {
 	if statePath == "" {
-		return
+		return nil
+	}
+	raw, err := os.ReadFile(statePath)
+	if err != nil {
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var m map[string]any
+	if err := dec.Decode(&m); err != nil || m == nil {
+		return nil
+	}
+	return m
+}
+
+func persistXrayCoreState(statePath, repo, tag, binaryPath string) error {
+	if statePath == "" {
+		return nil
 	}
 	if _, err := os.Stat(filepath.Dir(statePath)); err != nil {
-		return
+		return err
 	}
 	binSHA, err := fileSHA256Hex(binaryPath)
 	if err != nil {
-		return
+		return err
 	}
-	existing := readXrayCoreState(statePath)
-	st := xrayCoreState{
-		SchemaVersion: 1,
-		ActiveProfile: "jolymmiles-h2flow",
-		Repo:          repo,
-		Tag:           tag,
-		SHA256:        binSHA,
-		UpdatedAtUTC:  time.Now().UTC().Format(time.RFC3339),
+	payload := readRawXrayCoreStateMap(statePath)
+	if payload == nil {
+		payload = make(map[string]any, 8)
 	}
-	if existing != nil && existing.ActiveProfile != "" {
-		st.ActiveProfile = existing.ActiveProfile
+	delete(payload, "_integrity")
+
+	if _, ok := payload["schemaVersion"]; !ok {
+		payload["schemaVersion"] = 1
 	}
-	data, err := json.MarshalIndent(st, "", "  ")
-	if err != nil {
-		return
+	activeProfile, _ := payload["activeProfile"].(string)
+	if strings.TrimSpace(activeProfile) == "" {
+		payload["activeProfile"] = "jolymmiles-h2flow"
 	}
-	tmp := statePath + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
-		return
+	payload["repo"] = repo
+	payload["tag"] = tag
+	payload["version"] = strings.TrimPrefix(strings.TrimPrefix(strings.TrimSpace(tag), "v"), "V")
+	payload["sha256"] = binSHA
+	if _, ok := payload["binaryPath"]; !ok && strings.TrimSpace(binaryPath) != "" {
+		payload["binaryPath"] = binaryPath
 	}
-	_ = os.Rename(tmp, statePath)
+	payload["updatedAtUtc"] = time.Now().UTC().Format(time.RFC3339)
+
+	return writeVerifiedJSONFile(statePath, payload, 0o600)
 }
 
 // UpdateXray safely updates Xray from the configured fork repo with SHA-256 verification,
@@ -713,7 +733,9 @@ func (s *ServerService) updateXrayWithDeps(version string, deps xrayUpdateDeps) 
 	if hasBackup {
 		_ = os.Remove(backupPath)
 	}
-	persistXrayCoreState(deps.stateFile, deps.repo, version, deps.targetBinary)
+	if err := persistXrayCoreState(deps.stateFile, deps.repo, version, deps.targetBinary); err != nil {
+		logger.Warning("failed to persist xray core state:", err)
+	}
 	s.versionsCacheMu.Lock()
 	s.versionsCache = nil
 	s.versionsCacheMu.Unlock()
