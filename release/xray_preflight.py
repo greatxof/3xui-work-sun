@@ -370,6 +370,24 @@ def validate_xray_config(
                 errors=errors,
                 warnings=warnings,
             )
+            ib_tag = str(inbound.get('tag') or '<untagged>')
+            ib_proto = str(inbound.get('protocol') or '').lower()
+            ib_settings = inbound.get('settings') or {}
+            if ib_proto == 'dokodemo-door' and ib_tag.startswith('REVERSE-PUB-'):
+                ib_port = inbound.get('port')
+                if type(ib_port) is not int or not (1 <= ib_port <= 65535):
+                    errors.append(f'inbound {ib_tag!r} (dokodemo-door): invalid listen port {ib_port!r}')
+                elif ib_tag.endswith('-L4') and not (30000 <= ib_port <= 32767):
+                    errors.append(f'inbound {ib_tag!r} (dokodemo-door): L4 publish port {ib_port} must be in 30000..32767')
+                doko_net = str(ib_settings.get('network') or '').lower() if isinstance(ib_settings, dict) else ''
+                if doko_net not in ('tcp', 'udp', 'tcp,udp'):
+                    errors.append(f'inbound {ib_tag!r} (dokodemo-door): invalid network {doko_net!r}')
+            elif ib_proto == 'vless' and isinstance(ib_settings, dict):
+                for idx, client in enumerate(ib_settings.get('clients') or ()):
+                    if isinstance(client, dict) and 'reverse' in client and client['reverse'] is not None:
+                        rev_obj = client['reverse']
+                        if not isinstance(rev_obj, dict) or not str(rev_obj.get('tag') or '').strip():
+                            errors.append(f'inbound {ib_tag!r} clients[{idx}].reverse.tag must be a non-empty string')
 
     for outbound in normalized.get('outbounds') or []:
         if not isinstance(outbound, dict):
@@ -378,6 +396,12 @@ def validate_xray_config(
         proto = str(outbound.get('protocol', '')).lower()
         if proto == 'freedom':
             _validate_freedom_outbound(outbound, errors, warnings, auto_fix=auto_fix_freedom)
+        elif proto == 'vless':
+            ob_st = outbound.get('settings')
+            if isinstance(ob_st, dict) and 'reverse' in ob_st and ob_st['reverse'] is not None:
+                rev_obj = ob_st['reverse']
+                if not isinstance(rev_obj, dict) or not str(rev_obj.get('tag') or '').strip():
+                    errors.append(f'outbound {tag!r} (vless): settings.reverse.tag must be a non-empty string')
 
         _validate_stream_and_mux(
             outbound,

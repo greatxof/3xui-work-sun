@@ -210,17 +210,47 @@ func (s *SubService) clientForLink(inbound *model.Inbound, email string) (model.
 // AllowedIPs, and related tunnel fields are deliberately per-inbound there,
 // while the shared clients.wg_* columns collapse to whichever tunnel inbound
 // synced last (see TunnelAllowedIPsByInbound / amneziaWGClientAddresses).
+func isReverseServiceInbound(inbound *model.Inbound) bool {
+	if inbound == nil {
+		return false
+	}
+	return strings.HasPrefix(inbound.Tag, "REVERSE-PORTAL-") || strings.HasPrefix(inbound.Tag, "REVERSE-PUB-")
+}
+
+func isReverseServiceClient(client model.Client) bool {
+	return client.Reverse != nil && strings.TrimSpace(client.Reverse.Tag) != ""
+}
+
+func filterOutReverseServiceClients(clients []model.Client) []model.Client {
+	if len(clients) == 0 {
+		return clients
+	}
+	out := make([]model.Client, 0, len(clients))
+	for _, c := range clients {
+		if isReverseServiceClient(c) {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
 func (s *SubService) clientsForLinkExport(inbound *model.Inbound) ([]model.Client, error) {
+	if isReverseServiceInbound(inbound) {
+		return nil, nil
+	}
 	if inbound.Protocol == model.WireGuard || inbound.Protocol == model.AmneziaWG {
-		return s.inboundService.GetClients(inbound)
+		clients, err := s.inboundService.GetClients(inbound)
+		return filterOutReverseServiceClients(clients), err
 	}
 	if database.GetDB() != nil {
 		clients, err := s.inboundService.ListClientsForInbound(inbound.Id)
 		if err == nil && len(clients) > 0 {
-			return clients, nil
+			return filterOutReverseServiceClients(clients), nil
 		}
 	}
-	return s.inboundService.GetClients(inbound)
+	clients, err := s.inboundService.GetClients(inbound)
+	return filterOutReverseServiceClients(clients), err
 }
 
 // linkSettings returns the inbound's settings decoded once per request with
@@ -328,6 +358,9 @@ func listenIsInternalOnly(listen string) bool {
 // matchingClients selects normalized subId members (email-deduped, #5134).
 // WG/AWG copy this inbound's settings tunnel identity first so shared wg_* columns cannot leak (#6641).
 func (s *SubService) matchingClients(inbound *model.Inbound, subId string) []model.Client {
+	if isReverseServiceInbound(inbound) {
+		return nil
+	}
 	clients, err := s.inboundService.GetClientsBySubId(inbound.Id, subId)
 	if err != nil {
 		logger.Error("SubService - GetClientsBySubId: Unable to get clients from inbound")
@@ -336,6 +369,9 @@ func (s *SubService) matchingClients(inbound *model.Inbound, subId string) []mod
 	var out []model.Client
 	seen := make(map[string]struct{}, len(clients))
 	for _, client := range clients {
+		if isReverseServiceClient(client) {
+			continue
+		}
 		key := strings.ToLower(client.Email)
 		if _, dup := seen[key]; dup {
 			continue
@@ -886,7 +922,7 @@ func (s *SubService) indexStatsBySubId(subId string) {
 	}
 	db := database.GetDB()
 	var emails []string
-	if err := db.Model(&model.ClientRecord{}).Where("sub_id = ?", subId).Pluck("email", &emails).Error; err != nil {
+	if err := db.Model(&model.ClientRecord{}).Where("sub_id = ? AND (reverse = '' OR reverse IS NULL)", subId).Pluck("email", &emails).Error; err != nil {
 		logger.Error("SubService - indexStatsBySubId: load emails:", err)
 		return
 	}

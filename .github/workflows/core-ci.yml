@@ -97,22 +97,43 @@ jobs:
           import time
           import panel_gate
           import preview_nginx_packages
+          import preview_transport
           import preview_two_domain
+          import reverse_tunnel
 
           print("Detected Nginx version:", preview_nginx_packages.detect_nginx_version(), "http2_directive:", preview_nginx_packages.supports_http2_directive())
           data_dir = pathlib.Path("/var/lib/3xui-work-sun")
           etc_dir = pathlib.Path("/etc/3xui-work-sun")
           nginx_conf = pathlib.Path("/etc/nginx/conf.d/3xui-work-sun-preview.conf")
+          stream_conf = pathlib.Path("/etc/nginx/modules-enabled/99-3xui-preview-stream.conf")
 
           gate = panel_gate.ensure_install_gate(
               "vpn.example.com", "/console-0123456789abcdef/", enabled=True, data_dir=data_dir, etc_dir=etc_dir
           )
-          spec = {"subscription_domain": "sub.example.com", "panel_path": "/console-0123456789abcdef/", "web_port": 2053}
+          reverse_tunnel.ensure_empty_reverse_snippet(etc_dir=etc_dir)
+          spec = {
+              "subscription_domain": "sub.example.com",
+              "panel_path": "/console-0123456789abcdef/",
+              "web_port": 2053,
+              "p0_port": 8443,
+              "p3_port": 9443,
+              "subscription_port": 2096,
+          }
+          subs = {"port": 2096, "paths": ["/sub/", "/json/", "/clash/"]}
           cfg = preview_two_domain.nginx(
-              "vpn.example.com", 80, ("/tmp/test-tls/cert.pem", "/tmp/test-tls/key.pem"), None, "198.51.100.10", spec,
+              "vpn.example.com", 80, ("/tmp/test-tls/cert.pem", "/tmp/test-tls/key.pem"), subs, "127.0.0.1", spec,
               gate_etc_dir=etc_dir,
           )
           nginx_conf.write_bytes(cfg)
+          # Configure Nginx stream on 127.0.0.1:443 with Reverse Vision Mux (19447) + backup 18443
+          stream_bytes = preview_transport.stream_config(
+              "vpn.example.com",
+              address="127.0.0.1",
+              layout=spec,
+              expose_legacy_ports=True,
+              reverse_vision_mux_port=19447,
+          )
+          stream_conf.write_bytes(stream_bytes)
           subprocess.run(["nginx", "-t"], check=True)
 
           # Start loopback stub panel on 127.0.0.1:2053
@@ -217,6 +238,133 @@ jobs:
               st, _, _ = req("POST", "/console-0123456789abcdef/panel/api/mcp")
               assert st == 404
               print("LIVE_STEALTH_PANEL_GATE_OK")
+
+              # 8. Reverse Publish HTTPS (/pub-app1/ + WebSocket upgrade) & Vision Mux 19447 -> 19444 + backup 18443
+              class SubStubHandler(http.server.BaseHTTPRequestHandler):
+                  def do_GET(self):
+                      self.send_response(200)
+                      self.send_header("Content-Type", "text/plain")
+                      self.end_headers()
+                      self.wfile.write(b"SUB_OK:" + self.path.encode())
+                  def log_message(self, *args):
+                      pass
+
+              class PubStubHandler(http.server.BaseHTTPRequestHandler):
+                  def do_GET(self):
+                      if (self.headers.get("Upgrade") or "").lower() == "websocket":
+                          self.send_response(101)
+                          self.send_header("Upgrade", "websocket")
+                          self.send_header("Connection", "Upgrade")
+                          self.end_headers()
+                          return
+                      self.send_response(200)
+                      self.send_header("Content-Type", "text/plain")
+                      self.end_headers()
+                      proto_h = self.headers.get("X-Forwarded-Proto") or ""
+                      host_h = self.headers.get("Host") or ""
+                      self.wfile.write(f"PUB_OK:{host_h}:{proto_h}:{self.path}".encode())
+                  def log_message(self, *args):
+                      pass
+
+              sub_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 2096), SubStubHandler)
+              pub_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 19540), PubStubHandler)
+              threading.Thread(target=sub_srv.serve_forever, daemon=True).start()
+              threading.Thread(target=pub_srv.serve_forever, daemon=True).start()
+
+              # Start PROXY-v1 TCP forwarder on 127.0.0.1:19447 -> 127.0.0.1:19444 (simulating REVERSE-PORTAL-VISION-MUX xver=1)
+              mux_sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+              mux_sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+              mux_sock.bind(("127.0.0.1", 19447))
+              mux_sock.listen(16)
+              mux_stop = threading.Event()
+
+              def _pipe_bytes(src_s, dst_s):
+                  try:
+                      while True:
+                          chunk = src_s.recv(16384)
+                          if not chunk:
+                              break
+                          dst_s.sendall(chunk)
+                  except OSError:
+                      pass
+                  finally:
+                      try:
+                          dst_s.shutdown(socket.SHUT_WR)
+                      except OSError:
+                          pass
+
+              def _mux_accept_loop():
+                  while not mux_stop.is_set():
+                      try:
+                          cli_s, _ = mux_sock.accept()
+                      except OSError:
+                          break
+                      try:
+                          up_s = socket.create_connection(("127.0.0.1", 19444), timeout=5)
+                          up_s.sendall(b"PROXY TCP4 198.51.100.25 127.0.0.1 54321 443\r\n")
+                          threading.Thread(target=_pipe_bytes, args=(cli_s, up_s), daemon=True).start()
+                          threading.Thread(target=_pipe_bytes, args=(up_s, cli_s), daemon=True).start()
+                      except OSError:
+                          cli_s.close()
+
+              threading.Thread(target=_mux_accept_loop, daemon=True).start()
+
+              try:
+                  rev_snip = reverse_tunnel.render_reverse_server_snippet(
+                      [{
+                          "id": "app1",
+                          "slot": 0,
+                          "enabled": True,
+                          "kind": "publish",
+                          "publishMode": "https",
+                          "publishLoopbackPort": 19540,
+                          "upstreamHost": "app.internal:8080",
+                          "enableXhttp": False,
+                      }],
+                      domain="vpn.example.com",
+                  )
+                  (etc_dir / "reverse-server.conf").write_text(rev_snip, encoding="utf-8")
+                  subprocess.run(["nginx", "-t"], check=True)
+                  subprocess.run(["nginx", "-s", "reload"], check=True)
+                  time.sleep(0.3)
+
+                  st, _, body = req("GET", "/pub-app1/health")
+                  assert st == 200 and body == b"PUB_OK:app.internal:8080:https:/health", (st, body)
+                  st_ws, hdr_ws, _ = req("GET", "/pub-app1/ws", {"Upgrade": "websocket", "Connection": "Upgrade"})
+                  assert st_ws == 101 and (hdr_ws.get("Upgrade") or "").lower() == "websocket", (st_ws, dict(hdr_ws))
+
+                  def req_sub_443(path):
+                      raw_h = f"GET {path} HTTP/1.1\r\nHost: sub.example.com\r\nConnection: close\r\n\r\n"
+                      with socket.create_connection(("127.0.0.1", 443), timeout=5) as s443:
+                          with ctx.wrap_socket(s443, server_hostname="sub.example.com") as tls_sub:
+                              tls_sub.sendall(raw_h.encode())
+                              resp = http.client.HTTPResponse(tls_sub)
+                              resp.begin()
+                              return resp.status, resp.read()
+
+                  # 8a. With 19447 UP (PROXY v1 -> 19444): sub works, panel path on sub.example.com stays 404!
+                  st_s1, b_s1 = req_sub_443("/sub/user1")
+                  assert st_s1 == 200 and b_s1 == b"SUB_OK:/sub/user1", (st_s1, b_s1)
+                  st_p1, _ = req_sub_443("/console-0123456789abcdef/")
+                  assert st_p1 == 404, f"mirrored sub_domain on 19444 must not expose panel path, got {st_p1}"
+                  st_pub_sub, _ = req_sub_443("/pub-app1/health")
+                  assert st_pub_sub == 404, f"mirrored sub_domain on 19444 must not expose /pub-app1/, got {st_pub_sub}"
+
+                  # 8b. Close 19447 -> Nginx stream backup 127.0.0.1:18443 serves subscriptions seamlessly!
+                  mux_stop.set()
+                  mux_sock.close()
+                  time.sleep(0.1)
+                  st_s2, b_s2 = req_sub_443("/sub/user2")
+                  assert st_s2 == 200 and b_s2 == b"SUB_OK:/sub/user2", (st_s2, b_s2)
+                  print("LIVE_REVERSE_PUBLISH_AND_SUB_VISION_MUX_BACKUP_OK")
+              finally:
+                  mux_stop.set()
+                  try:
+                      mux_sock.close()
+                  except OSError:
+                      pass
+                  sub_srv.shutdown()
+                  pub_srv.shutdown()
           finally:
               subprocess.run(["nginx", "-s", "quit"], check=False)
               srv.shutdown()
@@ -255,8 +403,9 @@ jobs:
           printf '<!doctype html><title>ci</title>\n' > internal/web/dist/index.html
           go vet ./...
           go test -count=1 ./internal/config/... ./internal/database/... ./internal/amneziawgnet/... ./internal/openvpn/... ./internal/trusttunnel/...
-          go test -count=1 -run 'TestOpenVPN|TestTrustTunnel|TestCascadeTrustTunnel' ./internal/sub/...
-          go test -count=1 -run 'Test.*Reconcile|Test.*AmneziaWG|Test.*Hot|Test.*XrayUpdate|TestGetXrayUpdateInfo|TestCascade|TestValidateCascade|TestNormalizeCascade' ./internal/web/service
+          go test -count=1 -run 'TestVlessSimpleReversePortalBridgeE2E|TestBuildUserAccountCarriesTheReverseTag' ./internal/xray
+          go test -count=1 -run 'TestOpenVPN|TestTrustTunnel|TestCascadeTrustTunnel|TestReverse' ./internal/sub/...
+          go test -count=1 -run 'Test.*Reconcile|Test.*AmneziaWG|Test.*Hot|Test.*XrayUpdate|TestGetXrayUpdateInfo|TestCascade|TestValidateCascade|TestNormalizeCascade|TestInboundUpdatePreservesAndLocksSystemReverseTags' ./internal/web/service
           go test -count=1 -run 'TestCascade' ./internal/web/controller
           go test -count=1 -run 'TestRouteRegistryContract' ./internal/web
           go test -count=1 -run 'TestVersionLdflagsInjection' .

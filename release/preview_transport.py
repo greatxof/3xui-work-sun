@@ -168,6 +168,7 @@ def stream_config(
     expose_legacy_ports=True,
     trusttunnel_mux443_sni=None,
     cascade_stream_spec=None,
+    reverse_vision_mux_port=None,
 ):
     if layout:
         # Dual-stack: a dedicated [<public ipv6>]:443 listener bound to the
@@ -197,11 +198,22 @@ def stream_config(
             cascade_stream_spec,
             forbidden_snis=forbidden_snis,
         )
+        reverse_upstream_block = ''
+        sub_backend = f'127.0.0.1:{HTTPS_PORT}'
+        if reverse_vision_mux_port is not None:
+            mux_port = _validated_tcp_port(int(reverse_vision_mux_port))
+            reverse_upstream_block = (
+                '    upstream reverse_sub_vision_backend {\n'
+                f'        server 127.0.0.1:{mux_port} max_fails=1 fail_timeout=2s;\n'
+                f'        server 127.0.0.1:{HTTPS_PORT} backup;\n'
+                '    }\n'
+            )
+            sub_backend = 'reverse_sub_vision_backend'
         return f"""# Managed by 3xui-work-sun; strict two-domain ingress.
 stream {{
-    map $ssl_preread_server_name $preview_backend {{
+{reverse_upstream_block}    map $ssl_preread_server_name $preview_backend {{
         {domain} {domain_backend};
-        {layout['subscription_domain']} 127.0.0.1:{HTTPS_PORT};{tt_mux_line}{cascade_map_line}
+        {layout['subscription_domain']} {sub_backend};{tt_mux_line}{cascade_map_line}
         default 127.0.0.1:{HTTPS_PORT};
     }}
     server {{ listen {address}:443; ssl_preread on; proxy_pass $preview_backend; }}{listen6}{cascade_servers}

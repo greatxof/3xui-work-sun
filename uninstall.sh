@@ -113,6 +113,7 @@ for unit in \
     3xui-work-sun-awg.service \
     3xui-work-sun-hy2-udp443.service \
     3xui-work-sun-tt-relay.service \
+    3xui-work-sun-reverse-bridge.service \
     3xui-pro-fork.service \
     3xui-pro-fork-awg.service \
     3xui-preview-xray.service \
@@ -288,6 +289,11 @@ PY
         "${ROOT_PREFIX}/root/cascade-trusttunnel" \
         "${ROOT_PREFIX}/root/exit-cascade-bundle.json" \
         "${ROOT_PREFIX}/root/de-cascade-bundle.json"
+    for rev_kit in "${ROOT_PREFIX}"/root/reverse-bridge-*; do
+        if [ -e "$rev_kit" ] && [ ! -L "$rev_kit" ]; then
+            rm -rf "$rev_kit"
+        fi
+    done
     if [ "$PURGE_BACKUPS" -eq 1 ]; then
         rm -rf \
             "${ROOT_PREFIX}/var/backups/3xui-pro-fork" \

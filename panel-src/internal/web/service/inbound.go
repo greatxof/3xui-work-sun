@@ -2254,11 +2254,14 @@ func (s *InboundService) UpdateInbound(inbound *model.Inbound) (*model.Inbound, 
 				return err
 			}
 		}
-		if strings.HasPrefix(tag, "CASCADE-") {
+		if strings.HasPrefix(tag, "CASCADE-") || strings.HasPrefix(tag, "REVERSE-") {
 			trimmed := strings.TrimSpace(inbound.Tag)
 			if trimmed == "" {
 				inbound.Tag = tag
 			} else if trimmed != tag {
+				if strings.HasPrefix(tag, "REVERSE-") {
+					return common.NewError("reverse-managed inbound tag cannot be renamed:", tag)
+				}
 				return common.NewError("cascade-managed inbound tag cannot be renamed:", tag)
 			}
 		} else if !oldTagWasAuto && strings.TrimSpace(inbound.Tag) == "" {

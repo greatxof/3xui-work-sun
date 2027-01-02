@@ -55,6 +55,23 @@ def rank_for(inbound: dict) -> int | None:
         if tag.endswith('-AMNEZIAWG-3.1'):
             return 22
         return 18
+    if tag.startswith(('REVERSE-PORTAL-', 'REVERSE-PUB-')):
+        return None
+    if tag.startswith('REVERSE-'):
+        cur = int(inbound.get('subSortIndex') or 0)
+        if cur >= 58:
+            return cur
+        if tag.endswith('-VLESS-XHTTP-TLS'):
+            return 58
+        if tag.endswith('-VLESS-REALITY-VISION'):
+            return 59
+        if tag.endswith('-TRUSTTUNNEL'):
+            return 60
+        if tag.endswith('-HYSTERIA2'):
+            return 61
+        if tag.endswith('-AMNEZIAWG-3.1'):
+            return 62
+        return 58
     if str(inbound.get('protocol') or '').lower() == 'openvpn' or tag.startswith('ovpn-'):
         return OPENVPN_INDEX
     if str(inbound.get('protocol') or '').lower() == 'trusttunnel' or tag.startswith('tt-'):

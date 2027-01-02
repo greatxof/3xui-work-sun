@@ -258,6 +258,7 @@ def create_backup_snapshot(
 
     cascade_src = _find_first_existing((Path('/etc/3xui-work-sun/cascade-exit.json'),))
     panel_gate_src = _find_first_existing((ddir / 'panel-gate.json',))
+    reverse_src = _find_first_existing((ddir / 'reverse-tunnel.json',))
     for rel, src_path in (
         ('installed-release.json', installed_src),
         ('config.json', cfg_src),
@@ -265,6 +266,7 @@ def create_backup_snapshot(
         ('release-manifest.json.sig', sig_src),
         ('cascade-exit.json', cascade_src),
         ('panel-gate.json', panel_gate_src),
+        ('reverse-tunnel.json', reverse_src),
     ):
         if src_path is not None:
             dst = snap_dir / rel
@@ -695,6 +697,38 @@ def execute_rollback(
                         runner(['systemctl', 'reload', 'nginx'])
             except Exception:
                 pass
+
+        restored_reverse = _find_first_existing((bdir / 'reverse-tunnel.json',))
+        try:
+            import reverse_tunnel as rev_mod
+        except ImportError:  # pragma: no cover
+            from release import reverse_tunnel as rev_mod
+        rev_etc = gate_mod.DEFAULT_ETC_DIR if ddir == DEFAULT_DATA_DIR else (ddir / 'panel-gate-etc')
+        if restored_reverse is not None:
+            try:
+                raw_rev = json.loads(restored_reverse.read_text(encoding='utf-8'))
+                if isinstance(raw_rev, dict):
+                    raw_rev.pop('_integrity', None)
+                    saved_rev = rev_mod.save_reverse_state(raw_rev, ddir / 'reverse-tunnel.json')
+                    try:
+                        dom, _sub, _, _, _ = rev_mod._discover_host_domains(
+                            ddir / 'preview-web.json', live_db, ddir / 'panel-gate.json'
+                        )
+                        snip_txt = rev_mod.render_reverse_server_snippet(saved_rev.get('tunnels') or [], domain=dom)
+                        rev_mod._atomic_write_bytes(rev_mod.snippet_path(rev_etc), snip_txt.encode('utf-8'), 0o600)
+                    except Exception:
+                        rev_mod.ensure_empty_reverse_snippet(etc_dir=rev_etc)
+            except Exception:
+                pass
+        else:
+            # Rolling back to a pre-v1.16.0 backup: clear reverse-tunnel.json and leave a valid 0600 empty snippet.
+            (ddir / 'reverse-tunnel.json').unlink(missing_ok=True)
+            (ddir / 'reverse-tunnel.json.integrity.json').unlink(missing_ok=True)
+            if rev_etc.is_dir() or (rev_etc / rev_mod.DEFAULT_REVERSE_SERVER_SNIPPET_NAME).is_file():
+                try:
+                    rev_mod.ensure_empty_reverse_snippet(etc_dir=rev_etc, overwrite=True)
+                except Exception:
+                    pass
 
         if resolved_svc:
             runner(['systemctl', 'start', resolved_svc])

@@ -15,6 +15,7 @@ try:
     import preview_ipv6_inbounds as ipv6_mod
     import preview_openvpn as ovpn_mod
     import preview_trusttunnel as tt_mod
+    import reverse_tunnel as rev_mod
     import roscomvpn_sync as rosvpn_mod
     import router_export as router_mod
     import security_hardening as sec_mod
@@ -32,6 +33,7 @@ except ImportError:  # pragma: no cover
     from release import preview_ipv6_inbounds as ipv6_mod
     from release import preview_openvpn as ovpn_mod
     from release import preview_trusttunnel as tt_mod
+    from release import reverse_tunnel as rev_mod
     from release import roscomvpn_sync as rosvpn_mod
     from release import router_export as router_mod
     from release import security_hardening as sec_mod
@@ -503,6 +505,105 @@ def build_parser() -> argparse.ArgumentParser:
     rtr_exp.add_argument('--db-path', type=Path, default=router_mod.DEFAULT_DB_FILE)
     rtr_exp.add_argument('--out', type=Path, help='Optional output file path (.rsc)')
     rtr_exp.add_argument('--json', action='store_true')
+
+    # --- reverse ---
+    rev_p = sub_root.add_parser('reverse', help='Manage native Reverse Tunnels (Reverse Exit & Reverse Publish behind NAT)')
+    rev_sub = rev_p.add_subparsers(dest='action', required=True)
+
+    def _add_rev_runtime_paths(p):
+        p.add_argument('--state-file', type=Path, default=rev_mod.DEFAULT_STATE_FILE)
+        p.add_argument('--etc-dir', type=Path, default=rev_mod.DEFAULT_ETC_DIR)
+        p.add_argument('--db-path', type=Path, default=rev_mod.DEFAULT_DB_FILE)
+        p.add_argument('--config-path', type=Path, default=rev_mod.DEFAULT_XRAY_CONFIG_FILE)
+        p.add_argument('--bin-path', type=Path, default=rev_mod.DEFAULT_XRAY_BIN)
+        p.add_argument('--web-state-file', type=Path, default=rev_mod.DEFAULT_WEB_STATE_FILE)
+        p.add_argument('--panel-gate-file', type=Path, default=rev_mod.DEFAULT_PANEL_GATE_FILE)
+        p.add_argument('--dualstack-state-file', type=Path, default=rev_mod.DEFAULT_DUALSTACK_STATE_FILE)
+        p.add_argument('--cascade-state-file', type=Path, default=rev_mod.DEFAULT_CASCADE_STATE_FILE)
+        p.add_argument('--stream-conf', type=Path, default=rev_mod.DEFAULT_STREAM_CONF)
+        p.add_argument('--http-conf', type=Path, default=rev_mod.DEFAULT_HTTP_CONF)
+        p.add_argument('--service', default=rev_mod.DEFAULT_PANEL_SERVICE)
+        p.add_argument('--no-restart', action='store_true')
+        p.add_argument('--json', action='store_true')
+
+    p_rexit = rev_sub.add_parser('add-exit', help='Add or update a Reverse Exit tunnel (Portal <- remote Bridge behind NAT)')
+    p_rexit.add_argument('--id', dest='tunnel_id', required=True, help='Tunnel slug (^[a-z0-9][a-z0-9-]{1,30}$)')
+    p_rexit.add_argument('--label', default=None, help='Human-readable tunnel label')
+    p_rexit.add_argument('--routing-mode', default='rules', choices=('rules', 'inbounds', 'both'))
+    p_rexit.add_argument('--preset', default=None, choices=tuple(sorted(rev_mod.EXIT_PRESET_DOMAINS)), help='Domain routing preset')
+    p_rexit.add_argument('--domains', default='', help='Comma-separated domain/geosite selectors')
+    p_rexit.add_argument('--ips', default='', help='Comma-separated IP/CIDR/geoip selectors')
+    p_rexit.add_argument('--source-inbounds', default='', help='Comma-separated inbound tags for selective routing')
+    p_rexit.add_argument('--with-xhttp', dest='enable_xhttp', action='store_true', default=True)
+    p_rexit.add_argument('--no-xhttp', dest='enable_xhttp', action='store_false')
+    p_rexit.add_argument('--with-vision', dest='enable_vision', action='store_true', default=True)
+    p_rexit.add_argument('--no-vision', dest='enable_vision', action='store_false')
+    p_rexit.add_argument('--on-disconnect', default='block', choices=('block', 'direct'))
+    p_rexit.add_argument('--dry-run', action='store_true')
+    _add_rev_runtime_paths(p_rexit)
+
+    p_rpub = rev_sub.add_parser('add-publish', help='Add or update a Reverse Publish tunnel (HTTPS /pub-<slug>/ or L4 30000..32767)')
+    p_rpub.add_argument('--id', dest='tunnel_id', required=True, help='Tunnel slug (^[a-z0-9][a-z0-9-]{1,30}$)')
+    p_rpub.add_argument('--mode', dest='publish_mode', required=True, choices=('https', 'l4'))
+    p_rpub.add_argument('--target', required=True, help='Bridge-side literal target IP:port (e.g. 127.0.0.1:8080)')
+    p_rpub.add_argument('--listen-port', type=int, default=None, help='External port in 30000..32767 (required for --mode l4)')
+    p_rpub.add_argument('--network', default='tcp', choices=('tcp', 'udp', 'tcp,udp'))
+    p_rpub.add_argument('--upstream-host', default=None, help='Optional Host header override for --mode https')
+    p_rpub.add_argument('--label', default=None)
+    p_rpub.add_argument('--with-xhttp', dest='enable_xhttp', action='store_true', default=True)
+    p_rpub.add_argument('--no-xhttp', dest='enable_xhttp', action='store_false')
+    p_rpub.add_argument('--with-vision', dest='enable_vision', action='store_true', default=True)
+    p_rpub.add_argument('--no-vision', dest='enable_vision', action='store_false')
+    p_rpub.add_argument('--dry-run', action='store_true')
+    _add_rev_runtime_paths(p_rpub)
+
+    for act_name, act_help in (
+        ('enable', 'Enable a reverse tunnel (or --id all)'),
+        ('disable', 'Disable a reverse tunnel (or --id all)'),
+        ('delete', 'Delete a reverse tunnel (or --id all) and clean DB/Xray/Nginx/firewall state'),
+    ):
+        p_rmut = rev_sub.add_parser(act_name, help=act_help)
+        p_rmut.add_argument('--id', dest='tunnel_id', required=True, help='Tunnel slug or "all"')
+        _add_rev_runtime_paths(p_rmut)
+
+    p_rresync = rev_sub.add_parser('resync', help='Re-sync Reverse Tunnel Nginx snippets, stream mux, Xray config, and firewall')
+    _add_rev_runtime_paths(p_rresync)
+
+    p_rstat = rev_sub.add_parser('status', help='Show redacted Reverse Tunnel status (never prints secrets)')
+    p_rstat.add_argument('--id', dest='tunnel_id', default=None)
+    p_rstat.add_argument('--state-file', type=Path, default=rev_mod.DEFAULT_STATE_FILE)
+    p_rstat.add_argument('--etc-dir', type=Path, default=rev_mod.DEFAULT_ETC_DIR)
+    p_rstat.add_argument('--web-state-file', type=Path, default=rev_mod.DEFAULT_WEB_STATE_FILE)
+    p_rstat.add_argument('--db-path', type=Path, default=rev_mod.DEFAULT_DB_FILE)
+    p_rstat.add_argument('--panel-gate-file', type=Path, default=rev_mod.DEFAULT_PANEL_GATE_FILE)
+    p_rstat.add_argument('--stream-conf', type=Path, default=rev_mod.DEFAULT_STREAM_CONF)
+    p_rstat.add_argument('--json', action='store_true')
+
+    p_rexp = rev_sub.add_parser('export-bridge', help='Export 0600 3-file Bridge kit (bridge-bundle.json, xray-bridge.json, router-xkeen-openwrt.json)')
+    p_rexp.add_argument('--id', dest='tunnel_id', required=True)
+    p_rexp.add_argument('--out-dir', type=Path, default=None, help='Output directory (default: /root/reverse-bridge-<id>)')
+    p_rexp.add_argument('--allow-lan-cidr', action='append', dest='allow_lan_cidrs', default=[], help='SSH-only opt-in private RFC1918/ULA CIDR for Reverse Exit (forbids loopback & link-local)')
+    p_rexp.add_argument('--state-file', type=Path, default=rev_mod.DEFAULT_STATE_FILE)
+    p_rexp.add_argument('--web-state-file', type=Path, default=rev_mod.DEFAULT_WEB_STATE_FILE)
+    p_rexp.add_argument('--db-path', type=Path, default=rev_mod.DEFAULT_DB_FILE)
+    p_rexp.add_argument('--panel-gate-file', type=Path, default=rev_mod.DEFAULT_PANEL_GATE_FILE)
+    p_rexp.add_argument('--json', action='store_true')
+
+    p_rtest = rev_sub.add_parser('test', help='Probe local Portal listener and active Bridge sessions')
+    p_rtest.add_argument('--id', dest='tunnel_id', required=True)
+    p_rtest.add_argument('--timeout', type=float, default=5.0)
+    p_rtest.add_argument('--state-file', type=Path, default=rev_mod.DEFAULT_STATE_FILE)
+    p_rtest.add_argument('--json', action='store_true')
+
+    p_rdoc = rev_sub.add_parser('doctor', help='Run read-only Reverse Tunnel consistency and security audit')
+    p_rdoc.add_argument('--state-file', type=Path, default=rev_mod.DEFAULT_STATE_FILE)
+    p_rdoc.add_argument('--etc-dir', type=Path, default=rev_mod.DEFAULT_ETC_DIR)
+    p_rdoc.add_argument('--db-path', type=Path, default=rev_mod.DEFAULT_DB_FILE)
+    p_rdoc.add_argument('--config-path', type=Path, default=rev_mod.DEFAULT_XRAY_CONFIG_FILE)
+    p_rdoc.add_argument('--web-state-file', type=Path, default=rev_mod.DEFAULT_WEB_STATE_FILE)
+    p_rdoc.add_argument('--panel-gate-file', type=Path, default=rev_mod.DEFAULT_PANEL_GATE_FILE)
+    p_rdoc.add_argument('--stream-conf', type=Path, default=rev_mod.DEFAULT_STREAM_CONF)
+    p_rdoc.add_argument('--json', action='store_true')
 
     # --- sub-agg ---
     agg_p = sub_root.add_parser('sub-agg', help='Manage multi-VPS subscription aggregation sources')
@@ -1036,6 +1137,153 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 parser.error(f'unsupported router action: {args.action}')
                 return 2
+        elif args.section == 'reverse':
+            if args.action == 'add-exit':
+                res = rev_mod.add_exit(
+                    tunnel_id=args.tunnel_id,
+                    label=args.label,
+                    routing_mode=args.routing_mode,
+                    preset=args.preset,
+                    domains=[x.strip() for x in str(args.domains or '').split(',') if x.strip()],
+                    ips=[x.strip() for x in str(args.ips or '').split(',') if x.strip()],
+                    source_inbounds=[x.strip() for x in str(args.source_inbounds or '').split(',') if x.strip()],
+                    enable_xhttp=args.enable_xhttp,
+                    enable_vision=args.enable_vision,
+                    on_disconnect=args.on_disconnect,
+                    state_file=args.state_file,
+                    etc_dir=args.etc_dir,
+                    db_path=args.db_path,
+                    config_path=args.config_path,
+                    xray_bin=args.bin_path,
+                    web_state_file=args.web_state_file,
+                    panel_gate_file=args.panel_gate_file,
+                    dualstack_state_file=args.dualstack_state_file,
+                    cascade_state_file=args.cascade_state_file,
+                    stream_conf_path=args.stream_conf,
+                    http_conf_path=args.http_conf,
+                    service=args.service,
+                    dry_run=args.dry_run,
+                    restart=not args.no_restart,
+                )
+            elif args.action == 'add-publish':
+                res = rev_mod.add_publish(
+                    tunnel_id=args.tunnel_id,
+                    publish_mode=args.publish_mode,
+                    target=args.target,
+                    listen_port=args.listen_port,
+                    network=args.network,
+                    upstream_host=args.upstream_host,
+                    label=args.label,
+                    enable_xhttp=args.enable_xhttp,
+                    enable_vision=args.enable_vision,
+                    state_file=args.state_file,
+                    etc_dir=args.etc_dir,
+                    db_path=args.db_path,
+                    config_path=args.config_path,
+                    xray_bin=args.bin_path,
+                    web_state_file=args.web_state_file,
+                    panel_gate_file=args.panel_gate_file,
+                    dualstack_state_file=args.dualstack_state_file,
+                    cascade_state_file=args.cascade_state_file,
+                    stream_conf_path=args.stream_conf,
+                    http_conf_path=args.http_conf,
+                    service=args.service,
+                    dry_run=args.dry_run,
+                    restart=not args.no_restart,
+                )
+            elif args.action in ('enable', 'disable'):
+                res = rev_mod.set_tunnel_enabled(
+                    args.tunnel_id,
+                    enabled=(args.action == 'enable'),
+                    state_file=args.state_file,
+                    etc_dir=args.etc_dir,
+                    db_path=args.db_path,
+                    config_path=args.config_path,
+                    xray_bin=args.bin_path,
+                    web_state_file=args.web_state_file,
+                    panel_gate_file=args.panel_gate_file,
+                    dualstack_state_file=args.dualstack_state_file,
+                    cascade_state_file=args.cascade_state_file,
+                    stream_conf_path=args.stream_conf,
+                    http_conf_path=args.http_conf,
+                    service=args.service,
+                    restart=not args.no_restart,
+                )
+            elif args.action == 'delete':
+                res = rev_mod.delete_tunnel(
+                    args.tunnel_id,
+                    state_file=args.state_file,
+                    etc_dir=args.etc_dir,
+                    db_path=args.db_path,
+                    config_path=args.config_path,
+                    xray_bin=args.bin_path,
+                    web_state_file=args.web_state_file,
+                    panel_gate_file=args.panel_gate_file,
+                    dualstack_state_file=args.dualstack_state_file,
+                    cascade_state_file=args.cascade_state_file,
+                    stream_conf_path=args.stream_conf,
+                    http_conf_path=args.http_conf,
+                    service=args.service,
+                    restart=not args.no_restart,
+                )
+            elif args.action == 'resync':
+                res = rev_mod.resync_reverse(
+                    state_file=args.state_file,
+                    etc_dir=args.etc_dir,
+                    db_path=args.db_path,
+                    config_path=args.config_path,
+                    xray_bin=args.bin_path,
+                    web_state_file=args.web_state_file,
+                    panel_gate_file=args.panel_gate_file,
+                    dualstack_state_file=args.dualstack_state_file,
+                    cascade_state_file=args.cascade_state_file,
+                    stream_conf_path=args.stream_conf,
+                    http_conf_path=args.http_conf,
+                    service=args.service,
+                    restart=not args.no_restart,
+                )
+            elif args.action == 'status':
+                res = rev_mod.get_reverse_status(
+                    tunnel_id=args.tunnel_id,
+                    state_file=args.state_file,
+                    etc_dir=args.etc_dir,
+                    web_state_file=args.web_state_file,
+                    db_path=args.db_path,
+                    panel_gate_file=args.panel_gate_file,
+                    stream_conf_path=args.stream_conf,
+                )
+            elif args.action == 'export-bridge':
+                out_dir = _opt_path(args.out_dir) if args.out_dir is not None else Path(f'/root/reverse-bridge-{args.tunnel_id}')
+                res = rev_mod.export_bridge_artifacts(
+                    tunnel_id=args.tunnel_id,
+                    out_dir=out_dir,
+                    allow_lan_cidrs=list(args.allow_lan_cidrs or []),
+                    state_file=args.state_file,
+                    web_state_file=args.web_state_file,
+                    db_path=args.db_path,
+                    panel_gate_file=args.panel_gate_file,
+                )
+            elif args.action == 'test':
+                res = rev_mod.test_reverse_tunnel(
+                    tunnel_id=args.tunnel_id,
+                    timeout=args.timeout,
+                    state_file=args.state_file,
+                )
+            elif args.action == 'doctor':
+                res = rev_mod.doctor_reverse(
+                    state_file=args.state_file,
+                    etc_dir=args.etc_dir,
+                    db_path=args.db_path,
+                    config_path=args.config_path,
+                    web_state_file=args.web_state_file,
+                    panel_gate_file=args.panel_gate_file,
+                    stream_conf_path=args.stream_conf,
+                )
+                _emit(res, args.json)
+                return 0 if res.get('ok') else 1
+            else:
+                parser.error(f'unsupported reverse action: {args.action}')
+                return 2
         elif args.section == 'sub-agg':
             if args.action == 'list':
                 res = subagg_mod.list_sources(db_path=args.db_path)
@@ -1370,7 +1618,7 @@ def main(argv: list[str] | None = None) -> int:
 
         _emit(res, args.json)
         return 0
-    except (cascade_mod.CascadeRelayError, core_mgr.CoreManagerError, preflight.PreflightError, h2flow_mod.InboundH2FlowError, ovpn_mod.OpenVPNProvisionError, rollback_mod.RollbackError, warp_mod.WarpPresetError, rosvpn_mod.RoscomVPNSyncError, router_mod.RouterExportError, sec_mod.SecurityHardeningError, fm_mod.FinalMaskError, subagg_mod.SubAggregatorError, gate_mod.PanelGateError, OSError, ValueError) as exc:
+    except (cascade_mod.CascadeRelayError, rev_mod.ReverseTunnelError, core_mgr.CoreManagerError, preflight.PreflightError, h2flow_mod.InboundH2FlowError, ovpn_mod.OpenVPNProvisionError, rollback_mod.RollbackError, warp_mod.WarpPresetError, rosvpn_mod.RoscomVPNSyncError, router_mod.RouterExportError, sec_mod.SecurityHardeningError, fm_mod.FinalMaskError, subagg_mod.SubAggregatorError, gate_mod.PanelGateError, OSError, ValueError) as exc:
         if getattr(args, 'json', False):
             print(json.dumps({'status': 'ERROR', 'error': str(exc)}, ensure_ascii=False))
         else:

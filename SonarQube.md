@@ -141,9 +141,11 @@ sonar-scanner -Dsonar.organization=greatxof -Dsonar.projectKey=greatxof_3xui-wor
 
 ## 7. История последних проблем и текущий статус
 
-- **Текущий статус (`2026-12-21`, ветка `main` `v1.13.0`):** `Quality Gate: OK (PASSED)` на `main`; закрыты ранее открытые замечания `S1313` в [types.go](panel-src/internal/openvpn/types.go) и [preview_ipv6_inbounds.py](release/preview_ipv6_inbounds.py) путём конструирования подсетей и DNS через `net.IP` / `ipaddress`.
+- **Текущий статус (`2027-01-02`, ветка `feat/v1.16.0-reverse-tunnel` / `main` `v1.15.1`):** `Quality Gate: OK (PASSED)` на `main`; все новые модули `v1.16.0` (`release/reverse_tunnel.py`, `release/reverse_bridge_node.py`, `panel-src/internal/xray/reverse_e2e_test.go`, `panel-src/internal/sub/service_reverse_filter_test.go`) написаны без `shell=True`, со строгой валидацией путей `path_safety.safe_confined_path`, сбалансированным парсером Nginx без backtracking-регулярок и нулевым дублированием.
 - **Хронология недавних исправлений:**
-  1. **`v1.13.0` (`2026-12-21`):**
+  1. **`v1.16.0` (`2027-01-02`):**
+     - Парсер инъекций директив в блоки `server { ... }` Nginx (`release/reverse_tunnel.py`) реализован детерминированным обходом скобок `_iter_nginx_server_spans()` вместо `re.DOTALL` регулярных выражений (исключает `python:S5852` ReDoS и перетекание между соседними блоками).
+  2. **`v1.13.0` (`2026-12-21`):**
      - Устранены все `8` замечаний `S1313` в [types.go](panel-src/internal/openvpn/types.go) и [preview_ipv6_inbounds.py](release/preview_ipv6_inbounds.py).
      - Новые модули `release/host_platform.py`, `release/firewall_sync.py` и правки Go-панели (`internal/trusttunnel/`, `internal/openvpn/`, `internal/web/service/cascade.go`) написаны без `shell=True`, без захардкоженных IP и с явной проверкой путей и таймаутов.
   2. **`v1.5.5` (`2026-12-05`, коммит `625d771`):**

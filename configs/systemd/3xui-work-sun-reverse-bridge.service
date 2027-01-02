@@ -1,0 +1,22 @@
+[Unit]
+Description=3xui-work-sun Reverse Tunnel Bridge (Xray-core v26.11.9)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=XRAY_LOCATION_ASSET=/opt/3xui-work-sun/reverse-bridge/bin
+ExecStart=/opt/3xui-work-sun/reverse-bridge/bin/xray run -c /etc/3xui-work-sun/reverse-bridge.json
+Restart=always
+RestartSec=3s
+UMask=0077
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

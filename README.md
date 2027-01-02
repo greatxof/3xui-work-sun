@@ -8,9 +8,9 @@
 ![Arch](https://img.shields.io/badge/arch-linux%2Famd64%20%7C%20linux%2Farm64-brightgreen)
 [![License](https://img.shields.io/github/license/greatxof/3xui-work-sun)](LICENSE)
 
-> 🇬🇧 **English documentation:** [README.en.md](README.en.md) · 🤖 **MCP Server Guide (`/panel/api/mcp`):** [docs/MCP.md](docs/MCP.md) ([EN](docs/MCP.en.md))
+> 🇬🇧 **English documentation:** [README.en.md](README.en.md) · 🔁 **Reverse Tunnel Guide (`ADR-030`):** [docs/REVERSE_TUNNEL.md](docs/REVERSE_TUNNEL.md) ([EN](docs/REVERSE_TUNNEL.en.md)) · 🤖 **MCP Server Guide (`/panel/api/mcp`):** [docs/MCP.md](docs/MCP.md) ([EN](docs/MCP.en.md))
 
-Автономный, защищённый (`production-hardened`) серверный VPN/Proxy-стек **v1.15.0** (контракт панели **`3.12.0-work-sun`**) для **Debian 13 (`trixie`)**, **Ubuntu 24.04 LTS (`noble`)** и **Ubuntu 26.04 LTS (`resolute`)** (`systemd`, **`linux/amd64` и `linux/arm64`**).
+Автономный, защищённый (`production-hardened`) серверный VPN/Proxy-стек **v1.16.0** (контракт панели **`3.12.0-work-sun`**) для **Debian 13 (`trixie`)**, **Ubuntu 24.04 LTS (`noble`)** и **Ubuntu 26.04 LTS (`resolute`)** (`systemd`, **`linux/amd64` и `linux/arm64`**).
 
 Стек разворачивается одной командой (`quick-install.sh`) и объединяет:
 - кастомизированную панель `3x-ui` на **Go `1.27.5`** (`CGO_ENABLED=0`, Pure-Go SQLite `modernc.org/sqlite` — полностью статические `ELF64`-бинарники без зависимости от `glibc`);
@@ -18,14 +18,14 @@
 - строгий двухдоменный **`Nginx`** (адаптивный HTTP/2 для `1.24–1.28`) + SAN TLS Let's Encrypt + L4-мультиплексор `stream ssl_preread` на `:443` + живой `Self-Steal` decoy, **5 автономных HTML5 веб-заглушек** и **Stealth Panel Gate («Панель, которой нет», `ADR-029`)** — доступ к панели открывается только по секретной knock-ссылке `/auth/login?<K>=<V>` → `HttpOnly; Secure; SameSite=Lax` cookie (без cookie снаружи строго `404`);
 - единый персистентный контур фаервола `3xui-work-sun-firewall.service` (`nftables + ufw`);
 - **9 базовых стартовых протоколов «из коробки»** (12 IPv4-инбаундов с 4-профильной ТСПУ-матрицей `TrustTunnel v1.3.1` + **5 выделенных IPv6-инбаундов** при `--ipv6 enable`);
-- нативный **Multi-Exit Каскад** (`1 Entry → до 8 Exits`, `/panel/cascade`) и лёгкий транзитный ретранслятор (`--role ru-relay`);
+- нативный **Multi-Exit Каскад** (`1 Entry → до 8 Exits`, `/panel/cascade`), подсистему **обратного туннеля — Reverse Tunnel (`ADR-030`)** (`Reverse Exit` через узлы за NAT/CGNAT + `Reverse Publish` HTTPS/WebSocket/L4 + автономную роль `--role reverse-bridge`) и лёгкий транзитный ретранслятор (`--role ru-relay`);
 - криптографическую верификацию поставок **`Ed25519 + SHA-256`** (контракт `H05`) и встроенный opt-in **MCP-сервер** `/panel/api/mcp` со строгой изоляцией на loopback (`127.0.0.1`).
 
 Репозиторий: `https://github.com/greatxof/3xui-work-sun` (независимый публичный репозиторий без спонсорских вставок и телеметрии апстрима; `GH_TOKEN` и SSH-ключи для установки не требуются).
 
 ---
 
-## ⚡ Операционные сценарии — шпаргалка команд (`v1.15.0`)
+## ⚡ Операционные сценарии — шпаргалка команд (`v1.16.0`)
 
 *(Во всех примерах используются зарезервированные RFC-заглушки `example.com`, `sub.example.com`, `198.51.100.10`, `2001:db8::10`).*
 
@@ -45,15 +45,15 @@ curl -fsSLO https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-
 bash quick-install.sh --domain example.com --sub-domain sub.example.com --dry-run
 ```
 
-### 2. Обновление до `v1.15.0` (`--upgrade`)
+### 2. Обновление до `v1.16.0` (`--upgrade`)
 
 > [!IMPORTANT]
-> Для каскадных инсталляций (**Entry → Exit**) всегда обновляйте **сначала выходные узлы (Exit)**, а затем **входной узел (Entry)**. Обновление выполняется в устойчивом к обрыву SSH фоновом воркере с предварительным онлайн-бэкапом SQLite (`VACUUM INTO`), проверкой `Ed25519 + SHA-256` и авто-миграцией. На уже работающих узлах (`<= v1.14.0`) Stealth Panel Gate при `--upgrade` не включается автоматически — включить его можно одной командой `sudo 3xui-work-sun security panel-gate enable`.
+> Для каскадных инсталляций (**Entry → Exit**) всегда обновляйте **сначала выходные узлы (Exit)**, а затем **входной узел (Entry)**. Обновление выполняется в устойчивом к обрыву SSH фоновом воркере с предварительным онлайн-бэкапом SQLite (`VACUUM INTO`), проверкой `Ed25519 + SHA-256` и авто-миграцией (при `0` обратных туннелей стек остаётся в нулевом режиме без открытия порта `19447`). На уже работающих узлах (`<= v1.14.0`) Stealth Panel Gate при `--upgrade` не включается автоматически — включить его можно одной командой `sudo 3xui-work-sun security panel-gate enable`.
 
 ```bash
-# Идемпотентное обновление до актуального подписанного релиза v1.15.0 (с фиксацией тега fail-closed):
+# Идемпотентное обновление до актуального подписанного релиза v1.16.0 (с фиксацией тега fail-closed):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
-  --upgrade --version v1.15.0
+  --upgrade --version v1.16.0
 
 # Управление Stealth Panel Gate («Панель, которой нет», ADR-029):
 sudo 3xui-work-sun security panel-gate status
@@ -114,7 +114,7 @@ sudo 3xui-work-sun uninstall --full --yes
 
 ---
 
-## 📦 Актуальный стек и поддерживаемые платформы (`v1.15.0`)
+## 📦 Актуальный стек и поддерживаемые платформы (`v1.16.0`)
 
 | Компонент / Слой | Версия / Контракт | Технические характеристики |
 |---|---|---|
@@ -173,6 +173,8 @@ sudo 3xui-work-sun uninstall --full --yes
   - Поддерживаются одновременная роль `Entry + Exit` (`export-bundle --allow-on-entry` со строгим исключением транзитных петель `A → B → C`), редактирование выходов без перевыгрузки бандла (`cascade update-exit`), пресеты маршрутизации (`ru-direct` / `full`) и транзакционный откат `CascadeTransaction`.
 - **Лёгкий транзитный ретранслятор (`--role ru-relay`, `release/ru_relay.py`):**
   - Прозрачный L4-ретранслятор `Nginx stream` TCP/UDP `:443` (и опционально `--relay-trusttunnel` для портов `28443/28445/28446`) перед зарубежным `--upstream 198.51.100.10:443` без установки локальной панели, SQLite и ACME-сертификатов.
+- **Обратный туннель — Reverse Tunnel (`release/reverse_tunnel.py`, `--role reverse-bridge`, `ADR-030`, [docs/REVERSE_TUNNEL.md](docs/REVERSE_TUNNEL.md)):**
+  - Нативный `xray-core v26.11.9` VLESS Simple Reverse Proxy поверх парного `:443` транспорта (`VLESS-XHTTP-TLS` `/assets/rx-<slug>-<12hex>/` + `VLESS-REALITY-VISION` на `<sub_domain>:443` через изолированный mux `127.0.0.1:19447` с нулевым режимом при `0` туннелях): выход в интернет через узлы за NAT/CGNAT (`Reverse Exit`, `SubSortIndex 58..97`), публикация локальных сервисов наружу (`Reverse Publish`: `https://<main_domain>/pub-<slug>/` с WebSocket или L4 `30000..32767` `tcp`/`udp`/`tcp,udp`), двусторонняя Zero-Trust защита (`portal-ingress-block` + `freedom.finalRules`) и однокомандное развёртывание моста через `quick-install.sh --role reverse-bridge --bundle <file>`.
 
 ### 3. Выборочный WARP (`warp_presets`), JSON-подписки (`udphop`, `xdns`, балансировщик) и двухдоменный Nginx
 
@@ -234,7 +236,7 @@ ssh -N -L 127.0.0.1:2053:127.0.0.1:<web_port> root@198.51.100.10
 | `--no-openvpn` / `--ensure-openvpn` | выкл | Пропустить `OpenVPN (Error-Free)` (`--openvpn-port 41194`) / идемпотентно досоздать при `--upgrade` |
 | `--trusttunnel-profile <suite\|single>` | `suite` | Пакет из 4 ТСПУ-профилей TrustTunnel (`suite`) или одиночный инбаунд `:28443` (`single`); `--no-trusttunnel` / `--ensure-trusttunnel` |
 | `--cascade-bundle <path>` | — | Настройка Entry-узла из `0600` бандла Exit-узла с выделенными инбаундами `CASCADE-*` (`--cascade-ip-family`, `--cascade-tt-preset`) |
-| `--role <server\|ru-relay>` / `--upstream` | `server` | Полный сервер или лёгкий прозрачный TCP/UDP `:443` ретранслятор (`--relay-trusttunnel` для L4 портов TrustTunnel) |
+| `--role <server\|ru-relay\|reverse-bridge>` | `server` | Полный сервер, лёгкий TCP/UDP `:443` ретранслятор (`--upstream`, `--relay-trusttunnel`) или автономный узел обратного моста за NAT/CGNAT (`--bundle <path>`) |
 | `--udp-443-hysteria2` / `--no-udp-443-hysteria2` | вкл | Атомарный IPv4+IPv6 `nftables` редирект `UDP 443 -> 24443` для Hysteria2 |
 | `--finalmask-preset` / `--udphop-range` | `none` | Клиентские пресеты `subJsonFinalMask` (`tlshello-6-98`, `tlshello-0-len`) и `intervalRemote` UDP hopping |
 | `--rollback [id]` / `--list-backups` | выкл | Безопасный откат бинарника `panel/x-ui` и SQLite БД / список бэкапов (`--yes` без запроса) |
@@ -275,6 +277,17 @@ sudo 3xui-work-sun cascade update-exit --exit-id eu1 --with-hysteria2 --with-amn
 sudo 3xui-work-sun cascade mode direct --exit-id eu1 --json
 sudo 3xui-work-sun cascade resync --json
 sudo 3xui-work-sun cascade delete --exit-id eu1 --json
+
+# Обратный туннель — Reverse Tunnel (Reverse Exit + Reverse Publish, ADR-030)
+sudo 3xui-work-sun reverse add-exit --id home1 --label "Home Exit" --routing-preset ru-direct --out-dir /root/reverse-bridge-home1 --json
+sudo 3xui-work-sun reverse add-publish --id app1 --mode https --target 127.0.0.1:8080 --out-dir /root/reverse-bridge-app1 --json
+sudo 3xui-work-sun reverse add-publish --id game1 --mode l4 --listen-port 30100 --network tcp,udp --target 127.0.0.1:25565 --json
+sudo 3xui-work-sun reverse status --json
+sudo 3xui-work-sun reverse doctor --json
+sudo 3xui-work-sun reverse test --id home1 --json
+sudo 3xui-work-sun reverse export-bridge --id home1 --out-dir /root/reverse-bridge-home1 --json
+sudo 3xui-work-sun reverse resync --json
+sudo 3xui-work-sun reverse delete --id home1 --json
 
 # Выборочные пресеты warp-masque (opt-in) и автосинк roscomvpn-routing
 3xui-work-sun routing warp-preset list --json
@@ -328,6 +341,7 @@ Internet / WAN (IPv4 + IPv6)
 
 ## 📚 Навигация по документации
 
+- **Обратный туннель — Reverse Tunnel (`ADR-030`)**: **[docs/REVERSE_TUNNEL.md](docs/REVERSE_TUNNEL.md)** (English: **[docs/REVERSE_TUNNEL.en.md](docs/REVERSE_TUNNEL.en.md)**)
 - **Встроенный MCP-сервер (`/panel/api/mcp`)**: **[docs/MCP.md](docs/MCP.md)** (English: **[docs/MCP.en.md](docs/MCP.en.md)**)
 - **Архитектура, ADR, деплой и безопасность**: [ARCHITECTURE.md](ARCHITECTURE.md), [DECISIONS.md](DECISIONS.md), [DEPLOY.md](DEPLOY.md), [SECURITY.md](SECURITY.md), [TESTING.md](TESTING.md), [SETUP.md](SETUP.md)
 - **Установка, эксплуатация и обновление**: [docs/INSTALLATION.md](docs/INSTALLATION.md), [docs/OPERATIONS.md](docs/OPERATIONS.md), [docs/UPGRADE_AND_ROLLBACK.md](docs/UPGRADE_AND_ROLLBACK.md), [docs/RECOVERY.md](docs/RECOVERY.md)

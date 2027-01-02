@@ -300,6 +300,7 @@ def nginx(domain, port, sandbox, subscriptions, address, spec, use_work_sun_web=
     gate_dir = Path(gate_etc_dir) if gate_etc_dir is not None else Path('/etc/3xui-work-sun')
     gate_http_inc = (gate_dir / 'panel-gate-http.conf').as_posix()
     gate_server_inc = (gate_dir / 'panel-gate-server.conf').as_posix()
+    reverse_server_inc = (gate_dir / 'reverse-server.conf').as_posix()
     panel_locations = f"""include {gate_server_inc};
     location = {panel.rstrip('/')} {{ if ($panel_gate_cookie = 0) {{ return 404; }} return 308 https://{domain}{panel}; }}
     location = {panel}panel/api/mcp {{ return 404; }}
@@ -316,24 +317,10 @@ def nginx(domain, port, sandbox, subscriptions, address, spec, use_work_sun_web=
         proxy_set_header Connection $preview_connection_upgrade;
         proxy_cookie_flags ~ secure httponly samesite=lax;
     }}"""
-    config += f"""
-map $http_upgrade $preview_connection_upgrade {{ default upgrade; '' close; }}
-include {gate_http_inc};
-server {{ listen 127.0.0.1:18443 ssl default_server; ssl_reject_handshake on; {private_logs} }}
-server {{
-    {tls(domain)}
-    {xhttp_location}
-    {site_root}
-    {panel_locations}
-    {deny}
-}}
-server {{ {tls(sub)}
-    add_header Referrer-Policy no-referrer always;
-    add_header Cache-Control no-store always;
-"""
+    sub_locations = ''
     if subscriptions:
         for path in subscriptions['paths']:
-            config += f"""
+            sub_locations += f"""
     location ^~ {path} {{
         proxy_pass http://127.0.0.1:{subscriptions['port']};
         proxy_cache off;
@@ -343,7 +330,23 @@ server {{ {tls(sub)}
         proxy_set_header X-Forwarded-Proto https;
     }}
 """
-    config += f"{deny} }}\n"
+    config += f"""
+map $http_upgrade $preview_connection_upgrade {{ default upgrade; '' close; }}
+include {gate_http_inc};
+server {{ listen 127.0.0.1:18443 ssl default_server; ssl_reject_handshake on; {private_logs} }}
+server {{
+    {tls(domain)}
+    {xhttp_location}
+    {site_root}
+    {panel_locations}
+    include {reverse_server_inc};
+    {deny}
+}}
+server {{ {tls(sub)}
+    add_header Referrer-Policy no-referrer always;
+    add_header Cache-Control no-store always;
+{sub_locations}{deny} }}
+"""
     # Live Self-Steal TLS 1.3/H2 cover endpoint: PROXY protocol v1 + HTML5 decoy + P1 XHTTP + private panel.
     config += f"""
 server {{
@@ -351,7 +354,12 @@ server {{
     {xhttp_location}
     {site_root}
     {panel_locations}
+    include {reverse_server_inc};
     {deny}
 }}
+server {{ {tls(sub, proxy_protocol=True)}
+    add_header Referrer-Policy no-referrer always;
+    add_header Cache-Control no-store always;
+{sub_locations}{deny} }}
 """
     return config.encode()

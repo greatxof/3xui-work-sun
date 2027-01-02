@@ -111,6 +111,7 @@ init_globals() {
   ROLE="server"
   UPSTREAM=""
   RELAY_TRUSTTUNNEL=0
+  REVERSE_BUNDLE=""
   CASCADE_BUNDLE=""
   CASCADE_IP_FAMILY="ipv4"
   CASCADE_TT_PRESET="ru-direct"
@@ -171,7 +172,10 @@ Clean-install & domain flags (passed to install.sh):
   --udphop-range <start-end>       Hysteria2 UDP port-hopping range
   --udp-443-hysteria2 | --no-udp-443-hysteria2
   --expose-legacy-ports | --hide-legacy-ports
-  --role <server|ru-relay>         Node role (default: server)
+  --role <server|ru-relay|reverse-bridge>
+                                   Node role (default: server)
+  --bundle, --reverse-bundle <path>
+                                   Bridge pairing bundle (bridge-bundle.json or "-" for stdin) for --role reverse-bridge
   --upstream <host[:port]>         Upstream server for --role ru-relay (e.g. vpn.example.com:443)
   --relay-trusttunnel              In --role ru-relay, also relay TrustTunnel L4 ports (28443/28445/28446)
   --cascade-bundle <path>          Configure Entry cascade exit from an Exit pairing bundle (preserves local OpenVPN & TrustTunnel unless --no-openvpn/--no-trusttunnel is passed)
@@ -619,11 +623,16 @@ parse_args() {
       --expose-legacy-ports) EXPOSE_LEGACY_PORTS=1; shift ;;
       --hide-legacy-ports) EXPOSE_LEGACY_PORTS=0; shift ;;
       --role)
-        (( $# >= 2 )) || die "--role requires server or ru-relay"
+        (( $# >= 2 )) || die "--role requires server, ru-relay, or reverse-bridge"
         case "$2" in
-          server|ru-relay) ROLE="$2" ;;
-          *) die "Invalid --role value '$2' (expected server or ru-relay)" ;;
+          server|ru-relay|reverse-bridge) ROLE="$2" ;;
+          *) die "Invalid --role value '$2' (expected server, ru-relay, or reverse-bridge)" ;;
         esac
+        shift 2
+        ;;
+      --bundle|--reverse-bundle)
+        (( $# >= 2 )) || die "$1 requires a bridge-bundle.json path (or '-' for stdin)"
+        REVERSE_BUNDLE="$2"
         shift 2
         ;;
       --upstream)
@@ -887,7 +896,7 @@ sync_runtime_modules() {
     chmod 0644 "${OPT_WORK_SUN}/configs/release/release-signing-pub.pem"
   fi
   local svc_unit
-  for svc_unit in 3xui-work-sun.service 3xui-work-sun-awg.service 3xui-work-sun-firewall.service x-ui-openvpn@.service x-ui-trusttunnel@.service; do
+  for svc_unit in 3xui-work-sun.service 3xui-work-sun-awg.service 3xui-work-sun-firewall.service 3xui-work-sun-reverse-bridge.service x-ui-openvpn@.service x-ui-trusttunnel@.service; do
     if [[ -f "${src_repo}/configs/systemd/${svc_unit}" ]]; then
       cp -f "${src_repo}/configs/systemd/${svc_unit}" "${OPT_WORK_SUN}/configs/systemd/${svc_unit}"
       chmod 0644 "${OPT_WORK_SUN}/configs/systemd/${svc_unit}"
@@ -1071,6 +1080,20 @@ if pathlib.Path(inst_mf).is_file() and pathlib.Path(target_mf).is_file():
 if pathlib.Path(db_file).is_file():
     with closing(sqlite3.connect(f'file:{db_file}?mode=ro', uri=True)) as conn:
         rows = conn.execute('SELECT tag, protocol, enable FROM inbounds').fetchall()
+    if tgt_v < (1, 16, 0):
+        has_reverse = any(str(tag or '').startswith('REVERSE-') for tag, _, _ in rows)
+        rev_file = pathlib.Path('/var/lib/3xui-work-sun/reverse-tunnel.json')
+        has_rev_state = False
+        if rev_file.is_file():
+            try:
+                has_rev_state = bool(json.loads(rev_file.read_text(encoding='utf-8')).get('tunnels'))
+            except Exception:
+                has_rev_state = True
+        if has_reverse or has_rev_state:
+            raise SystemExit(
+                f"DOWNGRADE_REFUSED: active Reverse Tunnel configuration is incompatible with {target_tag}. "
+                "Run '3xui-work-sun reverse delete --id all' first."
+            )
     if tgt_v < (1, 10, 0):
         has_cascade_v2 = any(str(tag or '').startswith('CASCADE-') for tag, _, _ in rows)
         if has_cascade_v2 or pathlib.Path('/etc/3xui-work-sun/cascade-exit.json').is_file():
@@ -1530,6 +1553,23 @@ run_clean_install() {
     return 0
   fi
 
+  if [[ "${ROLE}" == "reverse-bridge" ]]; then
+    if [[ -z "${REVERSE_BUNDLE}" ]]; then
+      die "--role reverse-bridge requires --bundle <bridge-bundle.json>."
+    fi
+    if [[ "${REVERSE_BUNDLE}" != "-" && ! -f "${REVERSE_BUNDLE}" ]]; then
+      die "Reverse bridge bundle not found: ${REVERSE_BUNDLE}"
+    fi
+    prepare_verified_tag_manifest "${repo_dir}"
+    sync_runtime_modules "${repo_dir}"
+    cp -f "${WORKDIR}/release-meta/release-manifest.json" "${OPT_WORK_SUN}/release-manifest.json"
+    cp -f "${WORKDIR}/release-meta/release-manifest.json.sig" "${OPT_WORK_SUN}/release-manifest.json.sig"
+    chmod 0644 "${OPT_WORK_SUN}/release-manifest.json" "${OPT_WORK_SUN}/release-manifest.json.sig"
+    log_info "Configuring lightweight --role reverse-bridge (bundle=${REVERSE_BUNDLE}, H05 verified)..."
+    bash "${repo_dir}/install.sh" --role reverse-bridge --bundle "${REVERSE_BUNDLE}" --manifest "${OPT_WORK_SUN}/release-manifest.json"
+    return 0
+  fi
+
   if [[ -z "${DOMAIN}" || -z "${SUB_DOMAIN}" ]]; then
     die "Clean install requires --domain <fqdn> and --sub-domain <fqdn> (or use --upgrade for an existing host)."
   fi
@@ -1896,21 +1936,28 @@ print_dry_run_plan() {
   else
     actions+=("fetch public repo ${REPO_URL} (ref: ${BRANCH}, version: ${TARGET_VERSION})")
     if [[ "${MODE}" == "install" ]]; then
-      actions+=("run install.sh (--version ${TARGET_VERSION} --domain ${DOMAIN:-<required>} --sub-domain ${SUB_DOMAIN:-<required>} --web-placeholder ${WEB_PLACEHOLDER}) [6 base inbounds]")
-      local tt_count=0
-      if (( WITH_TRUSTTUNNEL == 1 )); then
-        if [[ "${TRUSTTUNNEL_PROFILE}" == "suite" ]]; then
-          tt_count=4
-        else
-          tt_count=1
+      if [[ "${ROLE}" == "reverse-bridge" ]]; then
+        actions+=("verify H05 Ed25519 manifest and Xray v26.11.9 SHA-256 (amd64/arm64)")
+        actions+=("run install.sh --role reverse-bridge --bundle ${REVERSE_BUNDLE:-<required>} (deploy 3xui-work-sun-reverse-bridge.service)")
+      elif [[ "${ROLE}" == "ru-relay" ]]; then
+        actions+=("run install.sh --role ru-relay --domain ${DOMAIN:-<required>} --upstream ${UPSTREAM:-<required>}")
+      else
+        actions+=("run install.sh (--version ${TARGET_VERSION} --domain ${DOMAIN:-<required>} --sub-domain ${SUB_DOMAIN:-<required>} --web-placeholder ${WEB_PLACEHOLDER}) [6 base inbounds]")
+        local tt_count=0
+        if (( WITH_TRUSTTUNNEL == 1 )); then
+          if [[ "${TRUSTTUNNEL_PROFILE}" == "suite" ]]; then
+            tt_count=4
+          else
+            tt_count=1
+          fi
         fi
-      fi
-      starter_count=$(( 6 + WITH_H2FLOW + WITH_OPENVPN + tt_count ))
-      if [[ "${IPV6_MODE}" == "enable" ]]; then
-        starter_count=$(( starter_count + 5 ))
-      fi
-      if [[ "${CORE_PROFILE}" == "jolymmiles-h2flow" ]]; then
-        actions+=("run 3xui-work-sun core switch jolymmiles-h2flow")
+        starter_count=$(( 6 + WITH_H2FLOW + WITH_OPENVPN + tt_count ))
+        if [[ "${IPV6_MODE}" == "enable" ]]; then
+          starter_count=$(( starter_count + 5 ))
+        fi
+        if [[ "${CORE_PROFILE}" == "jolymmiles-h2flow" ]]; then
+          actions+=("run 3xui-work-sun core switch jolymmiles-h2flow")
+        fi
       fi
     else
       actions+=("create SQLite + panel/x-ui + config.json backup under /root/backups/3xui-work-sun/")
@@ -1920,30 +1967,52 @@ print_dry_run_plan() {
         actions+=("run 3xui-work-sun core switch ${CORE_PROFILE}")
       fi
     fi
-    if (( WITH_H2FLOW == 1 )); then
-      actions+=("run 3xui-work-sun inbound create-h2flow --port ${H2FLOW_PORT} --reality-mode ${REALITY_MODE} --apply-panel")
-    elif [[ "${MODE}" == "upgrade" ]]; then
-      actions+=("if h2Flow inbound exists: run 3xui-work-sun inbound verify-h2flow --repair")
-    fi
-    if (( WITH_OPENVPN == 1 )); then
-      actions+=("run 3xui-work-sun inbound create-openvpn --port ${OPENVPN_PORT} --out-ovpn ${OPENVPN_OUT_FILE}")
-    elif [[ "${MODE}" == "upgrade" ]]; then
-      actions+=("preserve any existing OpenVPN (Error-Free) inbound and PKI untouched")
-    fi
-    if (( WITH_TRUSTTUNNEL == 1 )); then
-      if [[ "${TRUSTTUNNEL_PROFILE}" == "suite" ]]; then
-        actions+=("run 3xui-work-sun inbound create-trusttunnel-suite --port ${TRUSTTUNNEL_PORT} --out-toml ${TRUSTTUNNEL_OUT_FILE}")
-      else
-        actions+=("run 3xui-work-sun inbound create-trusttunnel --port ${TRUSTTUNNEL_PORT} --out-toml ${TRUSTTUNNEL_OUT_FILE}")
+    if [[ "${MODE}" == "install" && "${ROLE}" == "server" ]]; then
+      if (( WITH_H2FLOW == 1 )); then
+        actions+=("run 3xui-work-sun inbound create-h2flow --port ${H2FLOW_PORT} --reality-mode ${REALITY_MODE} --apply-panel")
+      fi
+      if (( WITH_OPENVPN == 1 )); then
+        actions+=("run 3xui-work-sun inbound create-openvpn --port ${OPENVPN_PORT} --out-ovpn ${OPENVPN_OUT_FILE}")
+      fi
+      if (( WITH_TRUSTTUNNEL == 1 )); then
+        if [[ "${TRUSTTUNNEL_PROFILE}" == "suite" ]]; then
+          actions+=("run 3xui-work-sun inbound create-trusttunnel-suite --port ${TRUSTTUNNEL_PORT} --out-toml ${TRUSTTUNNEL_OUT_FILE}")
+        else
+          actions+=("run 3xui-work-sun inbound create-trusttunnel --port ${TRUSTTUNNEL_PORT} --out-toml ${TRUSTTUNNEL_OUT_FILE}")
+        fi
+      fi
+      if [[ "${IPV6_MODE}" == "enable" ]]; then
+        actions+=("run 3xui-work-sun inbound create-ipv6 (idempotent: VLESS-REALITY-VISION-IPV6 :20443, VLESS-REALITY-XHTTP-H2-IPV6 :20444, OPENVPN-UDP-IPV6 :21194, OPENVPN-TCP-IPV6 :21195, TRUSTTUNNEL-IPV6 :28444)")
+      fi
+      if [[ -n "${CASCADE_BUNDLE}" ]]; then
+        actions+=("run 3xui-work-sun cascade set-exit --bundle ${CASCADE_BUNDLE} --ip-family ${CASCADE_IP_FAMILY} --tt-preset ${CASCADE_TT_PRESET}")
       fi
     elif [[ "${MODE}" == "upgrade" ]]; then
-      actions+=("preserve any existing TrustTunnel inbound and certs untouched")
-    fi
-    if [[ "${IPV6_MODE}" == "enable" ]]; then
-      actions+=("run 3xui-work-sun inbound create-ipv6 (idempotent: VLESS-REALITY-VISION-IPV6 :20443, VLESS-REALITY-XHTTP-H2-IPV6 :20444, OPENVPN-UDP-IPV6 :21194, OPENVPN-TCP-IPV6 :21195, TRUSTTUNNEL-IPV6 :28444)")
-    fi
-    if [[ -n "${CASCADE_BUNDLE}" ]]; then
-      actions+=("run 3xui-work-sun cascade set-exit --bundle ${CASCADE_BUNDLE} --ip-family ${CASCADE_IP_FAMILY} --tt-preset ${CASCADE_TT_PRESET}")
+      if (( WITH_H2FLOW == 1 )); then
+        actions+=("run 3xui-work-sun inbound create-h2flow --port ${H2FLOW_PORT} --reality-mode ${REALITY_MODE} --apply-panel")
+      else
+        actions+=("if h2Flow inbound exists: run 3xui-work-sun inbound verify-h2flow --repair")
+      fi
+      if (( WITH_OPENVPN == 1 )); then
+        actions+=("run 3xui-work-sun inbound create-openvpn --port ${OPENVPN_PORT} --out-ovpn ${OPENVPN_OUT_FILE}")
+      else
+        actions+=("preserve any existing OpenVPN (Error-Free) inbound and PKI untouched")
+      fi
+      if (( WITH_TRUSTTUNNEL == 1 )); then
+        if [[ "${TRUSTTUNNEL_PROFILE}" == "suite" ]]; then
+          actions+=("run 3xui-work-sun inbound create-trusttunnel-suite --port ${TRUSTTUNNEL_PORT} --out-toml ${TRUSTTUNNEL_OUT_FILE}")
+        else
+          actions+=("run 3xui-work-sun inbound create-trusttunnel --port ${TRUSTTUNNEL_PORT} --out-toml ${TRUSTTUNNEL_OUT_FILE}")
+        fi
+      else
+        actions+=("preserve any existing TrustTunnel inbound and certs untouched")
+      fi
+      if [[ "${IPV6_MODE}" == "enable" ]]; then
+        actions+=("run 3xui-work-sun inbound create-ipv6 (idempotent: VLESS-REALITY-VISION-IPV6 :20443, VLESS-REALITY-XHTTP-H2-IPV6 :20444, OPENVPN-UDP-IPV6 :21194, OPENVPN-TCP-IPV6 :21195, TRUSTTUNNEL-IPV6 :28444)")
+      fi
+      if [[ -n "${CASCADE_BUNDLE}" ]]; then
+        actions+=("run 3xui-work-sun cascade set-exit --bundle ${CASCADE_BUNDLE} --ip-family ${CASCADE_IP_FAMILY} --tt-preset ${CASCADE_TT_PRESET}")
+      fi
     fi
   fi
 
@@ -2310,6 +2379,16 @@ preflight_foreground_validations() {
       if [[ -z "${DOMAIN}" || -z "${UPSTREAM}" ]]; then
         die "--role ru-relay requires --domain <fqdn> and --upstream <host[:port]>."
       fi
+    elif [[ "${ROLE}" == "reverse-bridge" ]]; then
+      if [[ -z "${REVERSE_BUNDLE}" ]]; then
+        die "--role reverse-bridge requires --bundle <bridge-bundle.json>."
+      fi
+      if [[ "${REVERSE_BUNDLE}" == "-" ]]; then
+        DETACH_MODE="foreground"
+      else
+        [[ -f "${REVERSE_BUNDLE}" ]] || die "Reverse bridge bundle not found: ${REVERSE_BUNDLE}"
+        REVERSE_BUNDLE="$(cd "$(dirname "${REVERSE_BUNDLE}")" && pwd)/$(basename "${REVERSE_BUNDLE}")"
+      fi
     elif [[ -z "${DOMAIN}" || -z "${SUB_DOMAIN}" ]]; then
       die "Clean install requires --domain <fqdn> and --sub-domain <fqdn> (or use --upgrade for an existing host)."
     fi
@@ -2456,7 +2535,9 @@ execute_mutating_workflow() {
     run_clean_install "${repo_dir}"
   fi
 
-  print_post_summary
+  if [[ "${ROLE}" == "server" ]]; then
+    print_post_summary
+  fi
 }
 
 run_worker_entry() {

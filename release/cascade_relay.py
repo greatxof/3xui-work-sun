@@ -860,11 +860,15 @@ def _strip_cascade_from_xray_config(cfg: dict[str, Any]) -> dict[str, Any]:
                 routing.pop('balancers', None)
 
     burst = next_cfg.get('burstObservatory')
-    if isinstance(burst, dict) and burst.get('subjectSelector') in (
-        [CASCADE_OUTBOUND_PREFIX],
-        [LEGACY_CASCADE_OUTBOUND_PREFIX],
-    ):
-        next_cfg.pop('burstObservatory', None)
+    if isinstance(burst, dict) and isinstance(burst.get('subjectSelector'), list):
+        kept_sel = [
+            s for s in burst['subjectSelector']
+            if s not in (CASCADE_OUTBOUND_PREFIX, LEGACY_CASCADE_OUTBOUND_PREFIX)
+        ]
+        if kept_sel:
+            burst['subjectSelector'] = kept_sel
+        else:
+            next_cfg.pop('burstObservatory', None)
     return next_cfg
 
 
@@ -1023,15 +1027,25 @@ def apply_exits_to_xray_config(
         routing.pop('balancers', None)
 
     if total_exit_outbounds > 0:
+        cur_burst = next_cfg.get('burstObservatory')
+        existing_sel: list[str] = []
+        if isinstance(cur_burst, dict) and isinstance(cur_burst.get('subjectSelector'), list):
+            existing_sel = [str(s) for s in cur_burst['subjectSelector'] if str(s).strip()]
+        if CASCADE_OUTBOUND_PREFIX not in existing_sel:
+            existing_sel = [CASCADE_OUTBOUND_PREFIX, *existing_sel]
         next_cfg['burstObservatory'] = {
-            'subjectSelector': [CASCADE_OUTBOUND_PREFIX],
-            'pingConfig': {
-                'destination': CASCADE_OBSERVATORY_DESTINATION,
-                'connectivity': '',
-                'interval': CASCADE_OBSERVATORY_INTERVAL,
-                'sampling': CASCADE_OBSERVATORY_SAMPLING,
-                'timeout': CASCADE_OBSERVATORY_TIMEOUT,
-            },
+            'subjectSelector': existing_sel,
+            'pingConfig': (
+                copy.deepcopy(cur_burst['pingConfig'])
+                if isinstance(cur_burst, dict) and isinstance(cur_burst.get('pingConfig'), dict)
+                else {
+                    'destination': CASCADE_OBSERVATORY_DESTINATION,
+                    'connectivity': '',
+                    'interval': CASCADE_OBSERVATORY_INTERVAL,
+                    'sampling': CASCADE_OBSERVATORY_SAMPLING,
+                    'timeout': CASCADE_OBSERVATORY_TIMEOUT,
+                }
+            ),
         }
 
     if not any_unscoped:
@@ -2680,10 +2694,10 @@ def _write_tt_profiles_to_dir(out_dir: Path, profiles: list[dict[str, Any]]) -> 
 
 
 def _is_cascade_managed_inbound_row(row: dict[str, Any]) -> bool:
-    """Return True if an inbound row is cascade-managed and MUST NEVER be exported in an Exit bundle."""
+    """Return True if an inbound row is cascade/reverse-managed and MUST NEVER be exported in an Exit bundle."""
     tag = str(row.get('tag') or '').strip()
     remark = str(row.get('remark') or '').strip()
-    if tag.startswith(CASCADE_INBOUND_TAG_PREFIX) or remark.startswith('Cascade '):
+    if tag.startswith((CASCADE_INBOUND_TAG_PREFIX, 'REVERSE-')) or remark.startswith(('Cascade ', 'Reverse ')):
         return True
     ssi = int(row.get('subSortIndex') or row.get('sub_sort_index') or 0)
     if ssi >= 18:
@@ -3217,6 +3231,26 @@ def _export_de_bundle_locked(
     }
 
 
+def _detect_active_reverse_vision_mux_port(db_path: Path, layout: dict[str, Any] | None) -> int | None:
+    sub_dom = str((layout or {}).get('subscription_domain') or '').strip().lower()
+    if not sub_dom:
+        return None
+    rev_state_file = db_path.parent / 'reverse-tunnel.json'
+    if not rev_state_file.is_file() or rev_state_file.is_symlink():
+        return None
+    try:
+        try:
+            import reverse_tunnel as _rev_mod
+        except ImportError:  # pragma: no cover
+            from release import reverse_tunnel as _rev_mod
+        rev_state = _rev_mod.load_reverse_state(rev_state_file)
+        if _rev_mod.has_active_vision_mux(rev_state.get('tunnels') or [], sub_domain=sub_dom):
+            return _rev_mod.REVERSE_VISION_MUX_PORT
+    except Exception:
+        return None
+    return None
+
+
 def _load_active_cascade_stream_spec(
     *,
     state_file: Path = DEFAULT_CASCADE_STATE_FILE,
@@ -3512,6 +3546,7 @@ def _set_exit_locked(
     )
 
     local_tt_sni = _detect_local_tt_mux443_sni(safe_db, web_state)
+    rev_mux_port = _detect_active_reverse_vision_mux_port(safe_db, entry_layout)
     expose_legacy = bool(web_state.get('expose_legacy_ports', False))
     stream_bytes = preview_transport.stream_config(
         entry_domain,
@@ -3521,6 +3556,7 @@ def _set_exit_locked(
         expose_legacy_ports=expose_legacy,
         trusttunnel_mux443_sni=local_tt_sni or None,
         cascade_stream_spec=None,
+        reverse_vision_mux_port=rev_mux_port,
     )
 
     tpl_raw = _read_setting(safe_db, 'xrayTemplateConfig')
@@ -4216,6 +4252,7 @@ def resync_cascade(
             raise CascadeRelayError('preview-web.json missing domain, public_address, or layout')
 
         local_tt_sni = _detect_local_tt_mux443_sni(safe_db, web_state)
+        rev_mux_port = _detect_active_reverse_vision_mux_port(safe_db, layout)
         state_v3 = load_cascade_state_v3(safe_state, db_path=safe_db, web_state=web_state)
         exits = list(state_v3.get('exits') or [])
         active_routes = _active_xhttp_routes_from_exits(exits)
@@ -4228,6 +4265,7 @@ def resync_cascade(
             expose_legacy_ports=bool(web_state.get('expose_legacy_ports', False)),
             trusttunnel_mux443_sni=local_tt_sni or None,
             cascade_stream_spec=None,
+            reverse_vision_mux_port=rev_mux_port,
         )
 
         with CascadeTransaction(
@@ -4510,6 +4548,7 @@ def _disable_cascade_locked(
             entry_ipv4 = web_state.get('public_address')
             entry_ipv6 = _read_dualstack_ipv6(dualstack_state_file)
             local_tt_sni = _detect_local_tt_mux443_sni(safe_db, web_state)
+            rev_mux_port = _detect_active_reverse_vision_mux_port(safe_db, entry_layout)
             if entry_domain and entry_ipv4 and entry_layout:
                 clean_stream = preview_transport.stream_config(
                     entry_domain,
@@ -4519,6 +4558,7 @@ def _disable_cascade_locked(
                     expose_legacy_ports=bool(web_state.get('expose_legacy_ports', False)),
                     trusttunnel_mux443_sni=local_tt_sni or None,
                     cascade_stream_spec=None,
+                    reverse_vision_mux_port=rev_mux_port,
                 )
                 stream_res = preview_transport.update_managed_stream_config(
                     clean_stream,
