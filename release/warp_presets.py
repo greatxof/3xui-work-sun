@@ -24,6 +24,7 @@ DEFAULT_PANEL_SERVICE = '3xui-work-sun.service'
 WARP_MASQUE_OUTBOUND_TAG = 'warp-masque'
 MANAGED_COMMENT_PREFIX = '3xui-work-sun:warp-preset:'
 CASCADE_COMMENT_PREFIX = '3xui-work-sun:cascade:'
+REVERSE_COMMENT_PREFIX = '3xui-work-sun:reverse:'
 
 PRESET_CATALOG = (
     {
@@ -221,6 +222,7 @@ def apply_presets_to_config(cfg: dict, preset_name: str) -> dict:
     api_rules = []
     blocked_rules = []
     preserved_managed = {}
+    reverse_rules = []
     other_rules = []
     cascade_rules = []
 
@@ -236,6 +238,12 @@ def apply_presets_to_config(cfg: dict, preset_name: str) -> dict:
         comment = rule.get('comment')
         if isinstance(comment, str) and comment.startswith(CASCADE_COMMENT_PREFIX):
             cascade_rules.append(rule)
+            continue
+        if isinstance(comment, str) and comment.startswith(REVERSE_COMMENT_PREFIX):
+            if comment == f'{REVERSE_COMMENT_PREFIX}portal-ingress-block':
+                blocked_rules.append(rule)
+            else:
+                reverse_rules.append(rule)
             continue
         out_tag = rule.get('outboundTag')
         if out_tag == 'api':
@@ -253,7 +261,7 @@ def apply_presets_to_config(cfg: dict, preset_name: str) -> dict:
         elif pid in preserved_managed:
             managed_ordered.append(preserved_managed[pid])
 
-    routing['rules'] = [*api_rules, *blocked_rules, *managed_ordered, *other_rules, *cascade_rules]
+    routing['rules'] = [*api_rules, *blocked_rules, *managed_ordered, *reverse_rules, *other_rules, *cascade_rules]
     return next_cfg
 
 

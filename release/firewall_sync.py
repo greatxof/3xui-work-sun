@@ -21,6 +21,7 @@ except ImportError:  # pragma: no cover
 DEFAULT_DB_PATH = Path('/var/lib/3xui-work-sun/x-ui.db')
 DEFAULT_WEB_STATE = Path('/var/lib/3xui-work-sun/preview-web.json')
 DEFAULT_CASCADE_STATE = Path('/etc/3xui-work-sun/cascade-exit.json')
+DEFAULT_REVERSE_STATE = Path('/var/lib/3xui-work-sun/reverse-tunnel.json')
 DEFAULT_OVPN_DIR = Path('/etc/x-ui/openvpn')
 DEFAULT_TT_DIR = Path('/etc/x-ui/trusttunnel')
 LEGACY_HY2_UNIT = Path('/etc/systemd/system/3xui-work-sun-hy2-udp443.service')
@@ -54,6 +55,7 @@ def collect_active_ports_from_host(
     db_path: Path = DEFAULT_DB_PATH,
     web_state_path: Path = DEFAULT_WEB_STATE,
     cascade_state_path: Path = DEFAULT_CASCADE_STATE,
+    reverse_state_path: Path = DEFAULT_REVERSE_STATE,
 ) -> dict:
     """Inspect host SQLite DB and state files (read-only) to build firewall port profile."""
     hy2_port = 24443
@@ -123,7 +125,31 @@ def collect_active_ports_from_host(
                     ipv6_tcp.add(port)
                 elif tag_s.startswith('CASCADE-') and port not in (80, 443, 8443, 9443, 10443):
                     extra_tcp.add(port)
+                elif tag_s.startswith('REVERSE-PUB-') and tag_s.endswith('-L4') and 30000 <= port <= 32767:
+                    extra_tcp.add(port)
         except sqlite3.Error:
+            pass
+
+    if reverse_state_path.is_file() and not reverse_state_path.is_symlink():
+        try:
+            rstate = json.loads(reverse_state_path.read_text(encoding='utf-8'))
+            for tun in rstate.get('tunnels') or ():
+                if not isinstance(tun, dict) or not tun.get('enabled', True):
+                    continue
+                if tun.get('kind') == 'publish' and tun.get('publishMode') == 'l4':
+                    lport = tun.get('listenPort')
+                    net_mode = str(tun.get('network') or 'tcp').lower()
+                    if isinstance(lport, int) and 30000 <= lport <= 32767:
+                        if 'tcp' in net_mode:
+                            extra_tcp.add(lport)
+                        if 'udp' in net_mode:
+                            extra_udp.add(lport)
+                        if ipv6_enabled:
+                            if 'tcp' in net_mode:
+                                ipv6_tcp.add(lport)
+                            if 'udp' in net_mode:
+                                ipv6_udp.add(lport)
+        except (OSError, ValueError):
             pass
 
     if cascade_state_path.is_file():
@@ -462,6 +488,7 @@ def apply_firewall(
     db_path: Path = DEFAULT_DB_PATH,
     web_state_path: Path = DEFAULT_WEB_STATE,
     cascade_state_path: Path = DEFAULT_CASCADE_STATE,
+    reverse_state_path: Path = DEFAULT_REVERSE_STATE,
     enable_service: bool = True,
     dry_run: bool = False,
     run_fn=_default_run,
@@ -472,6 +499,7 @@ def apply_firewall(
         db_path=db_path,
         web_state_path=web_state_path,
         cascade_state_path=cascade_state_path,
+        reverse_state_path=reverse_state_path,
     )
     legacy = {'removed': []} if dry_run else _cleanup_legacy_hy2_duplicates(run_fn=run_fn, which_fn=which_fn)
     fw_res = dualstack.ensure_firewall_and_forwarding(
@@ -501,6 +529,9 @@ def apply_firewall(
     }
 
 
+sync_host_firewall = apply_firewall
+
+
 def teardown_firewall(*, run_fn=_default_run, which_fn=shutil.which) -> dict:
     """Remove unified xui_work_sun firewall tables (called on service stop / uninstall)."""
     removed: list[str] = []
@@ -519,6 +550,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--db', type=Path, default=DEFAULT_DB_PATH)
     parser.add_argument('--web-state', type=Path, default=DEFAULT_WEB_STATE)
     parser.add_argument('--cascade-state', type=Path, default=DEFAULT_CASCADE_STATE)
+    parser.add_argument('--reverse-state', type=Path, default=DEFAULT_REVERSE_STATE)
     parser.add_argument('--no-enable-service', action='store_true')
     parser.add_argument('--dry-run', action='store_true')
     parser.add_argument('--json', action='store_true')
@@ -529,6 +561,7 @@ def main(argv: list[str] | None = None) -> int:
             db_path=args.db,
             web_state_path=args.web_state,
             cascade_state_path=args.cascade_state,
+            reverse_state_path=args.reverse_state,
             enable_service=not args.no_enable_service,
             dry_run=args.dry_run,
         )

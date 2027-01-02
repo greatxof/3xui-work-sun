@@ -223,7 +223,9 @@ func TestUpdateInbound_PreservesCustomAndCascadeTagsWhenTagOmitted(t *testing.T)
 	seedInboundConflict(t, "TRUSTTUNNEL-IPV6", "0.0.0.0", 28444, model.VLESS, `{"network":"tcp"}`, `{"clients":[]}`)
 
 	svc := &InboundService{}
-	for _, wantTag := range []string{"CASCADE-DE119-VLESS-REALITY-VISION", "TRUSTTUNNEL-IPV6"} {
+	seedInboundConflict(t, "REVERSE-PORTAL-VISION-MUX", "127.0.0.1", 19447, model.VLESS, `{"network":"tcp"}`, `{"clients":[]}`)
+	seedInboundConflict(t, "REVERSE-HOME1-VLESS-XHTTP-TLS", "127.0.0.1", 19510, model.VLESS, `{"network":"tcp"}`, `{"clients":[]}`)
+	for _, wantTag := range []string{"CASCADE-DE119-VLESS-REALITY-VISION", "TRUSTTUNNEL-IPV6", "REVERSE-PORTAL-VISION-MUX", "REVERSE-HOME1-VLESS-XHTTP-TLS"} {
 		var existing model.Inbound
 		if err := database.GetDB().Where("tag = ?", wantTag).First(&existing).Error; err != nil {
 			t.Fatalf("read seeded row %s: %v", wantTag, err)
@@ -261,5 +263,21 @@ func TestUpdateInbound_RejectsRenamingCascadeTag(t *testing.T) {
 	update.Tag = "in-20445-tcp"
 	if _, _, err := svc.UpdateInbound(&update); err == nil {
 		t.Fatalf("expected error when renaming CASCADE-* tag, got nil")
+	}
+}
+
+func TestUpdateInbound_RejectsRenamingReverseTag(t *testing.T) {
+	setupConflictDB(t)
+	seedInboundConflict(t, "REVERSE-PORTAL-VISION-MUX", "127.0.0.1", 19447, model.VLESS, `{"network":"tcp"}`, `{"clients":[]}`)
+
+	var existing model.Inbound
+	if err := database.GetDB().Where("tag = ?", "REVERSE-PORTAL-VISION-MUX").First(&existing).Error; err != nil {
+		t.Fatalf("read seeded row: %v", err)
+	}
+	svc := &InboundService{}
+	update := existing
+	update.Tag = "in-19447-tcp"
+	if _, _, err := svc.UpdateInbound(&update); err == nil {
+		t.Fatalf("expected error when renaming REVERSE-* tag, got nil")
 	}
 }

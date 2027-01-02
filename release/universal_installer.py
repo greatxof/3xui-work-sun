@@ -30,6 +30,7 @@ import host_platform
 import path_safety
 import recovery_journal
 import release_contract as contract
+import reverse_bridge_node
 import ru_relay
 import security_hardening
 
@@ -1083,6 +1084,8 @@ def install_systemd_templates(repo_root, *, systemd_dir=SYSTEMD_DIR):
         return []
     installed = []
     for unit in sorted(src_dir.glob('*.service')):
+        if unit.name == '3xui-work-sun-reverse-bridge.service':
+            continue
         dst = systemd_dir / unit.name
         shutil.copyfile(unit, dst)
         dst.chmod(0o644)
@@ -1263,8 +1266,12 @@ def main():
                         help='redirect external UDP 443 -> Hysteria2 UDP port (default)')
     parser.add_argument('--no-udp-443-hysteria2', dest='udp_443_hysteria2', action='store_false',
                         help='disable external UDP 443 redirect for Hysteria2')
-    parser.add_argument('--role', choices=('server', 'ru-relay'), default='server',
-                        help='node role: server (full panel + VPN) or ru-relay (lightweight :443 TCP/UDP transit)')
+    parser.add_argument('--role', choices=('server', 'ru-relay', 'reverse-bridge'), default='server',
+                        help='node role: server (full panel + VPN), ru-relay (:443 transit), or reverse-bridge (NAT bridge)')
+    parser.add_argument('--bundle', '--reverse-bundle', dest='reverse_bundle',
+                        help='bridge pairing bundle (bridge-bundle.json or "-" for stdin) for --role reverse-bridge')
+    parser.add_argument('--xray-archive', type=Path, default=None,
+                        help='optional local verified Xray-core v26.11.9 .zip archive for --role reverse-bridge')
     parser.add_argument('--upstream',
                         help='upstream server host[:port] for --role ru-relay (e.g. vpn.example.com:443)')
     parser.add_argument('--relay-trusttunnel', action='store_true', default=False,
@@ -1299,6 +1306,19 @@ def main():
             listen_v6=args.public_bind_ipv6,
             relay_udp_443=bool(args.udp_443_hysteria2),
             relay_trusttunnel=bool(args.relay_trusttunnel),
+            dry_run=bool(args.dry_run),
+        )
+        print(json.dumps(res, indent=2))
+        return
+
+    if args.role == 'reverse-bridge':
+        if not args.reverse_bundle:
+            raise ValueError('--role reverse-bridge requires --bundle <bridge-bundle.json>')
+        res = reverse_bridge_node.install_reverse_bridge(
+            bundle_arg=args.reverse_bundle,
+            repo_root=repo_root,
+            manifest_path=args.manifest,
+            xray_archive=args.xray_archive,
             dry_run=bool(args.dry_run),
         )
         print(json.dumps(res, indent=2))

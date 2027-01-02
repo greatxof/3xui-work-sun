@@ -167,6 +167,7 @@ def collect_full_summary(
     installed_rec = _read_json_safe(ddir / 'installed-release.json')
     core_state = _read_json_safe(ddir / 'xray-core-state.json')
     dualstack_state = _read_json_safe(ddir / 'dualstack-state.json')
+    reverse_state = _read_json_safe(ddir / 'reverse-tunnel.json')
     manifest = _read_json_safe(odir / 'release-manifest.json')
     cascade_state = _read_json_safe(Path(cascade_state_file))
 
@@ -275,8 +276,18 @@ def collect_full_summary(
     ipv6_enabled = bool(dualstack_state.get('ipv6_enabled') or dualstack_state.get('enabled'))
     ipv6_addr = str(dualstack_state.get('public_ipv6') or '').strip()
 
-    exits = cascade_state.get('exits') if isinstance(cascade_state.get('exits'), dict) else {}
-    cascade_summary = f'Активен ({len(exits)} вых.)' if exits else 'Standalone (прямой)'
+    exits = cascade_state.get('exits')
+    if isinstance(exits, list):
+        active_ex_cnt = sum(1 for e in exits if isinstance(e, dict) and e.get('enabled', True))
+        cascade_summary = f'Активен ({active_ex_cnt} вых.)' if active_ex_cnt else 'Standalone (прямой)'
+    elif isinstance(exits, dict) and exits:
+        cascade_summary = f'Активен ({len(exits)} вых.)'
+    else:
+        cascade_summary = 'Standalone (прямой)'
+
+    rev_tunnels = reverse_state.get('tunnels') if isinstance(reverse_state.get('tunnels'), list) else []
+    active_rev = sum(1 for t in rev_tunnels if isinstance(t, dict) and t.get('enabled', True))
+    reverse_summary = f'Активен ({active_rev} тун.)' if active_rev else 'Нет активных туннелей'
 
     default_files = (
         ('OpenVPN (.ovpn)', Path('/root/starter-openvpn.ovpn')),
@@ -312,6 +323,7 @@ def collect_full_summary(
         'ipv6_enabled': ipv6_enabled,
         'ipv6_address': ipv6_addr,
         'cascade_summary': cascade_summary,
+        'reverse_summary': reverse_summary,
         'panel_service': panel_service,
         'opt_dir': str(odir),
         'data_dir': str(ddir),
@@ -446,6 +458,12 @@ def render_summary_card(
         f"{net_mode}  |  {summary.get('cascade_summary', 'Standalone')}",
         key_w=key_w, inner_width=inner_w, use_color=use_color,
     ))
+    if summary.get('reverse_summary') and summary.get('reverse_summary') != 'Нет активных туннелей':
+        lines.append(_kv_row(
+            'Reverse Tunnel',
+            str(summary['reverse_summary']),
+            key_w=key_w, inner_width=inner_w, use_color=use_color, val_color=_BOLD + _GREEN,
+        ))
 
     # Section 3: Subscriptions & Saved files
     sub_urls = summary.get('subscription_urls') or {}

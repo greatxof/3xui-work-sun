@@ -2,6 +2,33 @@
 
 Все заметные изменения проекта `3xui-work-sun` фиксируются в этом файле.
 
+## [v1.16.0] — 2027-01-02
+
+### Added
+- **Нативная подсистема обратного туннеля — Reverse Tunnel (`ADR-030`, `release/reverse_tunnel.py`, `release/reverse_bridge_node.py`):**
+  - Реализованы два боевых сценария поверх штатного **`xray-core v26.11.9` VLESS Simple Reverse Proxy** (`clients[].reverse` + `outbounds[].settings.reverse`) без добавления сторонних бинарников (`H05`) и без изменения 24 прикладных таблиц SQLite (`SCHEMA_CONTRACT_VERSION = 1`):
+    1. **`Reverse Exit` (выход в интернет через узел за NAT/CGNAT):** удалённый узел сам подключается к публичному серверу Portal, создавая выделенные клиентские инбаунды `REVERSE-<SLUG>-VLESS-XHTTP-TLS` и `REVERSE-<SLUG>-VLESS-REALITY-VISION` (`SubSortIndex 58..97`, пресеты `ru-direct` / `full`, до 20 слотов `slot 0..19`).
+    2. **`Reverse Publish` (проброс сервисов из-за NAT):** публикация локального HTTP/WebSocket-сервиса наружу по `https://<main_domain>/pub-<slug>/` (через `0600` сниппет `/etc/3xui-work-sun/reverse-server.conf` с `access_log off;` и пробросом `Host`, `X-Forwarded-Proto`, `Upgrade`/`Connection`) либо сырого L4-порта в безопасном диапазоне `30000..32767` (`tcp`, `udp`, `tcp,udp`, ниже эфемерного диапазона Linux `32768..60999`) с автосинхронизацией `nftables`/`ufw` в `release/firewall_sync.py`.
+  - **Парный транспорт `:443` без коллизии с клиентским `P3 REALITY` и нулевой режим при 0 туннелей:**
+    - `Primary`: `VLESS-XHTTP-TLS` на `https://<main_domain>/assets/rx-<slug>-<12hex>/` → `127.0.0.1:(19510+slot)`.
+    - `Fallback`: `VLESS-REALITY-VISION` на `<sub_domain>:443` через единый мультиплексор `REVERSE-PORTAL-VISION-MUX` (`127.0.0.1:19447`, `xver: 1`, `dest: "127.0.0.1:19444"`) с прозрачным fallback легитимных запросов подписок в зеркальный `<sub_domain>` блок на `127.0.0.1:19444` (строго без `panel-gate`, `panel_locations` и `reverse-server.conf`). При `0` активных Vision-туннелей (в том числе после `--upgrade` с `v1.15.1`) `Nginx stream` маршрутизирует `<sub_domain>:443 → 127.0.0.1:18443` напрямую; при `>= 1` активном туннеле включается `upstream reverse_sub_vision_backend` (`127.0.0.1:19447` + `backup 127.0.0.1:18443`). В single-domain режиме без `<sub_domain>` автоматически используется `XHTTP-only`.
+  - **Двусторонняя Zero-Trust защита от SSRF и бокового перемещения:**
+    - На **Portal**: высокоприоритетное правило `3xui-work-sun:reverse:portal-ingress-block` (`REVERSE-PORTAL-VISION-MUX` + `REVERSE-PORTAL-*` → `outboundTag: "blocked"`) блокирует любой прямой ingress-трафик от скомпрометированного Bridge к `127.0.0.1` и интернету, не затрагивая обратный управляющий канал `vless.Reverse`; все сервисные `REVERSE-PORTAL-*` и `REVERSE-PUB-*` инбаунды жёстко исключены из всех форматов подписок (`panel-src/internal/sub/service.go`, `ExcludeFromSub`).
+    - На **Bridge**: разделены `direct-exit` (блокировка `127.0.0.0/8`, `::1/128`, RFC1918, CGNAT, link-local/cloud metadata `169.254.0.0/16`, multicast через `freedom.finalRules`) и точечный `direct-publish-<slug>` (`redirect: "<target_ip>:<target_port>"` + whitelist-only `finalRules` строго на `(target_ip, target_port, network)` с финальным `block`).
+  - **CLI и легковесная роль `--role reverse-bridge`:**
+    - Добавлена секция CLI `sudo 3xui-work-sun reverse {add-exit|add-publish|status|export-bridge|enable|disable|delete|resync|doctor|test} [--json]`.
+    - Добавлена автономная роль `quick-install.sh --role reverse-bridge --bundle <file>` (`configs/systemd/3xui-work-sun-reverse-bridge.service` с `DynamicUser=yes`, `NoNewPrivileges=yes`, `ProtectSystem=strict` и H05-верификацией `xray-core v26.11.9` для `linux/amd64` и `linux/arm64`) и полная очистка в `uninstall.sh`.
+  - **Документация и тесты:**
+    - Добавлены практические руководства [`docs/REVERSE_TUNNEL.md`](docs/REVERSE_TUNNEL.md) и [`docs/REVERSE_TUNNEL.en.md`](docs/REVERSE_TUNNEL.en.md).
+    - Добавлен живой in-process loopback E2E-тест `Portal ↔ Bridge` на `xray-core v26.11.9` (`panel-src/internal/xray/reverse_e2e_test.go`), тест фильтрации подписок (`panel-src/internal/sub/service_reverse_filter_test.go`), сьюты `tests/release/test_reverse_tunnel.py` и `tests/release/test_reverse_bridge_role.py`, а также живой прогон Nginx `/pub-app1/` + WebSocket + `19447/18443` stream failover на Debian 13, Ubuntu 24.04 LTS и Ubuntu 26.04 LTS в `core-ci.yml`.
+
+### Changed
+- **Координация с Multi-Exit Cascade, WARP, `UpdateInbound`, `preflight` и `rollback`:**
+  - `release/cascade_relay.py` и `release/reverse_tunnel.py` аддитивно синхронизируют `burstObservatory.subjectSelector` (`["exit-", "rev-out-"]`) и сохраняют `reverse_vision_mux_port` при обновлении `stream_config`.
+  - `release/warp_presets.py` сохраняет правила `3xui-work-sun:reverse:*` при применении/сбросе пресетов `warp-masque`.
+  - `panel-src/internal/web/service/inbound.go` (`UpdateInbound`) защищает системные теги `REVERSE-*` наравне с `CASCADE-*`.
+  - `release/xray_preflight.py` валидирует `dokodemo-door` для `REVERSE-PUB-*` и `reverse.tag` у VLESS-клиентов; `release/panel_rollback.py` сохраняет и восстанавливает `reverse-tunnel.json` (создавая пустой `0600` `reverse-server.conf` при откате на снапшоты `< v1.16.0`), а `universal_installer.py` блокирует даунгрейд `< v1.16.0` при наличии активных обратных туннелей до их удаления.
+
 ## [v1.15.1] — 2026-12-29
 
 ### Fixed

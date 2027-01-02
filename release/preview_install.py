@@ -38,6 +38,7 @@ import preview_vpn_inbounds as vpn
 import net_dualstack as dualstack
 import panel_gate
 import recovery_journal
+import reverse_tunnel
 import sub_sort_order
 import udp_443_redirect
 import upgrade_candidate as ownership
@@ -161,6 +162,7 @@ def nginx_config(domain, port, sandbox=None, subscriptions=None, transports=Fals
     gate_dir = Path(gate_etc_dir) if gate_etc_dir is not None else panel_gate.DEFAULT_ETC_DIR
     gate_http_inc = (gate_dir / panel_gate.DEFAULT_HTTP_SNIPPET_NAME).as_posix()
     gate_server_inc = (gate_dir / panel_gate.DEFAULT_SERVER_SNIPPET_NAME).as_posix()
+    reverse_server_inc = (gate_dir / reverse_tunnel.DEFAULT_REVERSE_SERVER_SNIPPET_NAME).as_posix()
     config = (f'''# Managed by 3xui-work-sun; do not edit manually.
 server {{
     listen {port};
@@ -195,6 +197,7 @@ server {{
     }}
 '''
         config += f'''
+map $http_upgrade $preview_connection_upgrade {{ default upgrade; '' close; }}
 include {gate_http_inc};
 server {{
     listen 127.0.0.1:18443 ssl;
@@ -207,6 +210,7 @@ server {{
     {locations}
     {site_extra}
     {site_root}
+    include {reverse_server_inc};
     location ~ (^|/)\\. {{ return 404; }}
     location / {{ return 404; }}
 }}
@@ -568,6 +572,7 @@ def publish(domain, port, html, sandbox=None, subscriptions=None, transports=Fal
                 data_dir=DATA,
                 etc_dir=eff_gate_etc,
             )
+            reverse_tunnel.ensure_empty_reverse_snippet(etc_dir=eff_gate_etc)
         atomic(WEB, html, 0o644)
         replaced.append((WEB, oldweb, html))
         atomic(NGINX, newconfig, 0o644)

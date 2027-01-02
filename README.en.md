@@ -8,9 +8,9 @@
 ![Arch](https://img.shields.io/badge/arch-linux%2Famd64%20%7C%20linux%2Farm64-brightgreen)
 [![License](https://img.shields.io/github/license/greatxof/3xui-work-sun)](LICENSE)
 
-> 🇷🇺 **Русская документация:** [README.md](README.md) · 🤖 **MCP Server Guide (`/panel/api/mcp`):** [docs/MCP.en.md](docs/MCP.en.md) ([RU](docs/MCP.md))
+> 🇷🇺 **Русская документация:** [README.md](README.md) · 🔁 **Reverse Tunnel Guide (`ADR-030`):** [docs/REVERSE_TUNNEL.en.md](docs/REVERSE_TUNNEL.en.md) ([RU](docs/REVERSE_TUNNEL.md)) · 🤖 **MCP Server Guide (`/panel/api/mcp`):** [docs/MCP.en.md](docs/MCP.en.md) ([RU](docs/MCP.md))
 
-Standalone, production-hardened VPN/Proxy server stack **v1.15.0** (panel contract **`3.12.0-work-sun`**) for **Debian 13 (`trixie`)**, **Ubuntu 24.04 LTS (`noble`)**, and **Ubuntu 26.04 LTS (`resolute`)** (`systemd`, **`linux/amd64` & `linux/arm64`**).
+Standalone, production-hardened VPN/Proxy server stack **v1.16.0** (panel contract **`3.12.0-work-sun`**) for **Debian 13 (`trixie`)**, **Ubuntu 24.04 LTS (`noble`)**, and **Ubuntu 26.04 LTS (`resolute`)** (`systemd`, **`linux/amd64` & `linux/arm64`**).
 
 Deployed with a single command (`quick-install.sh`), `3xui-work-sun` integrates:
 - a customized `3x-ui` panel built with **Go `1.27.5`** (`CGO_ENABLED=0`, Pure-Go SQLite `modernc.org/sqlite` — fully static `ELF64` binaries with zero `glibc` runtime coupling);
@@ -18,14 +18,14 @@ Deployed with a single command (`quick-install.sh`), `3xui-work-sun` integrates:
 - strict two-domain **`Nginx`** (adaptive HTTP/2 for Nginx `1.24–1.28`) + Let's Encrypt SAN TLS + L4 `stream ssl_preread` `:443` multiplexer + live `Self-Steal` decoy, **5 offline single-file HTML5 web placeholders**, and **Stealth Panel Gate (`ADR-029`)** — stock Nginx knock-cookie access (`/auth/login?<K>=<V>` → `HttpOnly; Secure; SameSite=Lax` cookie, strict `404` for unauthenticated external requests);
 - unified persistent firewall service `3xui-work-sun-firewall.service` (`nftables + ufw`);
 - **9 starter protocols out of the box** (12 IPv4 inbounds including the 4-profile `TrustTunnel v1.3.1` anti-DPI suite + **5 dedicated IPv6 inbounds** when `--ipv6 enable` is active);
-- native **Multi-Exit Cascade** (`1 Entry → up to 8 Exits`, `/panel/cascade`) and a lightweight stateless transit relay (`--role ru-relay`);
+- native **Multi-Exit Cascade** (`1 Entry → up to 8 Exits`, `/panel/cascade`), native **Reverse Tunnel (`ADR-030`)** (`Reverse Exit` via NAT/CGNAT bridges + `Reverse Publish` HTTPS/WebSocket/L4 + standalone `--role reverse-bridge`), and a lightweight stateless transit relay (`--role ru-relay`);
 - **`Ed25519 + SHA-256`** signed release manifests (`H05` contract) and an opt-in loopback-isolated **MCP server** (`/panel/api/mcp`).
 
 Repository: `https://github.com/greatxof/3xui-work-sun` (independent public repository stripped of upstream sponsor banners and telemetry; no `GH_TOKEN` or SSH keys required to install).
 
 ---
 
-## ⚡ Operational Cheat Sheet (`v1.15.0`)
+## ⚡ Operational Cheat Sheet (`v1.16.0`)
 
 *(All examples use reserved RFC placeholders: `example.com`, `sub.example.com`, `198.51.100.10`, `2001:db8::10`).*
 
@@ -45,15 +45,15 @@ curl -fsSLO https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-
 bash quick-install.sh --domain example.com --sub-domain sub.example.com --dry-run
 ```
 
-### 2. Upgrade to `v1.15.0` (`--upgrade`)
+### 2. Upgrade to `v1.16.0` (`--upgrade`)
 
 > [!IMPORTANT]
-> For cascade topologies (**Entry → Exit**), always upgrade **Exit nodes first**, then the **Entry node**. Upgrades run inside an SSH-resilient detached worker with pre-flight `Ed25519 + SHA-256` verification, an online SQLite `VACUUM INTO` backup, and idempotent migrations. On existing `<= v1.14.0` hosts, Stealth Panel Gate is initialized in pass-through mode (`enabled: false`) during `--upgrade` so existing access is preserved; enable it anytime with `sudo 3xui-work-sun security panel-gate enable`.
+> For cascade topologies (**Entry → Exit**), always upgrade **Exit nodes first**, then the **Entry node**. Upgrades run inside an SSH-resilient detached worker with pre-flight `Ed25519 + SHA-256` verification, an online SQLite `VACUUM INTO` backup, and idempotent migrations (preserving zero-mode `<sub_domain>:443 → 18443` when 0 reverse tunnels exist). On existing `<= v1.14.0` hosts, Stealth Panel Gate is initialized in pass-through mode (`enabled: false`) during `--upgrade` so existing access is preserved; enable it anytime with `sudo 3xui-work-sun security panel-gate enable`.
 
 ```bash
-# Idempotent fail-closed upgrade pinned to v1.15.0:
+# Idempotent fail-closed upgrade pinned to v1.16.0:
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
-  --upgrade --version v1.15.0
+  --upgrade --version v1.16.0
 
 # Manage Stealth Panel Gate (Knock-Cookie Access, ADR-029):
 sudo 3xui-work-sun security panel-gate status
@@ -114,7 +114,7 @@ sudo 3xui-work-sun uninstall --full --yes
 
 ---
 
-## 📦 Pinned Stack & Supported Platforms (`v1.15.0`)
+## 📦 Pinned Stack & Supported Platforms (`v1.16.0`)
 
 | Component / Layer | Version / Contract | Details |
 |---|---|---|
@@ -156,6 +156,7 @@ sudo 3xui-work-sun uninstall --full --yes
 
 - **Multi-Exit Cascade (`release/cascade_relay.py`, UI `/panel/cascade`, `1 Entry → up to 8 Exits`):** pairs up to 8 independent Exit servers (`cascade-state-v3`, `slot 0..7`) without disabling local inbounds. Uses simultaneous SNI-collision-free `:443` trunks (`vless-tls-xhttp` + `vless-reality-vision` under fail-closed `burstObservatory`), dedicated `CASCADE-<SLUG>-*` inbounds (including native `CASCADE-<SLUG>-TRUSTTUNNEL` via TT-B `[forward_protocol.socks5]` → Xray loopback `127.0.0.1:(62900+id)` `auth=password`), `Entry + Exit` loop prevention (`--allow-on-entry`), bundle-free `cascade update-exit`, and all-or-nothing `CascadeTransaction`.
 - **Stateless RU-Relay (`--role ru-relay`, `release/ru_relay.py`):** lightweight L4 `Nginx stream` TCP/UDP `:443` (plus optional `--relay-trusttunnel` for `28443/28445/28446`) forwarder to `--upstream 198.51.100.10:443` with zero panel, DB, or ACME footprint.
+- **Reverse Tunnel (`release/reverse_tunnel.py`, `--role reverse-bridge`, `ADR-030`, [docs/REVERSE_TUNNEL.en.md](docs/REVERSE_TUNNEL.en.md)):** native `xray-core v26.11.9` VLESS Simple Reverse Proxy over paired `:443` transports (`VLESS-XHTTP-TLS` `/assets/rx-<slug>-<12hex>/` + `VLESS-REALITY-VISION` on `<sub_domain>:443` via `127.0.0.1:19447` with zero-mode stream bypass when 0 tunnels exist): outbound internet routing via NAT/CGNAT nodes (`Reverse Exit`, `SubSortIndex 58..97`), local service exposure (`Reverse Publish`: `https://<main_domain>/pub-<slug>/` with WebSocket or L4 `30000..32767` `tcp`/`udp`/`tcp,udp`), two-way Zero-Trust (`portal-ingress-block` + `freedom.finalRules`), and one-command bridge deployment via `quick-install.sh --role reverse-bridge --bundle <file>`.
 
 ### 3. Opt-In WARP (`warp_presets`), JSON Subscriptions (`udphop`, `xdns`, Balancers) & Two-Domain Nginx
 
@@ -195,6 +196,7 @@ ssh -N -L 127.0.0.1:2053:127.0.0.1:<web_port> root@198.51.100.10
 
 ## 📚 Documentation Index
 
+- **Reverse Tunnel Guide (`ADR-030`)**: **[docs/REVERSE_TUNNEL.en.md](docs/REVERSE_TUNNEL.en.md)** (Russian: **[docs/REVERSE_TUNNEL.md](docs/REVERSE_TUNNEL.md)**)
 - **MCP Server Guide (`/panel/api/mcp`)**: **[docs/MCP.en.md](docs/MCP.en.md)** (Russian: **[docs/MCP.md](docs/MCP.md)**)
 - **Russian Overview & Full CLI Reference**: [README.md](README.md)
 - **Architecture, ADR, Deploy & Security**: [ARCHITECTURE.md](ARCHITECTURE.md), [DECISIONS.md](DECISIONS.md), [DEPLOY.md](DEPLOY.md), [SECURITY.md](SECURITY.md), [TESTING.md](TESTING.md), [SETUP.md](SETUP.md)

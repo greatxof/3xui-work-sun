@@ -95,6 +95,7 @@ server {{
         proxy_set_header Connection $preview_connection_upgrade;
         proxy_cookie_flags ~ secure httponly samesite=lax;
     }}
+    include /etc/3xui-work-sun/reverse-server.conf;
 
     location ~ (^|/)\. {{ return 404; }}
     location / {{ return 404; }}
@@ -208,6 +209,54 @@ server {{
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $preview_connection_upgrade;
         proxy_cookie_flags ~ secure httponly samesite=lax;
+    }}
+    include /etc/3xui-work-sun/reverse-server.conf;
+
+    location ~ (^|/)\. {{ return 404; }}
+    location / {{ return 404; }}
+}}
+
+server {{
+    listen 127.0.0.1:{COVER_PORT} ssl proxy_protocol;
+    http2 on;
+    port_in_redirect off;
+    server_name {SUB_DOMAIN};
+    ssl_certificate {CERT_PATH};
+    ssl_certificate_key {KEY_PATH};
+    set_real_ip_from 127.0.0.1;
+    real_ip_header proxy_protocol;
+    autoindex off;
+    access_log off;
+    error_log /dev/null crit;
+    if ($ssl_server_name != {SUB_DOMAIN}) {{ return 421; }}
+    if ($host != {SUB_DOMAIN}) {{ return 421; }}
+
+    add_header Referrer-Policy no-referrer always;
+    add_header Cache-Control no-store always;
+
+    location ^~ /sub/ {{
+        proxy_pass http://127.0.0.1:{SUBSCRIPTION_PORT};
+        proxy_cache off;
+        proxy_set_header Host {SUB_DOMAIN};
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+    }}
+    location ^~ /json/ {{
+        proxy_pass http://127.0.0.1:{SUBSCRIPTION_PORT};
+        proxy_cache off;
+        proxy_set_header Host {SUB_DOMAIN};
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+    }}
+    location ^~ /clash/ {{
+        proxy_pass http://127.0.0.1:{SUBSCRIPTION_PORT};
+        proxy_cache off;
+        proxy_set_header Host {SUB_DOMAIN};
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
     }}
 
     location ~ (^|/)\. {{ return 404; }}

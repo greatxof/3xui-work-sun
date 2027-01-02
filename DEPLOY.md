@@ -10,8 +10,9 @@
 |---|---|---|
 | **Local Dev** | Linux / macOS / Windows (WSL2 / PowerShell) | Разработка кода `panel-src/`, `release/`, `web/`, запуск оффлайн unit-тестов, статического анализа и локальная сборка артефактов. Без мутации хостового `systemd`/`nftables`. |
 | **Lab / Staging VM** | Одноразовая VM **Debian 13 (`trixie`)**, **Ubuntu 24.04 LTS (`noble`)** или **Ubuntu 26.04 LTS (`resolute`)** (`amd64` / `arm64`) | Предрелизная проверка `quick-install.sh`, `--upgrade`, `--ipv6 enable`, `SafeUpdater` (`H04`), матрицы MTU и аварийного восстановления до выкатки на боевые узлы. |
-| **Production VPS (`server`)** | **Debian 13 (`trixie`)**, **Ubuntu 24.04 LTS (`noble`)** или **Ubuntu 26.04 LTS (`resolute`)** (`systemd`, `amd64` или `arm64`, `>= 512 MiB` свободно на диске, `>= 128 MiB` RAM) | Боевой VPN-сервер с публичным IPv4 (и опционально глобальным IPv6 `/64`), двумя DNS-записями (`MAIN_DOMAIN` и `SUB_DOMAIN`), ACME TLS, панелью `x-ui`, единым персистентным фаерволом `3xui-work-sun-firewall.service` (`nftables` + `ufw`) и 9 базовыми протоколами (12 стартовых IPv4 инбаундов при `suite` / 9 при `single`, плюс 5 IPv6 при `--ipv6 enable` = до 17 инбаундов). |
+| **Production VPS (`server`)** | **Debian 13 (`trixie`)**, **Ubuntu 24.04 LTS (`noble`)** или **Ubuntu 26.04 LTS (`resolute`)** (`systemd`, `amd64` или `arm64`, `>= 512 MiB` свободно на диске, `>= 128 MiB` RAM) | Боевой VPN-сервер с публичным IPv4 (и опционально глобальным IPv6 `/64`), двумя DNS-записями (`MAIN_DOMAIN` и `SUB_DOMAIN`), ACME TLS, панелью `x-ui`, единым персистентный фаерволом `3xui-work-sun-firewall.service` (`nftables` + `ufw`), подсистемой обратных туннелей (`Portal`) и 9 базовыми протоколами (12 стартовых IPv4 инбаундов при `suite` / 9 при `single`, плюс 5 IPv6 при `--ipv6 enable` = до 17 инбаундов). |
 | **RU-Relay Node (`ru-relay`)** | **Debian 13 (`trixie`)** / **Ubuntu 24.04 LTS** / **Ubuntu 26.04 LTS** (`systemd`) | Минимальный транзитный ретранслятор TCP/UDP `:443` (`Nginx stream`) перед зарубежным `Production VPS` без локальной панели, БД и сертификатов. |
+| **Reverse Bridge Node (`reverse-bridge`)** | **Debian 13 (`trixie`)** / **Ubuntu 24.04 LTS** / **Ubuntu 26.04 LTS** (`systemd`, `amd64` или `arm64`, за NAT/CGNAT) | Автономный легковесный узел-мост (`3xui-work-sun-reverse-bridge.service` + верифицированный по H05 `xray-core v26.11.9`, без панели, Nginx, SQLite и входящих портов), сам устанавливающий исходящие соединения на `:443` публичного `Portal` для сценариев `Reverse Exit` и `Reverse Publish`. |
 
 ---
 
@@ -119,9 +120,15 @@ sudo 3xui-work-sun cascade export-bundle --out /root/exit-cascade-bundle.json
 sudo 3xui-work-sun cascade set-exit --bundle /root/exit-cascade-bundle.json --exit-id eu1 --label "EU-1" --ip-family ipv4 --routing-preset ru-direct --json
 sudo 3xui-work-sun cascade update-exit --exit-id eu1 --with-hysteria2 --json
 
-# 6. Развёртывание лёгкого транзитного узла (RU-Relay):
+# 6. Развёртывание лёгкого транзитного узла (RU-Relay) или узла обратного моста за NAT/CGNAT (Reverse Bridge, v1.16.0):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
   --role ru-relay --domain relay.example.com --upstream 198.51.100.10:443 --relay-trusttunnel
+
+# На Portal VPS: создать Reverse Exit (или Reverse Publish) и экспортировать 0600 бандл для Bridge:
+sudo 3xui-work-sun reverse add-exit --id home1 --label "Home Exit" --routing-preset ru-direct --out-dir /root/reverse-bridge-home1 --json
+# На удалённом Bridge-узле за NAT/CGNAT: развернуть автономный сервис моста с H05-проверкой xray-core:
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
+  --role reverse-bridge --bundle /root/bridge-bundle-home1.json
 
 # 7. Пост-деплойная верификация целостности установленного релиза (H05) на VPS:
 python3 /opt/3xui-work-sun/scripts/verify_release_consistency.py \
@@ -228,6 +235,8 @@ curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-i
 
 | Версия | Дата | Ключевые изменения деплоя и решённые эксплуатационные проблемы |
 |---|---|---|
+| **`v1.16.0`** | `2027-01-02` | **Нативная подсистема обратного туннеля — Reverse Tunnel (`ADR-030`, `release/reverse_tunnel.py`, `release/reverse_bridge_node.py`, панель `3.12.0-work-sun`, `xray-core v26.11.9`):** `Reverse Exit` (`SubSortIndex 58..97`, до 20 слотов) и `Reverse Publish` (`https://<main_domain>/pub-<slug>/` с WebSocket + внешний L4 `30000..32767` `tcp`/`udp`/`tcp,udp`), парный транспорт `:443` (`VLESS-XHTTP-TLS` + `VLESS-REALITY-VISION` mux `19447` с нулевым режимом `<sub_domain>:443 -> 18443` при `0` туннелях и изолированным `<sub_domain>` на `19444`), двусторонняя Zero-Trust защита (`portal-ingress-block` + `freedom.finalRules`), автономная роль `quick-install.sh --role reverse-bridge --bundle <file>` (`3xui-work-sun-reverse-bridge.service` с H05-верификацией `xray-core` `amd64`/`arm64`), живой E2E тест `Portal ↔ Bridge` и живой Nginx/stream-прогон на 3 ОС в `core-ci.yml`. |
+| **`v1.15.1`** | `2026-12-29` | Фикс целостности `/var/lib/3xui-work-sun/xray-core-state.json` + `.integrity.json` при обновлении ядра Xray из веб-панели (`writeVerifiedJSONFile()`, `CGO_ENABLED=0`, сохранение метаданных `xray_core_manager.py` и кросс-тест Go ↔ Python). |
 | **`v1.15.0`** | `2026-12-28` | **«Панель, которой нет» — Stealth Panel Gate (`ADR-029`, `release/panel_gate.py`, панель `3.12.0-work-sun`, `xray-core v26.11.9`):** скрытие панели на штатном Nginx (`18443`/`19444`, `return 404;` без cookie), вход по `/auth/login?<K>=<V>` → `302` + `HttpOnly; Secure; SameSite=Lax` cookie (`Path=/<panel_segment>`, TTL 30 дн.), 4 независимых 16-символьных Base62-секрета в `0600`-сниппетах `/etc/3xui-work-sun/panel-gate-{http,server}.conf` и `/var/lib/3xui-work-sun/panel-gate.json`, CLI `3xui-work-sun security panel-gate {status\|show\|enable\|disable\|rotate}`, pass-through на `--upgrade` с `<= v1.14.0`, необрезаемый вывод секретной ссылки в `install_ui.py`/`info` и живой HTTPS-прогон Nginx на 3 ОС в `core-ci.yml`. |
 | **`v1.14.0`** | `2026-12-23` | Выборочный бэкпорт `MHSanaei/3x-ui` `v3.12.0` + `v3.13.0` (`ADR-028`, контракт панели `3.12.0-work-sun` с обратной совместимостью `3.11.0-work-sun`, `Go 1.27.5`, `xray-core` строго `v26.11.9`): auth/session/DoS/SSRF hardening, безобрывные WireGuard peer updates и VLESS Vision `testseed` фиксы, opt-in loopback MCP `/panel/api/mcp` с Nginx WAN `404` guard (включая авто-инъекцию при `--upgrade`) и H05-блокировкой мутаций бинарников, фикс схемы `udphop` (`intervalRemote`) с no-op авто-миграцией в SQLite/Go и бюджетом `8 MiB` на ответ подписки. |
 | **`v1.13.3`** | `2026-12-22` | Хотфикс синхронизации явного `--manifest` (`.sig`) в `/opt/3xui-work-sun/` при чистой установке с `--version` и совместимость `awk` с `mawk` в `uninstall.sh` на Ubuntu 24.04/26.04 LTS. |

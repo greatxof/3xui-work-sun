@@ -108,7 +108,7 @@ printf '<!doctype html><title>dev</title>\n' > panel-src/internal/web/dist/index
   ```bash
   python3 scripts/generate_release_manifest.py \
     --status CANDIDATE \
-    --release-tag v1.11.1 \
+    --release-tag v1.16.0 \
     --sign-key /path/outside/repo/release-signing-key.pem
   ```
   *Модуль `release/release_contract.py` автоматически заблокирует попытку подписания, если приватный ключ лежит внутри репозитория.*

@@ -572,6 +572,7 @@ def migrate_legacy_host(
         nginx_sha_healed = False
         nginx_mcp_guarded = False
         panel_gate_res = None
+        reverse_wiring_res = None
         firewall_healed = None
         orphans_cleaned = None
         finalmask_migrated = None
@@ -597,6 +598,20 @@ def migrate_legacy_host(
                 )
             except Exception as pg_exc:
                 panel_gate_res = {'status': 'warn', 'changed': False, 'error': str(pg_exc)}
+            try:
+                import reverse_tunnel as reverse_tunnel_mod
+            except ImportError:  # pragma: no cover
+                from release import reverse_tunnel as reverse_tunnel_mod
+            try:
+                reverse_wiring_res = reverse_tunnel_mod.ensure_upgrade_reverse_wiring(
+                    data_dir=target_data,
+                    etc_dir=_join_root(rp, 'etc/3xui-work-sun'),
+                    nginx_conf=target_nginx,
+                    run_cmd=cmd_runner,
+                    skip_service_ops=skip_service_ops,
+                )
+            except Exception as rv_exc:
+                reverse_wiring_res = {'status': 'warn', 'changed': False, 'error': str(rv_exc)}
             nginx_sha_healed = _sync_web_state_nginx_sha(target_data / 'preview-web.json', target_nginx)
             try:
                 import finalmask_presets
@@ -631,6 +646,7 @@ def migrate_legacy_host(
             'nginxShaHealed': nginx_sha_healed,
             'nginxMcpGuarded': nginx_mcp_guarded,
             'panelGate': panel_gate_res,
+            'reverseTunnelWiring': reverse_wiring_res,
             'finalmaskMigrated': finalmask_migrated,
             'orphansCleaned': orphans_cleaned,
             'firewallHealed': firewall_healed,
