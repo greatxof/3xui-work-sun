@@ -46,12 +46,12 @@
 
 ---
 
-## 3. Текущее состояние проекта (Handoff — смена `2027-01-02` / минорный релиз `v1.16.0`, Фаза 1 `CANDIDATE`)
+## 3. Текущее состояние проекта (Handoff — смена `2027-01-02` / минорный релиз `v1.16.0`, `RELEASED`)
 
-- **Актуальная ветка разработки:** `feat/v1.16.0-reverse-tunnel` (ответвлена от `main` @ `v1.15.1` / `58adadc`; контрольная точка Фазы 1 перед слиянием PR в `main` и публикацией тега `v1.16.0`).
-- **Последний опубликованный `RELEASED`-релиз в `main`:** `v1.15.1` (`releaseStatus: "RELEASED"`, панель `3.12.0-work-sun`, `Go 1.27.5`, `xray-core` строго `v26.11.9`); в ветке `feat/v1.16.0-reverse-tunnel` подготовлен и подписан Ed25519 `CANDIDATE`-манифест для **`v1.16.0`** (`ADR-030`, 107 файлов в `releaseFiles`).
-- **Актуальный боевой/контрольный стенд оператора:** только `pol` (остаётся на `v1.15.0`, Stealth Panel Gate пока выключен; строго hands-off без явной команды; реальные домены и IP в репозиторий не записываются).
-- **Что сделано в текущей смене (`v1.16.0`, `ADR-030` — подсистема обратного туннеля Reverse Tunnel, Фаза 1):**
+- **Актуальная ветка разработки:** `main` (PR #22 смержен `695d50b`, ветка `feat/v1.16.0-reverse-tunnel` удалена локально и на `origin`).
+- **Последний опубликованный и подписанный релиз в `main`:** `v1.16.0` (`releaseStatus: "RELEASED"`, панель `3.12.0-work-sun`, `Go 1.27.5`, `xray-core` строго `v26.11.9`, 107 файлов в `releaseFiles`, `SHA-256` манифеста `e53e2efc12f3a7073bbd972dcebc804a102da4d732a8f3b07c1bbd04dfdac603`, 14 ассетов в GitHub Release `v1.16.0`).
+- **Актуальный боевой/контрольный стенд оператора:** только `pol` (строго hands-off без явной команды; ожидает отдельной команды оператора на обновление до `v1.16.0`; реальные домены и IP в репозиторий не записываются).
+- **Что сделано в текущей смене (`v1.16.0`, `ADR-030` — подсистема обратного туннеля Reverse Tunnel, `RELEASED`):**
   1. **Go-слой и живой E2E-тест (`panel-src/`, `CGO_ENABLED=0`, 0 изменений в 24 таблицах SQLite):**
      - `panel-src/internal/sub/service.go` (`+ service_reverse_filter_test.go`): сервисные инбаунды `REVERSE-PORTAL-*` и `REVERSE-PUB-*` жёстко исключены из всех форматов подписок (`URI`, `JSON`, `Clash`/`Mihomo`), а клиентские `REVERSE-<SLUG>-*` ранжируются в диапазоне `SubSortIndex 58..97`.
      - `panel-src/internal/web/service/inbound.go` (`+ inbound_update_tag_test.go`): защита системных тегов `REVERSE-*` от переименования/затирания в `UpdateInbound`.
@@ -59,11 +59,12 @@
   2. **Оркестратор Portal и легковесная роль Bridge (`release/reverse_tunnel.py`, `release/reverse_bridge_node.py`, `configs/systemd/3xui-work-sun-reverse-bridge.service`):**
      - Реализованы `Reverse Exit` и `Reverse Publish` (`https://<main_domain>/pub-<slug>/` с WebSocket `Upgrade` и `access_log off;` в `0600` `/etc/3xui-work-sun/reverse-server.conf` + внешний L4 в безопасном диапазоне `30000..32767` `tcp`/`udp`/`tcp,udp` с синхронизацией в `release/firewall_sync.py`), парный транспорт `:443` (`VLESS-XHTTP-TLS` `/assets/rx-<slug>-<12hex>/` + `VLESS-REALITY-VISION` mux `127.0.0.1:19447` с нулевым режимом `<sub_domain>:443 → 18443` при `0` активных туннелей и изолированным `<sub_domain>` на `127.0.0.1:19444` без `panel-gate`/`panel_locations`, плюс `XHTTP-only` в single-domain режиме).
      - Выполнена интеграция с `cascade_relay.py` (аддитивный `burstObservatory` `["exit-", "rev-out-"]` и сохранение `19447` в `stream_config`), `warp_presets.py`, `sub_sort_order.py`, `xray_preflight.py`, `panel_rollback.py`, `host_migration.py`, `quick-install.sh` (`--role reverse-bridge --bundle <file>`), `universal_installer.py` (защита от даунгрейда `< v1.16.0` при активных туннелях) и `uninstall.sh`.
-  3. **Тесты, CI и документация:**
-     - Добавлены `tests/release/test_reverse_tunnel.py`, `tests/release/test_reverse_bridge_role.py`, живые проверки в `.github/workflows/core-ci.yml` (Debian 13, Ubuntu 24.04 LTS, Ubuntu 26.04 LTS: `/pub-app1/` + WebSocket + `19447 -> 19444` PROXY-v1 и `backup 18443`), руководства `docs/REVERSE_TUNNEL.md` / `docs/REVERSE_TUNNEL.en.md` и обновлены все корневые документы проекта + подписан Ed25519 `CANDIDATE`-манифест `v1.16.0`.
+  3. **Тесты, CI, документация и выпуск релиза `v1.16.0`:**
+     - Добавлены `tests/release/test_reverse_tunnel.py`, `tests/release/test_reverse_bridge_role.py`, живые проверки в `.github/workflows/core-ci.yml` (Debian 13, Ubuntu 24.04 LTS, Ubuntu 26.04 LTS: `/pub-app1/` + WebSocket + `19447 -> 19444` PROXY-v1 и `backup 18443`), руководства `docs/REVERSE_TUNNEL.md` / `docs/REVERSE_TUNNEL.en.md` и обновлены все корневые документы проекта.
+     - PR #22 прошёл `7/7 PASS` и смержен в `main` (`695d50b`), отправлен подписанный тег `v1.16.0`, собран `Build Release Artifacts` (`run 53322343146`, `6/6 PASS`), подписан и загружен финальный Ed25519 `RELEASED`-манифест в GitHub Release `v1.16.0` (14 ассетов) и `main`.
 
 ### 3.2. Что незавершено / в работе
-- **Фаза 2 выпуска `v1.16.0` (после команды оператора «ок, мержим»):** влить PR `feat/v1.16.0-reverse-tunnel` в `main`, поставить подписанный тег `v1.16.0`, дождаться `Build Release Artifacts` (`6/6 PASS`, `amd64` + `arm64`), подписать финальный `RELEASED` `release-manifest.json` + `.sig` и загрузить в GitHub Release `v1.16.0` и `main`. Боевой сервер `pol` остаётся на `v1.15.0` (hands-off до отдельной команды оператора).
+- Минорный релиз `v1.16.0` (`ADR-030`) полностью опубликован в `main` и GitHub Release. Боевой сервер `pol` не затрагивался (hands-off до отдельной команды оператора на штатное обновление до `v1.16.0`).
 
 ### 3.3. Известные баги, ограничения и техдолг
 1. **Ложные срабатывания `json:S6418` в `release-manifest.json`:** Ключ `"scripts/secret_scan.py"` с 64-символьным SHA-256 хешем воспринимается эвристикой JSON-сканера как потенциальный захардкоженный секрет в Overall Code (можно исключить `release-manifest.json` из правила `json:S6418` в настройках SonarCloud).
