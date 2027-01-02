@@ -10,6 +10,24 @@ A remote node (**Bridge**) behind NAT, CGNAT, a residential ISP, or a restrictiv
 
 ---
 
+## 0. Upgrading an Existing Portal to `v1.16.0` & Verifying Zero-Mode
+
+Right after upgrading from `v1.15.1`, the stack stays in **zero-mode** (`0` active tunnels: `127.0.0.1:19447` is not opened and `sub.example.com:443` in `Nginx stream` continues routing directly to `127.0.0.1:18443`):
+
+```bash
+# 1. Idempotent Portal upgrade pinned to signed tag v1.16.0 (without --purge-acme):
+curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
+  --upgrade --version v1.16.0
+
+# 2. Verify H05 Ed25519 signature (107 files) and Reverse Tunnel zero-mode:
+sudo python3 /opt/3xui-work-sun/scripts/verify_release_consistency.py --installed --require-signature
+sudo 3xui-work-sun reverse status --json
+sudo 3xui-work-sun reverse doctor --json
+# Expected: {"ok": true, "tunnelCount": 0, "visionMuxActive": false, "issues": []}
+```
+
+---
+
 ## 1. Architecture & Paired `:443` Transports
 
 Each reverse tunnel (`up to 8 slots`, `slot 0..7`) establishes **two simultaneous reverse trunks over TCP `:443`** supervised by `burstObservatory` (`leastPing`):
@@ -27,8 +45,8 @@ Each reverse tunnel (`up to 8 slots`, `slot 0..7`) establishes **two simultaneou
 
 Route Portal VPN clients out to the Internet through a residential/home IP or a NATed remote host:
 
-- `--routing-mode rules` — selective routing by domain presets (`ai`, `streaming`, `antibot`, `google`, `youtube-antibot`, `ru-local`), `--domains`, and/or `--ips` (optionally scoped by `--source-inbounds`);
-- `--routing-mode inbounds` — provisions a dedicated client inbound `REVERSE-<SLUG>-VLESS-XHTTP-TLS` (`SubSortIndex 58..97`);
+- `--routing-mode rules` — selective routing by domain presets `--preset` (`ru-local`, `ai`, `streaming`, `antibot`, `google`, `youtube-antibot`, `all`), `--domains`, and/or `--ips` (optionally scoped by `--source-inbounds`);
+- `--routing-mode inbounds` — provisions a dedicated client inbound `REVERSE-<SLUG>-VLESS-XHTTP-TLS` (`SubSortIndex = 58 + slot*5`, range `58..97`);
 - `--routing-mode both` — enables both the dedicated client inbound and selective routing rules;
 - `--on-disconnect block` *(default, fail-closed)* — prevents silent traffic leaks through the Portal VPS IP if the Bridge disconnects (`--on-disconnect direct` opts into Portal direct fallback).
 
@@ -52,6 +70,9 @@ To explicitly allow access to a specific private RFC1918/ULA subnet behind a `Re
 ---
 
 ## 3. Use Case B — `Reverse Publish` (NAT Traversal Service Publishing)
+
+> [!IMPORTANT]
+> **Literal `IP:port` requirement for `--target`:** `--target` must be a **numeric IPv4 or IPv6 literal and port** (e.g. `127.0.0.1:8080`, `192.168.1.50:27015`, or `[::1]:8080`). DNS hostnames in `--target` are rejected fail-closed so Bridge-side `freedom.finalRules` strictly pins `/32` (or `/128`) against DNS-rebinding. Pass virtual `Host` headers separately via `--upstream-host app.example.com:8080`.
 
 ### Mode 1: HTTPS Publishing Behind Stock Nginx `:443` (`https://example.com/pub-<slug>/`)
 
@@ -95,14 +116,35 @@ sudo 3xui-work-sun reverse export-bridge --id game1 --json
 2. `xray-bridge.json` — standalone config for `xray run -c xray-bridge.json`;
 3. `router-xkeen-openwrt.json` — ready-to-merge `outbounds + routing` snippet for routers (`XKeen`, `OpenWrt`).
 
+### Option 1: One-Line `--role reverse-bridge` Deployment (Linux `systemd`)
+
 ```bash
 # Non-mutating dry-run on the remote NATed Linux host:
-sudo bash quick-install.sh --role reverse-bridge --bundle /root/bridge-bundle.json --dry-run
+sudo bash quick-install.sh --role reverse-bridge --bundle /root/bridge-bundle.json --version v1.16.0 --dry-run
 
-# One-line H05-verified deployment (Ed25519 manifest + Xray v26.11.9 SHA-256 & ELF64 check):
+# Option A — install from a 0600 file (Ed25519 manifest + Xray v26.11.9 SHA-256 & ELF64 check):
 curl -fsSL https://raw.githubusercontent.com/greatxof/3xui-work-sun/main/quick-install.sh | sudo bash -s -- \
-  --role reverse-bridge --bundle /root/bridge-bundle.json
+  --role reverse-bridge --bundle /root/bridge-bundle.json --version v1.16.0
+sudo shred -u /root/bridge-bundle.json
+
+# Option B — stream bundle over stdin without saving the bundle file on the Bridge disk:
+cat bridge-bundle.json | sudo bash quick-install.sh --role reverse-bridge --bundle - --version v1.16.0
 ```
+
+`3xui-work-sun-reverse-bridge.service` stages the verified binary at `/opt/3xui-work-sun/reverse-bridge/bin/xray`, the active config at `/etc/3xui-work-sun/reverse-bridge.json` (`0600`), and state metadata at `/var/lib/3xui-work-sun/reverse-bridge-state.json` (`0600` + `.integrity.json`), hardened with `UMask=0077`, `NoNewPrivileges=true`, `CapabilityBoundingSet=`, `ProtectSystem=strict`, `ProtectHome=true`, `PrivateTmp=true`, and `PrivateDevices=true` (zero panel, Nginx, SQLite, or ACME footprint).
+
+### Option 2: Standalone `xray-bridge.json`
+
+```bash
+xray run -test -c /path/to/xray-bridge.json
+xray run -c /path/to/xray-bridge.json
+```
+
+### Option 3: Router Integration (`OpenWrt` / `Keenetic + Entware XKeen`)
+
+Merge `router-xkeen-openwrt.json` into your router's Xray configuration:
+- **Keenetic (`XKeen`):** append `outbounds` into `/opt/etc/xray/configs/04_outbounds.json` (ensure a `{"tag": "blocked", "protocol": "blackhole"}` outbound exists), insert `routing.rules` **at the very top** of `rules` in `/opt/etc/xray/configs/05_routing.json`, and run `xkeen -restart`.
+- **OpenWrt (`/etc/xray/config.json`):** merge `outbounds`, place `routing.rules` first in `routing.rules`, and run `/etc/init.d/xray restart`.
 
 ---
 
@@ -130,7 +172,29 @@ sudo 3xui-work-sun reverse disable --id home-exit --json
 sudo 3xui-work-sun reverse enable --id home-exit --json
 sudo 3xui-work-sun reverse resync --json
 sudo 3xui-work-sun reverse delete --id all --json
+```
 
-# Clean removal on a --role reverse-bridge host:
+### Full Credential & Secret XHTTP Path Rotation
+
+Re-running `add-exit` or `add-publish` with the same `--id` updates routing settings in place while **preserving** existing `UUID`s, `shortId`, and `portalXhttpPath` so active bridges stay connected. To rotate all tunnel credentials:
+
+```bash
+# 1. On Portal (`delete --id all` also regenerates the shared visionMux x25519 keypair):
+sudo 3xui-work-sun reverse delete --id home-exit --json
+sudo 3xui-work-sun reverse add-exit --id home-exit --label "Home Residential" --routing-mode both --preset ru-local --json
+sudo 3xui-work-sun reverse export-bridge --id home-exit --out-dir /root/reverse-bridge-home-exit --json
+
+# 2. On Bridge — apply the rotated bundle over the existing service:
+sudo bash quick-install.sh --role reverse-bridge --bundle /root/bridge-bundle.json --version v1.16.0
+```
+
+### Rollback (`panel_rollback.py`), `< v1.16.0` Downgrade Guard & Bridge Uninstall
+
+- **Snapshot rollback (`sudo 3xui-work-sun rollback --yes`):** restores `reverse-tunnel.json` and `/etc/3xui-work-sun/reverse-server.conf` (or clears `reverse-tunnel.json` and writes a valid empty `0600` `reverse-server.conf` when rolling back to a `<= v1.15.1` snapshot so `nginx -t` stays green).
+- **Controlled downgrade `< v1.16.0` (`--allow-downgrade`):** blocked fail-closed (`DOWNGRADE_REFUSED`) whenever any reverse tunnel exists. Run `sudo 3xui-work-sun reverse delete --id all --json` before downgrading to `<= v1.15.1`.
+- **Clean removal on a `--role reverse-bridge` host:**
+
+```bash
+sudo /opt/3xui-work-sun/uninstall.sh --confirm-uninstall --purge-data --confirm-purge-data --dry-run
 sudo /opt/3xui-work-sun/uninstall.sh --confirm-uninstall --purge-data --confirm-purge-data
 ```
