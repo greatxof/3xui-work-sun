@@ -174,7 +174,7 @@ sudo 3xui-work-sun uninstall --full --yes
 - **Лёгкий транзитный ретранслятор (`--role ru-relay`, `release/ru_relay.py`):**
   - Прозрачный L4-ретранслятор `Nginx stream` TCP/UDP `:443` (и опционально `--relay-trusttunnel` для портов `28443/28445/28446`) перед зарубежным `--upstream 198.51.100.10:443` без установки локальной панели, SQLite и ACME-сертификатов.
 - **Обратный туннель — Reverse Tunnel (`release/reverse_tunnel.py`, `--role reverse-bridge`, `ADR-030`, [docs/REVERSE_TUNNEL.md](docs/REVERSE_TUNNEL.md)):**
-  - Нативный `xray-core v26.11.9` VLESS Simple Reverse Proxy поверх парного `:443` транспорта (`VLESS-XHTTP-TLS` `/assets/rx-<slug>-<12hex>/` + `VLESS-REALITY-VISION` на `<sub_domain>:443` через изолированный mux `127.0.0.1:19447` с нулевым режимом при `0` туннелях): выход в интернет через узлы за NAT/CGNAT (`Reverse Exit`, `SubSortIndex 58..97`), публикация локальных сервисов наружу (`Reverse Publish`: `https://<main_domain>/pub-<slug>/` с WebSocket или L4 `30000..32767` `tcp`/`udp`/`tcp,udp`), двусторонняя Zero-Trust защита (`portal-ingress-block` + `freedom.finalRules`) и однокомандное развёртывание моста через `quick-install.sh --role reverse-bridge --bundle <file>`.
+  - Нативный `xray-core v26.11.9` VLESS Simple Reverse Proxy (до `8` слотов `slot 0..7`) поверх парного `:443` транспорта (`VLESS-XHTTP-TLS` `/assets/rx-<slug>-<12hex>/` → `127.0.0.1:(19500+slot)` + `VLESS-REALITY-VISION` на `<sub_domain>:443` через изолированный mux `127.0.0.1:19447` с нулевым режимом при `0` туннелях): выход в интернет через узлы за NAT/CGNAT (`Reverse Exit`: режимы `--routing-mode {rules,inbounds,both}`, пресеты `--preset {ru-local,ai,streaming,antibot,google,youtube-antibot,all}` и выделенный клиентский инбаунд `REVERSE-<SLUG>-VLESS-XHTTP-TLS` с `SubSortIndex = 58 + slot*5`), публикация локальных сервисов наружу (`Reverse Publish`: `https://<main_domain>/pub-<slug>/` с WebSocket или L4 `30000..32767` `tcp`/`udp`/`tcp,udp` на литеральный `--target <IP:port>`), двусторонняя Zero-Trust защита (`portal-ingress-block` + `freedom.finalRules`) и однокомандное развёртывание моста через `quick-install.sh --role reverse-bridge --bundle <file|->`.
 
 ### 3. Выборочный WARP (`warp_presets`), JSON-подписки (`udphop`, `xdns`, балансировщик) и двухдоменный Nginx
 
@@ -278,14 +278,14 @@ sudo 3xui-work-sun cascade mode direct --exit-id eu1 --json
 sudo 3xui-work-sun cascade resync --json
 sudo 3xui-work-sun cascade delete --exit-id eu1 --json
 
-# Обратный туннель — Reverse Tunnel (Reverse Exit + Reverse Publish, ADR-030)
-sudo 3xui-work-sun reverse add-exit --id home1 --label "Home Exit" --routing-preset ru-direct --out-dir /root/reverse-bridge-home1 --json
-sudo 3xui-work-sun reverse add-publish --id app1 --mode https --target 127.0.0.1:8080 --out-dir /root/reverse-bridge-app1 --json
+# Обратный туннель — Reverse Tunnel (Reverse Exit + Reverse Publish, до 8 слотов, ADR-030)
+sudo 3xui-work-sun reverse add-exit --id home1 --label "Home Exit" --routing-mode both --preset ru-local --on-disconnect block --json
+sudo 3xui-work-sun reverse add-publish --id app1 --mode https --target 127.0.0.1:8080 --json
 sudo 3xui-work-sun reverse add-publish --id game1 --mode l4 --listen-port 30100 --network tcp,udp --target 127.0.0.1:25565 --json
+sudo 3xui-work-sun reverse export-bridge --id home1 --out-dir /root/reverse-bridge-home1 --json
 sudo 3xui-work-sun reverse status --json
 sudo 3xui-work-sun reverse doctor --json
 sudo 3xui-work-sun reverse test --id home1 --json
-sudo 3xui-work-sun reverse export-bridge --id home1 --out-dir /root/reverse-bridge-home1 --json
 sudo 3xui-work-sun reverse resync --json
 sudo 3xui-work-sun reverse delete --id home1 --json
 
